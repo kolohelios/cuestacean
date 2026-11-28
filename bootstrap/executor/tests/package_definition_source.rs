@@ -1,0 +1,339 @@
+use bootstrap_executor::parser;
+use serde_json::{Value, json};
+
+const NORMAL: &str = include_str!(concat!(env!("CUESTACEAN_BOOTSTRAP_JSON"), "/grammar.json"));
+const VET: &str = include_str!(concat!(
+    env!("CUESTACEAN_BOOTSTRAP_JSON"),
+    "/vet-grammar.json"
+));
+
+fn routes(source: &str) -> [Result<(Value, usize), parser::Error>; 2] {
+    [
+        parser::parse_package_fields_file(source, NORMAL),
+        parser::parse_package_fields_file_interpreted(source, NORMAL),
+    ]
+}
+
+fn integer(value: i64) -> Value {
+    json!({"kind":"integer","value":value})
+}
+
+fn imported(alias: &str, name: &str) -> Value {
+    json!({"kind":"importedDefinition","alias":alias,"name":name})
+}
+
+fn binary(kind: &str, left: Value, right: Value) -> Value {
+    json!({"kind":kind,"left":left,"right":right})
+}
+
+fn record(fields: Vec<(&str, Value)>) -> Value {
+    json!({"kind":"recordExpression","fields":fields.into_iter()
+        .map(|(name,value)| json!({"name":name,"value":value})).collect::<Vec<_>>()})
+}
+
+fn check(source: &str, fields: Vec<(&str, Value)>, nodes: usize) {
+    // Expected trees and charges are handwritten, not copied from another route.
+    let expected = json!({"formatVersion":1,"entry":record(fields)});
+    for result in routes(source) {
+        let (actual, charged) = result.expect(source);
+        assert_eq!(actual, expected, "{source:?}");
+        assert_eq!(charged, nodes, "{source:?}");
+    }
+}
+
+fn reject(source: &str) {
+    let [compiled, interpreted] = routes(source);
+    let compiled = compiled.expect_err(source);
+    let interpreted = interpreted.expect_err(source);
+    assert_eq!(compiled.to_string(), interpreted.to_string(), "{source:?}");
+}
+
+#[test]
+fn complete_definition_and_import_trees_and_charges() {
+    check(
+        "#NightlyRate:int & >=0 & <=500",
+        vec![(
+            "#NightlyRate",
+            binary(
+                "unify",
+                binary(
+                    "unify",
+                    json!({"kind":"intType"}),
+                    json!({"kind":"lowerBound","value":0}),
+                ),
+                json!({"kind":"upperBound","value":500}),
+            ),
+        )],
+        6,
+    );
+    check(
+        "// header λ\r\n#Rate: int\nrate: policy.#NightlyRate & 42\nother: 7 & policy.#NightlyRate // tail",
+        vec![
+            ("#Rate", json!({"kind":"intType"})),
+            (
+                "rate",
+                binary("unify", imported("policy", "#NightlyRate"), integer(42)),
+            ),
+            (
+                "other",
+                binary("unify", integer(7), imported("policy", "#NightlyRate")),
+            ),
+        ],
+        8,
+    );
+    check(
+        "A_1: Alias_2.#N_3\n#A_1: true\nfalse: null\nif: \"yes\"\ndiv: -9223372036854775808",
+        vec![
+            ("A_1", imported("Alias_2", "#N_3")),
+            ("#A_1", json!({"kind":"true"})),
+            ("false", json!({"kind":"null"})),
+            ("if", json!({"kind":"string","value":"yes"})),
+            ("div", integer(i64::MIN)),
+        ],
+        6,
+    );
+    // Names are syntax only: no import lookup, definition evaluation or rewriting.
+    check(
+        "x: absent.#Missing",
+        vec![("x", imported("absent", "#Missing"))],
+        2,
+    );
+}
+
+#[test]
+fn package_atoms_propagate_through_nested_expression_frames() {
+    check(
+        "#D: [p.#D,(q.#E & 2)]\nx: close({\"#D\":p.#D,\"n\":len([p.#D])})\ny: and([p.#D,3])",
+        vec![
+            (
+                "#D",
+                json!({"kind":"listExpression","elements":[
+                    imported("p", "#D"), binary("unify", imported("q", "#E"), integer(2))
+                ]}),
+            ),
+            (
+                "x",
+                record(vec![
+                    ("#D", imported("p", "#D")),
+                    (
+                        "n",
+                        json!({"kind":"length","operand":{
+                            "kind":"listExpression","elements":[imported("p", "#D")]
+                        }}),
+                    ),
+                ]),
+            ),
+            (
+                "y",
+                json!({"kind":"conjunction","operands":[imported("p", "#D"),integer(3)]}),
+            ),
+        ],
+        14,
+    );
+    check(
+        "x: -(p.#D)\ny: [p.#D][0]\nz: close({\"v\":p.#D}).v",
+        vec![
+            ("x", json!({"kind":"negate","operand":imported("p", "#D")})),
+            (
+                "y",
+                binary(
+                    "index",
+                    json!({"kind":"listExpression","elements":[imported("p", "#D")]}),
+                    integer(0),
+                ),
+            ),
+            (
+                "z",
+                json!({"kind":"select","operand":record(vec![("v", imported("p", "#D"))]),"label":"v"}),
+            ),
+        ],
+        10,
+    );
+    check(
+        "x: (p.#D)\nmod: 1+p.#D*2\n#Next: q.#E",
+        vec![
+            ("x", imported("p", "#D")),
+            (
+                "mod",
+                binary(
+                    "add",
+                    integer(1),
+                    binary("multiply", imported("p", "#D"), integer(2)),
+                ),
+            ),
+            ("#Next", imported("q", "#E")),
+        ],
+        8,
+    );
+}
+
+#[test]
+fn contiguous_ascii_tokens_only_and_no_malformed_retry() {
+    for source in [
+        "",
+        "// no fields",
+        "p.#D",
+        "1",
+        "package p\nx:1",
+        "import \"p\"\nx:1",
+        "#:1",
+        "#1D:1",
+        "##D:1",
+        "#_D:1",
+        "#Déf:1",
+        "_hidden:1",
+        "café:1",
+        "\"#D\":1",
+        "#D?:1",
+        "#D!:1",
+        "#D\n:1",
+        "#D // comment\n:1",
+        "#D:",
+        "#D:1\nx:",
+        "x:#D",
+        "x:D",
+        "x:p.D",
+        "x:p.#",
+        "x:p.##D",
+        "x:p.#1D",
+        "x:p.#_D",
+        "x:_p.#D",
+        "x:1p.#D",
+        "x:pé.#D",
+        "x:p.#Déf",
+        "x:p .#D",
+        "x:p. #D",
+        "x:p . #D",
+        "x:p.\n#D",
+        "x:p.// c\n#D",
+        "x:p.# D",
+        "x:p.#\nD",
+        "x:p.#D junk",
+        "x:p.#D#E",
+        "x:p.#D:1",
+        "x:p.#D\ny:q.#",
+        "x:p.#D,y:1",
+        "x:p.#D;y:1",
+        "x:p.#D y:1",
+        "x:p.#D\ry:1",
+        "x:p.#D\n+2",
+        "x:(p.#D\n&2)",
+        "x:[p.#D\n,2]",
+        "#D:1\n#D:2",
+        "#D:1\n#D:",
+        "x:p.#D\nx:2",
+        "x:{#D:1}",
+        "x:close({#D:1})",
+        "x:[...int]",
+        "x:p.#D\n//bad\0",
+    ] {
+        reject(source);
+    }
+}
+
+#[test]
+fn package_profile_is_separate_from_ordinary_and_vet_profiles() {
+    for grammar in [NORMAL, VET] {
+        for source in ["#D:1", "x:p.#D", "x:[p.#D]", "x:close({\"v\":p.#D})"] {
+            for result in [
+                parser::parse(source, grammar),
+                parser::parse_file(source, grammar),
+                parser::parse_file_interpreted(source, grammar),
+                parser::parse_fields_file(source, grammar),
+                parser::parse_vet_fields_file(source, grammar),
+                parser::parse_vet_fields_file_interpreted(source, grammar),
+            ] {
+                assert!(result.is_err(), "profile leaked: {source:?}");
+            }
+        }
+        for source in ["x:[...int]", "#D:[...int]"] {
+            for result in [
+                parser::parse_package_fields_file(source, grammar),
+                parser::parse_package_fields_file_interpreted(source, grammar),
+            ] {
+                assert!(result.is_err(), "vet tail leaked: {source:?}");
+            }
+        }
+    }
+    // The package route still emits ordinary records; quoted names stay ordinary.
+    check(
+        "x:close({\"#D\":1})",
+        vec![("x", record(vec![("#D", integer(1))]))],
+        3,
+    );
+    for source in ["a:1\nb:2+3", "x:[1,2]", "x:close({\"a\":1})"] {
+        let expected = parser::parse_counted_fields_file(source, NORMAL).expect(source);
+        for result in routes(source) {
+            assert_eq!(result.expect(source), expected, "{source:?}");
+        }
+    }
+}
+
+#[test]
+fn exact_shared_node_budget_counts_import_atoms_and_file_root() {
+    for (count, succeeds) in [(63, true), (64, false)] {
+        let source = (0..count)
+            .map(|i| format!("#D{i}:p.#D"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for result in routes(&source) {
+            if succeeds {
+                let (tree, nodes) = result.expect("root plus 63 atoms");
+                assert_eq!(nodes, 64);
+                let expected = (0..count)
+                    .map(|i| json!({"name":format!("#D{i}"),"value":imported("p", "#D")}))
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    tree,
+                    json!({"formatVersion":1,"entry":{"kind":"recordExpression","fields":expected}})
+                );
+            } else {
+                assert!(
+                    result
+                        .expect_err("root is charged")
+                        .to_string()
+                        .contains("expression exceeds 64 nodes")
+                );
+            }
+        }
+    }
+    // List and root are both charged; grouping around atoms is not.
+    for (count, succeeds) in [(62, true), (63, false)] {
+        let source = format!("x:[{}]", vec!["(p.#D)"; count].join(","));
+        for result in routes(&source) {
+            if succeeds {
+                let (tree, nodes) = result.expect("root plus list plus 62 atoms");
+                assert_eq!(nodes, 64);
+                assert_eq!(
+                    tree,
+                    json!({"formatVersion":1,"entry":record(vec![("x",json!({"kind":"listExpression","elements":vec![imported("p", "#D"); count]}))])})
+                );
+            } else {
+                assert!(
+                    result
+                        .expect_err("list is charged")
+                        .to_string()
+                        .contains("expression exceeds 64 nodes")
+                );
+            }
+        }
+    }
+    // Neither fields nor nested expression callbacks may reset the ledger.
+    let rhs = vec!["p.#D"; 17].join("&");
+    for result in routes(&format!("#A:{rhs}\nb:{rhs}")) {
+        assert!(
+            result
+                .expect_err("cumulative nodes")
+                .to_string()
+                .contains("expression exceeds 64 nodes")
+        );
+    }
+    for result in routes(&format!("x:{}p.#D{}", "(".repeat(33), ")".repeat(33))) {
+        assert!(
+            result
+                .expect_err("shared depth")
+                .to_string()
+                .contains("expression exceeds 32 parsing levels")
+        );
+    }
+}
