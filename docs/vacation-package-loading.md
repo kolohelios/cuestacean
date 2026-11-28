@@ -29,10 +29,21 @@ paths are plain quoted ASCII components with no escapes, parent segments,
 version or package suffixes on imports. The header consumes at most 64 KiB and
 256 import specs per file. This is not the complete CUE declaration grammar.
 
-Next, resolve local imports against the parsed module identity while preserving
-file-local bindings and sibling field origins. Do not
-resolve `list` through a filesystem search, load a registry, or rewrite source to
-fit the existing expression parser. Package validation and evaluation will need
+## Import resolution boundary
+
+`package_graph::resolve` follows imports of the module's exact path or its
+slash-delimited descendants. It preserves file-local aliases and reuses a
+single package ID when two imports reach the same package. IDs follow
+first discovery; a cycle fails with the importing file and path. Imported
+package names must match the final import-path component in this profile.
+External imports, aliases through directory symlinks, nested modules, and
+imports under `cue.mod` are excluded. Only `list` is recognized as a standard
+library identity; there is no filesystem or registry lookup for it.
+
+The graph admits at most 32 packages, 1,024 import declarations, and 16 MiB of
+retained source text (including the metadata held with each package), in
+addition to the per-package limits. It neither rewrites nor evaluates bodies
+and is not wired to the CLI. Package validation and evaluation will need
 separate evidence for definitions, closure, defaults, dependent bounds and
 comprehensions. Enable native vacation parity only when the unmodified module
 actually runs; time only successful native and upstream package commands.
