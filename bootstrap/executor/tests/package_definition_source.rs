@@ -49,6 +49,31 @@ fn reject(source: &str) {
 }
 
 #[test]
+fn single_pipe_is_package_only_and_does_not_change_logical_or() {
+    let text = |value| json!({"kind":"string","value":value});
+    let source = "#Currency: \"USD\" | \"EUR\"";
+    check(
+        source,
+        vec![(
+            "#Currency",
+            binary("packageDisjunction", text("USD"), text("EUR")),
+        )],
+        4,
+    );
+    assert!(parser::parse_file("x: \"USD\" | \"EUR\"", NORMAL).is_err());
+    assert!(parser::parse_vet_fields_file("x: \"USD\" | \"EUR\"", VET).is_err());
+    check(
+        "x: true || false",
+        vec![(
+            "x",
+            binary("logicalOr", json!({"kind":"true"}), json!({"kind":"false"})),
+        )],
+        4,
+    );
+    reject("#Currency: \"USD\" |");
+}
+
+#[test]
 fn complete_definition_and_import_trees_and_charges() {
     check(
         "#NightlyRate:int & >=0 & <=500",

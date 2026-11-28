@@ -87,9 +87,9 @@ HASHES
 sha256sum -c unchanged.sha256 > "$OUT/receipts/unchanged-check"
 # Schema may grow; retain the anchor's entire 256-file emitted-byte proof.
 # Exclude only the separately checked vet and package parser additions.
-printf './%s.json\n' list-ellipsis list-ellipsis-close vet-grammar vet-pratt-lowering vet-primary vet-primary-high-minimum package-label package-reference > parser-additions
+printf './%s.json\n' list-ellipsis list-ellipsis-close vet-grammar vet-pratt-lowering vet-primary vet-primary-high-minimum package-label package-reference package-disjunction > parser-additions
 while IFS= read -r file; do test -f "$EXPORTS/$file"; done < parser-additions
-test "$(find "$EXPORTS" -type f | wc -l)" -eq 264
+test "$(find "$EXPORTS" -type f | wc -l)" -eq 265
 additions=$PWD/parser-additions
 (cd "$EXPORTS"; find . -type f -print | grep -vxF -f "$additions" | LC_ALL=C sort | while IFS= read -r file; do sha256sum "$file"; done) > "$OUT/receipts/bundle.sha256"
 printf '%s  %s\n' 3c2f78d5701a78c77886b65cf8558deb7cba2312d29dfa461091c7abd4e24097 "$OUT/receipts/bundle.sha256" | sha256sum -c - > "$OUT/receipts/bundle-check"

@@ -1297,7 +1297,7 @@ def main():
     subprocess.run([sys.executable, "-I", "-B", str(fixtures / "vacation_check.py"),
                     str(cue)], check=True, timeout=120)
     subprocess.run([sys.executable, "-I", "-B", str(fixtures / "imported_scalar_check.py"),
-                    str(cue)], check=True, timeout=120)
+                    str(cue), str(rust)], check=True, timeout=120)
 
     forward = str(fixtures / "defaults-forward.cue")
     reverse = str(fixtures / "defaults-reverse.cue")

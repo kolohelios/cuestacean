@@ -53,7 +53,8 @@ package. `policy.#NightlyRate` is a constraint, not an already exported JSON
 value. Both conjunction orders with a concrete rate succeed. Two references can
 refine independently; an unrefined rate is incomplete, an out-of-range rate
 conflicts, and a missing definition and unused import fail for distinct reasons.
-The oracle runs upstream only until native support is available.
+Both native and pinned upstream CLIs run this matrix, including direct
+refinement of the unchanged `#Currency` definition.
 
 The package-body parser profile recognizes top-level `#Name` declarations and
 contiguous `alias.#Name` references. A definition label retains its `#`, and a
@@ -72,8 +73,14 @@ import-free and contain only unique definitions of scalar literals, `int`,
 `bool`, `string`, and scalar conjunctions. Literal integer bounds require an
 explicit `int` in the same definition and cannot be exclusive at an empty i64
 endpoint. Whole provider bodies must be admitted, even unused definitions;
-definition syntax or reference errors are not skipped. The original vacation
-platform has a flat currency disjunction and is outside this native slice.
+definition syntax or reference errors are not skipped. A provider may also
+contain exactly two distinct string literals joined by `|`, as in the original
+platform's `#Currency`. A direct conjunction of that reference and a string
+literal, in either order, checks membership before passing the refined literal
+to the evaluator. A standalone top-level use is incomplete. Other choice
+contexts, nested alternatives, duplicates, and marks/defaults are excluded.
+The full definition charge still applies to every use, even when refinement
+reduces the resulting AST to one node.
 
 The existing 64-node package allowance charges each expanded definition's nodes
 in place of its reference node, and one MiB of compact definition AST bytes may

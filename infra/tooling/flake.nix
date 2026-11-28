@@ -29,6 +29,7 @@
         "file-label"
         "package-label"
         "package-reference"
+        "package-disjunction"
         "file-colon"
         "file-boundary"
         "file-tail"

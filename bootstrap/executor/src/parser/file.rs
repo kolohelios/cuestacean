@@ -10,6 +10,8 @@ mod colon;
 mod expression;
 #[path = "../../../generated/file-label.rs"]
 mod label;
+#[path = "../../../generated/package-disjunction.rs"]
+mod package_disjunction;
 #[path = "../../../generated/package-label.rs"]
 mod package_label;
 #[path = "../../../generated/package-reference.rs"]
@@ -228,6 +230,7 @@ mod tests;
 enum Scanner {
     Label,
     PackageReference,
+    PackageDisjunction,
     Colon,
     Boundary,
     Tail,
@@ -242,6 +245,9 @@ impl Frame<'_, '_> {
             }
             Scanner::Label => (label::scan, program!("file-label")),
             Scanner::PackageReference => (package_reference::scan, program!("package-reference")),
+            Scanner::PackageDisjunction => {
+                (package_disjunction::scan, program!("package-disjunction"))
+            }
             Scanner::Colon => (colon::scan, program!("file-colon")),
             Scanner::Boundary => (boundary::scan, program!("file-boundary")),
             Scanner::Tail => (tail::scan, program!("file-tail")),
@@ -255,6 +261,9 @@ impl Frame<'_, '_> {
     }
     pub(super) fn package_reference_scan(&self) -> Result<crate::scanner::Scan, Error> {
         self.file_scan(Scanner::PackageReference, self.parser.offset)
+    }
+    pub(super) fn package_disjunction_scan(&self) -> Result<crate::scanner::Scan, Error> {
+        self.file_scan(Scanner::PackageDisjunction, self.parser.offset)
     }
     fn file_stage(&self, stage: Stage) -> Result<(), Error> {
         if self.in_primary
