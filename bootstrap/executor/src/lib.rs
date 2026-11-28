@@ -16,6 +16,8 @@ pub mod codegen;
 pub mod lowering;
 pub mod module;
 #[cfg(feature = "source")]
+pub mod package_graph;
+#[cfg(feature = "source")]
 pub mod package_headers;
 #[cfg(feature = "source")]
 pub mod package_sources;
