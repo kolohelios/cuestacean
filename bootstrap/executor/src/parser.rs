@@ -12,7 +12,8 @@ mod file;
 pub use file::parse_vet_fields_file_high_minimum;
 pub use file::{
     parse_counted_fields_file, parse_fields_file, parse_file, parse_file_interpreted,
-    parse_vet_fields_file, parse_vet_fields_file_interpreted,
+    parse_package_fields_file, parse_package_fields_file_interpreted, parse_vet_fields_file,
+    parse_vet_fields_file_interpreted,
 };
 #[cfg(test)]
 mod conjunction_tests;
@@ -90,6 +91,9 @@ impl From<crate::scanner::Error> for Error {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Grammar {
+    // Entry-selected capability; grammar JSON cannot enable package syntax.
+    #[serde(skip)]
+    package_fields: bool,
     format_version: u32,
     integer: Integer,
     #[serde(default)]
@@ -749,6 +753,20 @@ impl Parser<'_> {
         let start = self.offset;
         self.offset = end;
         let token = &self.source[start..self.offset];
+        if self.grammar.package_fields
+            && let Some((alias, name)) = token.split_once(".#")
+        {
+            let alias = alias.to_owned();
+            let name = format!("#{name}");
+            self.node()?;
+            return Ok(ast::binary(
+                "importedDefinition".into(),
+                "alias".into(),
+                "name".into(),
+                Value::String(alias),
+                Value::String(name),
+            ));
+        }
         let kind = self
             .grammar
             .atoms
@@ -1536,7 +1554,15 @@ impl Frame<'_, '_> {
         ) {
             return self.primary_state_error();
         }
-        let scan = crate::scanner::identifier(self.parser.source, self.parser.offset)?;
+        let package = if self.parser.grammar.package_fields {
+            Some(self.package_reference_scan()?)
+        } else {
+            None
+        };
+        let scan = match package {
+            Some(scan) if scan.flag => scan,
+            _ => crate::scanner::identifier(self.parser.source, self.parser.offset)?,
+        };
         self.primary_state = Some(PrimaryState::IdentifierScanned(
             scan.flag.then_some(scan.offset),
         ));
