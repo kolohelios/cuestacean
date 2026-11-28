@@ -55,10 +55,13 @@ refine independently; an unrefined rate is incomplete, an out-of-range rate
 conflicts, and a missing definition and unused import fail for distinct reasons.
 The oracle runs upstream only until native support is available.
 
-The native slice needs two source forms: top-level `#Name` declarations and
-alias-qualified `alias.#Name` references. Keep them in a package-only parser
-profile, separate from ordinary selectors and quoted fields (`"#Name"` is not a
-definition). Bind each use through the importing file's resolved alias, not the
+The package-body parser profile recognizes top-level `#Name` declarations and
+contiguous `alias.#Name` references. A definition label retains its `#`, and a
+reference gets an `importedDefinition` AST node with its alias and name. The
+profile uses separate CUE-authored scanners; ordinary source, selectors and vet
+schema parsing do not select them. The CLI does not select the new profile yet.
+
+The linker must bind each use through the importing file's resolved alias, not the
 package's global namespace or the alias spelling in another file. Resolve the
 reference to a scalar constraint before generated evaluation; do not evaluate the
 imported package to JSON first. Limit the first slice to literal scalars and the
