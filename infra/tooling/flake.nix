@@ -27,6 +27,8 @@
       vetPrattNames = builtins.concatStringsSep " " vetPrattFixtures;
       scannerFixtures = [
         "file-label"
+        "package-label"
+        "package-reference"
         "file-colon"
         "file-boundary"
         "file-tail"
@@ -872,7 +874,7 @@
                 file-pratt) fragments=(pratt-fragments) ;;
                 vet-grammar) fragments=(grammar) ;;
                 vet-primary|vet-primary-high-minimum) fragments=(primary-fragments) ;;
-                file-label|file-colon|file-boundary|file-tail) fragments=(scanner-fragments file-scanner-fragments) ;;
+                file-label|file-colon|file-boundary|file-tail|package-label) fragments=(scanner-fragments file-scanner-fragments) ;;
                 pratt|tests/valid/pratt-no-slices|tests/valid/pratt-slice-high-minimum|tests/valid/pratt-no-selectors|tests/valid/pratt-no-index|tests/valid/pratt-index-high-minimum|tests/valid/pratt-right) fragments=(pratt-fragments) ;;
                 list-control|tests/valid/list-control-reverse|tests/valid/list-control-scalars|tests/valid/list-control-homogeneous) fragments=(list-control-fragments) ;;
                 slice-control|tests/valid/slice-control-lower-one|tests/valid/slice-control-tail) fragments=(slice-control-fragments) ;;
