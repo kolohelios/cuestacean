@@ -16,6 +16,8 @@ pub mod codegen;
 pub mod lowering;
 pub mod module;
 #[cfg(feature = "source")]
+pub mod package_sources;
+#[cfg(feature = "source")]
 pub mod parser;
 pub mod pratt;
 pub mod runtime;
