@@ -9,11 +9,15 @@ import sys
 import tempfile
 
 
-def check(cue):
+def check(cue, native):
     if not Path(cue).is_absolute() or not os.access(cue, os.R_OK | os.X_OK):
         raise ValueError("expected an absolute pinned CUE executable")
     vacation = Path(__file__).resolve().parent / "vacation"
     cases = (
+        ("currency", 'usd: policy.#Currency & "USD"\neur: "EUR" & policy.#Currency',
+         {"usd": "USD", "eur": "EUR"}, None),
+        ("currency-incomplete", "currency: policy.#Currency", None, b"currency: incomplete value"),
+        ("currency-conflict", 'currency: policy.#Currency & "GBP"', None, b"currency: conflicting values"),
         ("forward", "rate: policy.#NightlyRate & 12000", {"rate": 12000}, None),
         ("reverse", "rate: 12000 & policy.#NightlyRate", {"rate": 12000}, None),
         ("two-uses", "low: policy.#NightlyRate & 0\nhigh: policy.#NightlyRate & 40000",
@@ -32,11 +36,11 @@ def check(cue):
         (root / "client").mkdir()
         env = {"HOME": str(root / "home"), "PATH": "/nonexistent", "CUE_REGISTRY": "none"}
 
-        def run(*args):
-            return subprocess.run([cue, *args], cwd=root, env=env, stdin=subprocess.DEVNULL,
+        def run(tool, *args):
+            return subprocess.run([tool, *args], cwd=root, env=env, stdin=subprocess.DEVNULL,
                                   capture_output=True, timeout=10, check=False)
 
-        version = run("version")
+        version = run(cue, "version")
         if version.returncode or version.stderr or b"CUE language version v0.16.1" not in version.stdout.splitlines():
             raise ValueError(version)
         for label, body, expected, marker in cases:
@@ -44,19 +48,28 @@ def check(cue):
                 'package client\nimport policy "example.org/vacation-planner/platform"\n' + body + "\n",
                 encoding="utf-8",
             )
-            for args in (("export", "./client", "--out", "json"), ("vet", "-c", "./client")):
-                result = run(*args)
-                if marker is not None:
-                    ok = result.returncode == 1 and not result.stdout and marker in result.stderr
-                else:
-                    ok = result.returncode == 0 and not result.stderr
-                    if ok and args[0] == "export":
-                        ok = json.dumps(json.loads(result.stdout), sort_keys=True) == json.dumps(expected, sort_keys=True)
-                    elif ok:
-                        ok = not result.stdout
-                if not ok:
-                    raise ValueError((label, result))
-    print("Imported scalar definition oracle verified (upstream only)")
+            native_markers = {
+                "currency-incomplete": b"incomplete string alternatives",
+                "currency-conflict": b"conflicting string alternatives",
+                "incomplete": b"requires a concrete scalar",
+                "range": b"conflicting",
+                "missing": b"undefined definition policy.#DoesNotExist",
+                "unused": b"unused import policy",
+            }
+            for tool, diagnostic in ((cue, marker), (native, native_markers.get(label))):
+                for args in (("export", "./client", "--out", "json"), ("vet", "-c", "./client")):
+                    result = run(tool, *args)
+                    if diagnostic is not None:
+                        ok = result.returncode == 1 and not result.stdout and diagnostic in result.stderr
+                    else:
+                        ok = result.returncode == 0 and not result.stderr
+                        if ok and args[0] == "export":
+                            ok = json.dumps(json.loads(result.stdout), sort_keys=True) == json.dumps(expected, sort_keys=True)
+                        elif ok:
+                            ok = not result.stdout
+                    if not ok:
+                        raise ValueError((label, result))
+    print("Imported scalar definitions verified with the original platform provider")
 
 
 if __name__ == "__main__":

@@ -1645,6 +1645,22 @@ impl Frame<'_, '_> {
             });
         }
         let token = crate::scanner::infix(self.parser.source, self.parser.offset)?;
+        if !token.flag && self.parser.grammar.package_fields {
+            let pipe = self.package_disjunction_scan()?;
+            if pipe.flag {
+                self.operator = Some(Operator {
+                    token: "|".into(),
+                    kind: "packageDisjunction".into(),
+                    left_field: "left".into(),
+                    right_field: "right".into(),
+                    precedence: 4,
+                    associativity: Associativity::Left,
+                });
+                self.token_end = pipe.offset;
+                self.binding = None;
+                return Ok(());
+            }
+        }
         let spelling = &self.parser.source[self.parser.offset..token.offset];
         self.operator = self
             .parser
