@@ -1,0 +1,372 @@
+//! Bounded filesystem inventory only: no module/import parsing or evaluation.
+//! Metadata checks assume a stable filesystem, not concurrent hostile mutation.
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct SourceFile {
+    pub path: PathBuf,
+    pub text: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct PackageSources {
+    pub module_root: PathBuf,
+    pub package_dir: PathBuf,
+    pub module: SourceFile,
+    pub files: Vec<SourceFile>,
+}
+
+#[derive(Debug)]
+pub enum Error {
+    Io { path: PathBuf, source: io::Error },
+    InvalidPath(PathBuf),
+    ModuleNotFound,
+    OutsideModule(PathBuf),
+    NotRegular(PathBuf),
+    InvalidUtf8(PathBuf),
+    Limit(&'static str),
+    NoSources(PathBuf),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::InvalidPath(p) => write!(
+                f,
+                "expected a directory and relative target: {}",
+                p.display()
+            ),
+            Self::ModuleNotFound => write!(f, "no enclosing cue.mod/module.cue"),
+            Self::OutsideModule(p) => write!(f, "target outside module: {}", p.display()),
+            Self::NotRegular(p) => write!(f, "not a regular non-symlink source: {}", p.display()),
+            Self::InvalidUtf8(p) => write!(f, "source is not UTF-8: {}", p.display()),
+            Self::Limit(name) => write!(f, "source inventory limit exceeded: {name}"),
+            Self::NoSources(p) => write!(f, "no visible .cue sources: {}", p.display()),
+        }
+    }
+}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+fn io_error(path: &Path, source: io::Error) -> Error {
+    Error::Io {
+        path: path.to_owned(),
+        source,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Limits {
+    ancestors: usize,
+    entries: usize,
+    files: usize,
+    bytes: usize,
+    total: usize,
+}
+const LIMITS: Limits = Limits {
+    ancestors: 128,
+    entries: 4096,
+    files: 256,
+    bytes: 1024 * 1024,
+    total: 8 * 1024 * 1024,
+};
+
+fn read_source(path: PathBuf, limits: Limits, remaining: &mut usize) -> Result<SourceFile, Error> {
+    if !fs::symlink_metadata(&path)
+        .map_err(|e| io_error(&path, e))?
+        .is_file()
+    {
+        return Err(Error::NotRegular(path));
+    }
+    let file = File::open(&path).map_err(|e| io_error(&path, e))?;
+    let metadata = file.metadata().map_err(|e| io_error(&path, e))?;
+    if !metadata.is_file() {
+        return Err(Error::NotRegular(path));
+    }
+    if metadata.len() > limits.bytes as u64 {
+        return Err(Error::Limit("file bytes"));
+    }
+    if metadata.len() > *remaining as u64 {
+        return Err(Error::Limit("total bytes"));
+    }
+    let cap = limits.bytes.min(*remaining);
+    let mut bytes = Vec::new();
+    file.take(cap as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| io_error(&path, e))?;
+    if bytes.len() > cap {
+        return Err(Error::Limit("read bytes"));
+    }
+    *remaining -= bytes.len();
+    let text = String::from_utf8(bytes).map_err(|_| Error::InvalidUtf8(path.clone()))?;
+    Ok(SourceFile { path, text })
+}
+
+/// Discover the nearest module above `start` (the caller's working directory).
+/// `target` is a relative directory, normally `.`. Only its immediate visible
+/// regular `.cue` files are collected, in filename order; buffers stay separate.
+/// Limits: 128 ancestor probes, 4096 entries, 256 files, 1 MiB/file, 8 MiB total
+/// including module text. Symlink source files and module markers are rejected.
+pub fn load(start: &Path, target: &Path) -> Result<PackageSources, Error> {
+    load_with_limits(start, target, LIMITS)
+}
+fn load_with_limits(start: &Path, target: &Path, limits: Limits) -> Result<PackageSources, Error> {
+    let start = fs::canonicalize(start).map_err(|e| io_error(start, e))?;
+    if !start.is_dir() || target.is_absolute() {
+        return Err(Error::InvalidPath(target.to_owned()));
+    }
+    let mut root = start.as_path();
+    let mut probes = 0;
+    let module_path = loop {
+        if probes == limits.ancestors {
+            return Err(Error::Limit("ancestors"));
+        }
+        probes += 1;
+        let marker = root.join("cue.mod/module.cue");
+        match fs::symlink_metadata(&marker) {
+            Ok(_) => break marker,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(io_error(&marker, e)),
+        }
+        root = root.parent().ok_or(Error::ModuleNotFound)?;
+    };
+    // A linked cue.mod directory must not redirect the module marker elsewhere.
+    let canonical_module = fs::canonicalize(&module_path).map_err(|e| io_error(&module_path, e))?;
+    if canonical_module != module_path {
+        return Err(Error::NotRegular(module_path));
+    }
+    let target_path = start.join(target);
+    let package_dir = fs::canonicalize(&target_path).map_err(|e| io_error(&target_path, e))?;
+    if !package_dir.starts_with(root) {
+        return Err(Error::OutsideModule(package_dir));
+    }
+    if !package_dir.is_dir() {
+        return Err(Error::InvalidPath(package_dir));
+    }
+    let mut remaining = limits.total;
+    let module = read_source(module_path, limits, &mut remaining)?;
+    let mut paths = Vec::new();
+    for (index, entry) in fs::read_dir(&package_dir)
+        .map_err(|e| io_error(&package_dir, e))?
+        .enumerate()
+    {
+        if index >= limits.entries {
+            return Err(Error::Limit("directory entries"));
+        }
+        let entry = entry.map_err(|e| io_error(&package_dir, e))?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') || name.starts_with('_') || !name.ends_with(".cue") {
+            continue;
+        }
+        let kind = entry.file_type().map_err(|e| io_error(&entry.path(), e))?;
+        if kind.is_dir() {
+            continue;
+        }
+        if !kind.is_file() {
+            return Err(Error::NotRegular(entry.path()));
+        }
+        if paths.len() >= limits.files {
+            return Err(Error::Limit("source files"));
+        }
+        paths.push(entry.path());
+    }
+    paths.sort();
+    if paths.is_empty() {
+        return Err(Error::NoSources(package_dir));
+    }
+    let files = paths
+        .into_iter()
+        .map(|p| read_source(p, limits, &mut remaining))
+        .collect::<Result<_, _>>()?;
+    Ok(PackageSources {
+        module_root: root.to_owned(),
+        package_dir,
+        module,
+        files,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Temp(PathBuf);
+    impl Temp {
+        fn new() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "cuestacean-sources-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+        fn put(&self, path: &str, text: impl AsRef<[u8]>) {
+            let path = self.0.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        fn fixture() -> Self {
+            let temp = Self::new();
+            temp.put(
+                "cue.mod/module.cue",
+                "module: \"example.org/vacation-planner@v0\"\nlanguage: version: \"v0.14.0\"\n",
+            );
+            temp.put("examples/city/trip.cue", "package city\nimport \"example.org/vacation-planner/planner\"\nvacation: {name: \"Museum weekend\"}\n");
+            temp.put("examples/city/activities.cue", "package city\nvacation: activities: [{day: 2, title: \"City museum\", cents: 4000}]\n");
+            temp.put(
+                "examples/coast/trip.cue",
+                "package coast\nvacation: currency: \"EUR\"\n",
+            );
+            temp
+        }
+    }
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn separate_sorted_unmodified_buffers_and_cwd() {
+        let t = Temp::fixture();
+        t.put("examples/city/.hidden.cue", [255]);
+        t.put("examples/city/_ignored.cue", [255]);
+        t.put("examples/city/readme", "ignored");
+        fs::create_dir(t.0.join("examples/city/directory.cue")).unwrap();
+        let city = load(&t.0, Path::new("examples/city")).unwrap();
+        assert_eq!(
+            city,
+            load(&t.0.join("examples/city"), Path::new(".")).unwrap()
+        );
+        assert_eq!(city.files.len(), 2);
+        assert!(city.files[0].path.ends_with("activities.cue"));
+        for source in city.files.iter().chain([&city.module]) {
+            assert_eq!(source.text.as_bytes(), fs::read(&source.path).unwrap());
+        }
+        assert_eq!(
+            load(&t.0, Path::new("examples/coast")).unwrap().files.len(),
+            1
+        );
+    }
+
+    #[test]
+    fn nearest_module_and_errors() {
+        let t = Temp::fixture();
+        t.put("examples/cue.mod/module.cue", "unparsed module text");
+        let city = t.0.join("examples/city");
+        assert_eq!(
+            load(&city, Path::new(".")).unwrap().module_root,
+            t.0.join("examples")
+        );
+        assert!(matches!(
+            load(&city, Path::new("../..")),
+            Err(Error::OutsideModule(_))
+        ));
+        assert!(matches!(load(&city, &t.0), Err(Error::InvalidPath(_))));
+        assert!(load(&t.0, Path::new("missing")).is_err());
+        fs::create_dir(t.0.join("empty")).unwrap();
+        assert!(matches!(
+            load(&t.0, Path::new("empty")),
+            Err(Error::NoSources(_))
+        ));
+        t.put("examples/city/invalid.cue", [255]);
+        assert!(matches!(
+            load(&city, Path::new(".")),
+            Err(Error::InvalidUtf8(_))
+        ));
+        fs::remove_file(t.0.join("examples/cue.mod/module.cue")).unwrap();
+        fs::remove_file(t.0.join("cue.mod/module.cue")).unwrap();
+        assert!(matches!(
+            load(&city, Path::new(".")),
+            Err(Error::ModuleNotFound)
+        ));
+    }
+
+    #[test]
+    fn every_budget_is_enforced() {
+        let t = Temp::fixture();
+        let city = t.0.join("examples/city");
+        for limits in [
+            Limits {
+                ancestors: 2,
+                ..LIMITS
+            },
+            Limits {
+                entries: 1,
+                ..LIMITS
+            },
+            Limits { files: 1, ..LIMITS },
+            Limits { bytes: 1, ..LIMITS },
+            Limits { total: 1, ..LIMITS },
+        ] {
+            assert!(matches!(
+                load_with_limits(&city, Path::new("."), limits),
+                Err(Error::Limit(_))
+            ));
+        }
+        let package = load(&city, Path::new(".")).unwrap();
+        let total =
+            package.module.text.len() + package.files.iter().map(|s| s.text.len()).sum::<usize>();
+        assert!(load_with_limits(&city, Path::new("."), Limits { total, ..LIMITS }).is_ok());
+        assert!(matches!(
+            load_with_limits(
+                &city,
+                Path::new("."),
+                Limits {
+                    total: total - 1,
+                    ..LIMITS
+                }
+            ),
+            Err(Error::Limit(_))
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_escapes_and_nonregular_sources() {
+        use std::os::unix::fs::symlink;
+        let t = Temp::fixture();
+        let outside = Temp::fixture();
+        symlink(&outside.0, t.0.join("escape")).unwrap();
+        assert!(matches!(
+            load(&t.0, Path::new("escape/examples/city")),
+            Err(Error::OutsideModule(_))
+        ));
+        symlink(
+            t.0.join("examples/coast/trip.cue"),
+            t.0.join("examples/city/link.cue"),
+        )
+        .unwrap();
+        assert!(matches!(
+            load(&t.0, Path::new("examples/city")),
+            Err(Error::NotRegular(_))
+        ));
+        fs::remove_file(t.0.join("examples/city/link.cue")).unwrap();
+        std::os::unix::net::UnixListener::bind(t.0.join("examples/city/socket.cue")).unwrap();
+        assert!(matches!(
+            load(&t.0, Path::new("examples/city")),
+            Err(Error::NotRegular(_))
+        ));
+        fs::remove_file(t.0.join("cue.mod/module.cue")).unwrap();
+        symlink(
+            outside.0.join("cue.mod/module.cue"),
+            t.0.join("cue.mod/module.cue"),
+        )
+        .unwrap();
+        assert!(matches!(
+            load(&t.0, Path::new("examples/coast")),
+            Err(Error::NotRegular(_))
+        ));
+    }
+}
