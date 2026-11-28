@@ -4,6 +4,8 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use crate::package_headers::{self, Header, Module};
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct SourceFile {
     pub path: PathBuf,
@@ -18,9 +20,28 @@ pub struct PackageSources {
     pub files: Vec<SourceFile>,
 }
 
+/// One package's original buffers and parsed, file-local declarations.
+#[derive(Debug)]
+pub struct PreparedPackage {
+    pub module_root: PathBuf,
+    pub package_dir: PathBuf,
+    pub module_source: SourceFile,
+    pub module: Module,
+    pub files: Vec<PreparedFile>,
+}
+
+#[derive(Debug)]
+pub struct PreparedFile {
+    pub source: SourceFile,
+    pub header: Header,
+}
+
 #[derive(Debug)]
 pub enum Error {
-    Io { path: PathBuf, source: io::Error },
+    Io {
+        path: PathBuf,
+        source: io::Error,
+    },
     InvalidPath(PathBuf),
     ModuleNotFound,
     OutsideModule(PathBuf),
@@ -28,6 +49,15 @@ pub enum Error {
     InvalidUtf8(PathBuf),
     Limit(&'static str),
     NoSources(PathBuf),
+    Declaration {
+        path: PathBuf,
+        source: package_headers::Error,
+    },
+    MixedPackage {
+        path: PathBuf,
+        expected: String,
+        actual: String,
+    },
 }
 
 impl std::fmt::Display for Error {
@@ -45,6 +75,16 @@ impl std::fmt::Display for Error {
             Self::InvalidUtf8(p) => write!(f, "source is not UTF-8: {}", p.display()),
             Self::Limit(name) => write!(f, "source inventory limit exceeded: {name}"),
             Self::NoSources(p) => write!(f, "no visible .cue sources: {}", p.display()),
+            Self::Declaration { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::MixedPackage {
+                path,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "{}: expected package {expected}, found {actual}",
+                path.display()
+            ),
         }
     }
 }
@@ -52,6 +92,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io { source, .. } => Some(source),
+            Self::Declaration { source, .. } => Some(source),
             _ => None,
         }
     }
@@ -118,6 +159,47 @@ fn read_source(path: PathBuf, limits: Limits, remaining: &mut usize) -> Result<S
 pub fn load(start: &Path, target: &Path) -> Result<PackageSources, Error> {
     load_with_limits(start, target, LIMITS)
 }
+
+/// Load one named package and parse its declarations without touching its bodies.
+/// Multiple package names are outside this profile; no file is silently ignored.
+pub fn prepare(start: &Path, target: &Path) -> Result<PreparedPackage, Error> {
+    let sources = load(start, target)?;
+    let module = package_headers::parse_module(&sources.module.text).map_err(|source| {
+        Error::Declaration {
+            path: sources.module.path.clone(),
+            source,
+        }
+    })?;
+    let mut files: Vec<PreparedFile> = Vec::with_capacity(sources.files.len());
+    for file in sources.files {
+        let header =
+            package_headers::parse_header(&file.text).map_err(|source| Error::Declaration {
+                path: file.path.clone(),
+                source,
+            })?;
+        if let Some(first) = files.first()
+            && first.header.package != header.package
+        {
+            return Err(Error::MixedPackage {
+                path: file.path,
+                expected: first.header.package.clone(),
+                actual: header.package,
+            });
+        }
+        files.push(PreparedFile {
+            source: file,
+            header,
+        });
+    }
+    Ok(PreparedPackage {
+        module_root: sources.module_root,
+        package_dir: sources.package_dir,
+        module_source: sources.module,
+        module,
+        files,
+    })
+}
+
 fn load_with_limits(start: &Path, target: &Path, limits: Limits) -> Result<PackageSources, Error> {
     let start = fs::canonicalize(start).map_err(|e| io_error(start, e))?;
     if !start.is_dir() || target.is_absolute() {
@@ -279,6 +361,26 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn prepared_package_preserves_file_local_headers_and_rejects_mixed_names() {
+        let t = Temp::fixture();
+        let city = prepare(&t.0, Path::new("examples/city")).expect("prepare city");
+        assert_eq!(city.module.path, "example.org/vacation-planner");
+        assert_eq!(city.files.len(), 2);
+        let first = &city.files[0];
+        let second = &city.files[1];
+        assert!(first.header.imports.is_empty());
+        assert_eq!(second.header.imports[0].alias, "planner");
+        assert_eq!(
+            &second.source.text[second.header.body_offset..],
+            "vacation: {name: \"Museum weekend\"}\n"
+        );
+        t.put("examples/city/z.cue", "package other\n");
+        assert!(matches!(prepare(&t.0, Path::new("examples/city")),
+            Err(Error::MixedPackage { path, expected, actual })
+                if path.ends_with("z.cue") && expected == "city" && actual == "other"));
     }
 
     #[test]
