@@ -10,6 +10,10 @@ mod colon;
 mod expression;
 #[path = "../../../generated/file-label.rs"]
 mod label;
+#[path = "../../../generated/package-label.rs"]
+mod package_label;
+#[path = "../../../generated/package-reference.rs"]
+mod package_reference;
 #[path = "../../../generated/file-primary.rs"]
 mod primary;
 #[path = "../../../generated/file-tail.rs"]
@@ -50,6 +54,21 @@ pub fn parse_fields_file(source: &str, grammar: &str) -> Result<Value, Error> {
 /// Parse declarations and return the node charge, including the file root.
 pub fn parse_counted_fields_file(source: &str, grammar: &str) -> Result<(Value, usize), Error> {
     parse_counted_entry(source, grammar, false, true, None)
+}
+
+/// Parse package-body fields, including definitions and imported-definition atoms.
+/// Offsets are relative to `source`; callers retain ownership of header offsets.
+/// Definition names retain their `#` in the ordinary field wrapper.
+pub fn parse_package_fields_file(source: &str, grammar: &str) -> Result<(Value, usize), Error> {
+    parse_counted_profile(source, grammar, false, true, None, true)
+}
+
+/// Reference control and package scanners for the same isolated package profile.
+pub fn parse_package_fields_file_interpreted(
+    source: &str,
+    grammar: &str,
+) -> Result<(Value, usize), Error> {
+    parse_counted_profile(source, grammar, true, true, None, true)
 }
 
 /// Parse vet declarations with the explicitly selected typed-tail primary.
@@ -116,8 +135,27 @@ fn parse_counted_entry(
     fields_only: bool,
     selected_primary: Option<(Driver, &str)>,
 ) -> Result<(Value, usize), Error> {
-    let grammar: Grammar = serde_json::from_str(grammar).context(JsonSnafu)?;
+    parse_counted_profile(
+        source,
+        grammar,
+        reference,
+        fields_only,
+        selected_primary,
+        false,
+    )
+}
+
+fn parse_counted_profile(
+    source: &str,
+    grammar: &str,
+    reference: bool,
+    fields_only: bool,
+    selected_primary: Option<(Driver, &str)>,
+    package_fields: bool,
+) -> Result<(Value, usize), Error> {
+    let mut grammar: Grammar = serde_json::from_str(grammar).context(JsonSnafu)?;
     grammar.validate()?;
+    grammar.package_fields = package_fields;
     let engine = |driver, program| {
         if reference {
             interpreted(program)
@@ -189,6 +227,7 @@ mod tests;
 
 enum Scanner {
     Label,
+    PackageReference,
     Colon,
     Boundary,
     Tail,
@@ -198,7 +237,11 @@ type ScanDriver = fn(&str, usize) -> Result<crate::scanner::Scan, crate::scanner
 impl Frame<'_, '_> {
     fn file_scan(&self, scanner: Scanner, offset: usize) -> Result<crate::scanner::Scan, Error> {
         let (driver, program): (ScanDriver, &str) = match scanner {
+            Scanner::Label if self.parser.grammar.package_fields => {
+                (package_label::scan, program!("package-label"))
+            }
             Scanner::Label => (label::scan, program!("file-label")),
+            Scanner::PackageReference => (package_reference::scan, program!("package-reference")),
             Scanner::Colon => (colon::scan, program!("file-colon")),
             Scanner::Boundary => (boundary::scan, program!("file-boundary")),
             Scanner::Tail => (tail::scan, program!("file-tail")),
@@ -209,6 +252,9 @@ impl Frame<'_, '_> {
             }
             Engine::Compiled(_) => driver(self.parser.source, offset)?,
         })
+    }
+    pub(super) fn package_reference_scan(&self) -> Result<crate::scanner::Scan, Error> {
+        self.file_scan(Scanner::PackageReference, self.parser.offset)
     }
     fn file_stage(&self, stage: Stage) -> Result<(), Error> {
         if self.in_primary
