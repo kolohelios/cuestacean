@@ -94,9 +94,20 @@ def _check(rust, cue, *, native_controls):
                                     (("vet", "-c", *target) if target else ("vet",))):
                         result = run(tool, cwd, *command)
                         if expected is None:
+                            # Bare upstream vet suppresses some category details
+                            # (notably missing references) as "incomplete". Keep
+                            # that cwd command, but require an explicit-target
+                            # concrete-vet probe to expose the actual category.
+                            if (tool == cue and command == ("vet",) and
+                                    b"some instances are incomplete" in result.stderr):
+                                require(result.returncode == 1 and not result.stdout,
+                                        (label, "bare vet"), result)
+                                result = run(tool, cwd, "vet", "-c", ".")
                             require(result.returncode == 1 and not result.stdout and
                                     bool(result.stderr) and
-                                    (marker is None or marker in result.stderr),
+                                    (marker is None or
+                                     (marker[0 if tool == rust else 1]
+                                      if isinstance(marker, tuple) else marker) in result.stderr),
                                     (label, tool, cwd, command), result)
                             continue
                         require(result.returncode == 0 and not result.stderr,
@@ -156,31 +167,37 @@ def _check(rust, cue, *, native_controls):
         }))
         probe("distinct aliases for one provider", {"a": 1, "b": 1})
 
-        for label, body, definition in (
-            ("incomplete int", "a: p.#T", "#T: int & >=0 & <=40000"),
-            ("incomplete bool", "a: p.#T", "#T: bool"),
-            ("incomplete string", "a: p.#T", "#T: string"),
-            ("lower bound", "a: p.#T & -1", "#T: int & >=0 & <=40000"),
-            ("upper bound", "a: 40001 & p.#T", "#T: int & >=0 & <=40000"),
-            ("exclusive lower", "a: p.#T & 0", "#T: int & >0 & <2"),
-            ("exclusive upper", "a: 2 & p.#T", "#T: int & >0 & <2"),
-            ("wrong bool", "a: p.#T & 1", "#T: bool"),
-            ("wrong string", "a: true & p.#T", "#T: string"),
-            ("missing definition", "a: p.#Missing", "#T: 1"),
-            ("unused import", "a: 1", "#T: 1"),
+        incomplete = (b"requires a concrete scalar", b"incomplete")
+        bounds = (b"conflicting integer bounds", b"out of bound")
+        types = (b"conflicting value types", b"mismatched types")
+        unused = (b"unused import", b"imported and not used")
+        for label, body, definition, markers in (
+            ("incomplete int", "a: p.#T", "#T: int & >=0 & <=40000", incomplete),
+            ("incomplete bool", "a: p.#T", "#T: bool", incomplete),
+            ("incomplete string", "a: p.#T", "#T: string", incomplete),
+            ("lower bound", "a: p.#T & -1", "#T: int & >=0 & <=40000", bounds),
+            ("upper bound", "a: 40001 & p.#T", "#T: int & >=0 & <=40000", bounds),
+            ("exclusive lower", "a: p.#T & 0", "#T: int & >0 & <2", bounds),
+            ("exclusive upper", "a: 2 & p.#T", "#T: int & >0 & <2", bounds),
+            ("wrong bool", "a: p.#T & 1", "#T: bool", types),
+            ("wrong string", "a: true & p.#T", "#T: string", types),
+            ("missing definition", "a: p.#Missing", "#T: 1",
+             (b"undefined definition", b"undefined field")),
+            ("unused import", "a: 1", "#T: 1", unused),
         ):
             install(fixture(body, definition))
-            probe(label)
+            probe(label, marker=markers)
         install(fixture("a: p.#T & 1", "#T: int & >0 & <2"))
         probe("exclusive interior", {"a": 1})
         install(fixture("a: p.#T", "#T: 1", {
             "client/b.cue": "package client\nb: p.#T\n",
         }))
-        probe("alias must not leak to sibling")
+        probe("alias must not leak to sibling",
+              marker=(b"unknown import alias", b'reference "p" not found'))
         install(fixture("a: p.#T", "#T: 1", {
             "client/b.cue": client("b: 2"),
         }))
-        probe("usage in sibling must not satisfy unused import")
+        probe("usage in sibling must not satisfy unused import", marker=unused)
 
         if native_controls:
             # Upstream accepts these fixtures; the entire provider must still
@@ -224,7 +241,49 @@ def _check(rust, cue, *, native_controls):
                 expected = {f"f{i}": 1 for i in range(count)}
                 probe(("node budget upstream", count), expected, tools=(cue,))
                 probe(("aggregate expanded node budget", count),
-                      expected if count == 21 else None, tools=(rust,))
+                      expected if count == 21 else None, tools=(rust,),
+                      marker=b"package exceeds 64 expression nodes")
+
+            # Expansion-only witness. Every raw sibling/aggregate parses within
+            # 64 nodes: 1 + 3*count + 3. The provider is THREE nodes (int,
+            # bound, conjunction), so substitution adds two nodes per use.
+            # Exactly 1 + 12*5 + 3 = 64 expanded nodes; 13 uses need 69.
+            for count in (12, 13):
+                install({
+                    "policy/a.cue": "package policy\n#T: int & >=0\n",
+                    "client/a.cue": client("\n".join(
+                        f"f{i}: p.#T & 1" for i in range(6))),
+                    "client/b.cue": client("\n".join(
+                        f"f{i}: 1 & p.#T" for i in range(6, count)) +
+                        "\npad0: 0\npad1: 1\npad2: 2"),
+                })
+                expected = {**{f"f{i}": 1 for i in range(count)},
+                            "pad0": 0, "pad1": 1, "pad2": 2}
+                probe(("expansion-only upstream", count), expected, tools=(cue,))
+                probe(("expansion-only native", count),
+                      expected if count == 12 else None, tools=(rust,),
+                      marker=b"exceeds 64 expression nodes after definition expansion")
+
+            # Each NUL becomes six serialized JSON bytes. Five uses fit below
+            # 1 MiB, six exceed it cumulatively, although even all six decoded
+            # payloads total only 196608 bytes. Each source file is <1 MiB and
+            # the aggregate AST has just 7 nodes: neither guard can mask this.
+            # Split uses across entry files to catch per-file ledger resets.
+            text = "\x00" * 32768
+            encoded = json.dumps(text)
+            for count in (5, 6):
+                install({
+                    "policy/a.cue": "package policy\n#T: " + encoded + "\n",
+                    "client/a.cue": client("\n".join(
+                        f"f{i}: p.#T" for i in range(3))),
+                    "client/b.cue": client("\n".join(
+                        f"f{i}: p.#T" for i in range(3, count))),
+                })
+                expected = {f"f{i}": text for i in range(count)}
+                probe(("escaped bytes upstream", count), expected, tools=(cue,))
+                probe(("cumulative serialized byte cap", count),
+                      expected if count == 5 else None, tools=(rust,),
+                      marker=b"package definition expansion exceeds 1 MiB")
     print("Scalar link CLI proof verified" if native_controls else "Scalar link upstream controls verified")
 
 
