@@ -45,7 +45,28 @@ retained source text (including the metadata held with each package), in
 addition to the per-package limits. The resolver neither rewrites nor evaluates
 bodies. The CLI uses it for [import-free packages](cli-compatibility.md#import-free-packages),
 then assembles ordinary sibling fields into one program for the existing evaluator.
-Evaluating imported packages will need
-separate evidence for definitions, closure, defaults, dependent bounds and
-comprehensions. Enable native vacation parity only when the unmodified module
+## First imported-definition target
+
+The [imported scalar oracle](../infra/tooling/cli-parity/imported_scalar_check.py)
+uses the vacation module's unchanged `platform/policy.cue` and a small importing
+package. `policy.#NightlyRate` is a constraint, not an already exported JSON
+value. Both conjunction orders with a concrete rate succeed. Two references can
+refine independently; an unrefined rate is incomplete, an out-of-range rate
+conflicts, and a missing definition and unused import fail for distinct reasons.
+The oracle runs upstream only until native support is available.
+
+The native slice needs two source forms: top-level `#Name` declarations and
+alias-qualified `alias.#Name` references. Keep them in a package-only parser
+profile, separate from ordinary selectors and quoted fields (`"#Name"` is not a
+definition). Bind each use through the importing file's resolved alias, not the
+package's global namespace or the alias spelling in another file. Resolve the
+reference to a scalar constraint before generated evaluation; do not evaluate the
+imported package to JSON first. Limit the first slice to literal scalars and the
+already supported integer constraints, with a cumulative bound on expanded AST
+work. Export ordinary fields only; a definition is not a JSON field. Keep
+unsupported definition bodies, non-qualified references, and package cycles
+explicitly out of scope for the first evaluator slice.
+
+Record closure, defaults, dependent bounds, comprehensions, and `list.Sum`
+remain separate. Enable native vacation parity only when the unmodified module
 actually runs; time only successful native and upstream package commands.
