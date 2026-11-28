@@ -71,6 +71,20 @@ add before table/context so existing independent seven-alias/two-case and nine
 missing-table-slot evidence stays meaningful. Never broaden its constructor cut.
 Native DATA success does NOT imply schema/typed-policy validity.
 
+## File and vet profile overlays (#324)
+
+The file and vet overlays add separate text-emitter cases to the canonical
+Pratt policy. Each native constructor reads only its own literal CUE module and
+the native package header, then combines the exported module with canonical
+Pratt DATA using the disjoint object composer. Shared leaves are rejected even
+when equal. No profile overlay becomes an input to the canonical policy or
+standalone Pratt compiler. The four-space output format preserves the existing
+export bytes.
+
+The full `#LoweringPolicy` schema gate is retained in the independent Go CUE
+check, not in either constructor. Moving these two DATA inputs does not make
+file/vet PROGRAM construction or the complete bootstrap Go-free.
+
 ## Independent evidence / gates
 
 Evidence owner ONLY new spec-export/tests/pratt_policy.rs and existing pratt_tables.rs
