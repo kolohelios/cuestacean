@@ -43,7 +43,7 @@ library identity; there is no filesystem or registry lookup for it.
 The graph admits at most 32 packages, 1,024 import declarations, and 16 MiB of
 retained source text (including the metadata held with each package), in
 addition to the per-package limits. The resolver neither rewrites nor evaluates
-bodies. The CLI uses it for [import-free packages](cli-compatibility.md#import-free-packages),
+bodies. The CLI uses it for [bounded local packages](cli-compatibility.md#local-packages),
 then assembles ordinary sibling fields into one program for the existing evaluator.
 ## First imported-definition target
 
@@ -59,16 +59,27 @@ The package-body parser profile recognizes top-level `#Name` declarations and
 contiguous `alias.#Name` references. A definition label retains its `#`, and a
 reference gets an `importedDefinition` AST node with its alias and name. The
 profile uses separate CUE-authored scanners; ordinary source, selectors and vet
-schema parsing do not select them. The CLI does not select the new profile yet.
+schema parsing do not select them. The CLI selects this profile for importing
+entry packages and their providers, leaving the import-free route unchanged.
 
-The linker must bind each use through the importing file's resolved alias, not the
-package's global namespace or the alias spelling in another file. Resolve the
-reference to a scalar constraint before generated evaluation; do not evaluate the
-imported package to JSON first. Limit the first slice to literal scalars and the
-already supported integer constraints, with a cumulative bound on expanded AST
-work. Export ordinary fields only; a definition is not a JSON field. Keep
-unsupported definition bodies, non-qualified references, and package cycles
-explicitly out of scope for the first evaluator slice.
+## Scalar definition linking
+
+Each use resolves through the importing file's alias to a local provider. The
+linker substitutes the scalar constraint AST before evaluation; it does not
+export a provider to JSON or cache a selected value. The entry package exports
+ordinary fields only and cannot declare definitions. Providers must be
+import-free and contain only unique definitions of scalar literals, `int`,
+`bool`, `string`, and scalar conjunctions. Literal integer bounds require an
+explicit `int` in the same definition and cannot be exclusive at an empty i64
+endpoint. Whole provider bodies must be admitted, even unused definitions;
+definition syntax or reference errors are not skipped. The original vacation
+platform has a flat currency disjunction and is outside this native slice.
+
+The existing 64-node package allowance charges each expanded definition's nodes
+in place of its reference node, and one MiB of compact definition AST bytes may
+be copied cumulatively across all use sites. Each provider also has a shared
+64-node allowance across its sibling files. Unknown aliases, unknown definitions,
+and unused imports fail before evaluation.
 
 Record closure, defaults, dependent bounds, comprehensions, and `list.Sum`
 remain separate. Enable native vacation parity only when the unmodified module

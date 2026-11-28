@@ -1,10 +1,13 @@
-//! Concrete, import-free packages. Keep declaration origins until assembly;
-//! use the existing parser and evaluator rather than evaluating JSON per file.
+//! Bounded package assembly and scalar definition linking before evaluation.
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use bootstrap_executor::{ast, generated, package_graph, parser};
 use serde_json::Value;
+
+#[path = "scalar_link.rs"]
+mod scalar_link;
+use scalar_link::Linker;
 
 const GRAMMAR: &str = include_str!(concat!(env!("CUESTACEAN_BOOTSTRAP_JSON"), "/grammar.json"));
 
@@ -13,29 +16,39 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
         .map_err(|error| format!("cannot find working directory: {error}"))?;
     let graph = package_graph::resolve(&cwd, target).map_err(|error| error.to_string())?;
     let package = graph.packages.first().ok_or("missing package entry")?;
-    if package.imports.iter().any(|bindings| !bindings.is_empty()) {
-        return Err("package evaluation does not support imports yet".into());
-    }
+    let imported = package.imports.iter().any(|bindings| !bindings.is_empty());
+    let mut linker = Linker::new(&graph)?;
     // Charge the assembled record root once and the parser's child charges
     // across siblings, including each conjunction we insert.
     let mut nodes = 1;
     let mut declarations = 0;
     let mut fields: BTreeMap<String, (bool, Value)> = BTreeMap::new();
-    for file in &package.prepared.files {
+    for (file, bindings) in package.prepared.files.iter().zip(&package.imports) {
         let body = &file.source.text[file.header.body_offset..];
-        if body.is_empty() {
+        if body.is_empty() && bindings.is_empty() {
             continue;
         }
-        let (tree, file_nodes) =
-            parser::parse_counted_fields_file(body, GRAMMAR).map_err(|error| {
-                format!(
-                    "{} (body at byte {}): {error}",
-                    file.source.path.display(),
-                    file.header.body_offset
-                )
-            })?;
+        if body.is_empty() {
+            return Err(format!(
+                "{}: unused import {}",
+                file.source.path.display(),
+                bindings[0].alias
+            ));
+        }
+        let parse = if imported {
+            parser::parse_package_fields_file
+        } else {
+            parser::parse_counted_fields_file
+        };
+        let (mut tree, file_nodes) = parse(body, GRAMMAR).map_err(|error| {
+            format!(
+                "{} (body at byte {}): {error}",
+                file.source.path.display(),
+                file.header.body_offset
+            )
+        })?;
         let entries = tree["entry"]["fields"]
-            .as_array()
+            .as_array_mut()
             .ok_or("missing parsed package fields")?;
         if declarations + entries.len() > 63 {
             return Err("package exceeds 63 field declarations".into());
@@ -47,17 +60,31 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
         if nodes > 64 {
             return Err("package exceeds 64 expression nodes".into());
         }
+        let mut used = vec![false; bindings.len()];
         for field in entries {
             let name = field["name"]
                 .as_str()
                 .ok_or("missing parsed package field name")?;
-            let value = &field["value"];
-            match fields.get_mut(name) {
+            if name.starts_with('#') {
+                return Err(format!(
+                    "{}: definitions are only supported in providers",
+                    file.source.path.display()
+                ));
+            }
+            let name = name.to_owned();
+            let value = &mut field["value"];
+            let is_literal = literal(value);
+            linker
+                .link(value, bindings, &mut used, &mut nodes)
+                .map_err(|error| {
+                    format!("{}: field {name}: {error}", file.source.path.display())
+                })?;
+            match fields.get_mut(&name) {
                 None => {
-                    fields.insert(name.to_owned(), (literal(value), value.clone()));
+                    fields.insert(name, (is_literal, std::mem::take(value)));
                 }
                 Some((all_literals, prior)) => {
-                    if !*all_literals || !literal(value) {
+                    if !*all_literals || !is_literal {
                         return Err(format!(
                             "{}: repeated package field {name} requires scalar literals",
                             file.source.path.display()
@@ -72,10 +99,17 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
                         "left".into(),
                         "right".into(),
                         std::mem::take(prior),
-                        value.clone(),
+                        std::mem::take(value),
                     );
                 }
             }
+        }
+        if let Some((binding, _)) = bindings.iter().zip(used).find(|(_, used)| !used) {
+            return Err(format!(
+                "{}: unused import {}",
+                file.source.path.display(),
+                binding.alias
+            ));
         }
     }
     let fields = fields

@@ -30,7 +30,7 @@ printf '40 + 2\n' | cuestacean export --out json -
 | --- | --- |
 | `export` with one explicit UTF-8 `.cue` file (case-sensitive suffix) or `-` for stdin | One supported expression or [ordinary fields with expression values](ordinary-file-fields.md). |
 | `export` with one explicit `.json` file or `json: -` for stdin | One [bounded JSON value](#explicit-json-input). Bare `-` still selects CUE. |
-| `export ./package`, `export` from a package directory, `vet -c ./package`, or bare `vet` | One [import-free local package](#import-free-packages) inside a CUE module. |
+| `export ./package`, `export` from a package directory, `vet -c ./package`, or bare `vet` | One [bounded local package](#local-packages) inside a CUE module. |
 | JSON on stdout | Default, or `--out json` / `--out=json`. `-o -`, `--outfile -`, and `--outfile=-` explicitly select stdout. |
 | Argument order | Supported options may precede or follow the input. Use `--` to end option parsing. Duplicate options and multiple inputs are rejected. |
 | Field selection | `-e path`, `--expression path`, or `--expression=path` selects a value along a field and list-index path through fully concrete data. |
@@ -38,7 +38,7 @@ printf '40 + 2\n' | cuestacean export --out json -
 | `vet -c schema.cue data.json` | Validate one JSON object against a [scalar, closed-record, and list schema](#vet-schemas). |
 | Other commands | Unsupported: `cmd`, `completion`, `def`, `eval`, `fix`, `fmt`, `get`, `help`, `import`, `login`, `mod`, `trim`, `version`. |
 
-There is no glob expansion or imported package evaluation. In the single-file
+There is no glob expansion or general imported package evaluation. In the single-file
 profile, `value: 42` exports `{"value":42}`, but references between fields and
 within-file duplicate declarations are unsupported. See the
 [source frontend](../bootstrap/source/README.md)
@@ -91,15 +91,18 @@ format when explicit JSON is invalid or unsupported. Bare `-` continues to
 parse CUE and is not a portable way to feed JSON into Cuestacean. Use `-e path`
 to select a value after the entire JSON input has been decoded and validated.
 
-## Import-free packages
+## Local packages
 
 Use `.` or a `./`-prefixed directory path (not ending in `.cue` or `.json`),
 or omit the export input to select the current directory. Module metadata and
 file headers must satisfy the [bounded loader profile](vacation-package-loading.md).
 Sibling files may contribute distinct ordinary fields; repeated top-level
 fields across files must all be scalar literals. Equal literals unify and
-conflicting literals fail. Repeated collections, imports (including `list`),
-references, definitions and other unsupported body syntax are excluded.
+conflicting literals fail. Repeated collections and unqualified references are excluded. Files may use
+`alias.#Name` to import scalar constraints from a local definition-only
+provider. See the [linking limits](vacation-package-loading.md#scalar-definition-linking).
+The `list` builtin, definitions in the entry package, and provider imports
+are not evaluated.
 Header-only siblings contribute no fields. The combined program uses the same
 64-node parser allowance across all files, including inserted conjunctions, and admits at most
 63 field declarations before assembly. Failure produces no JSON; successful
