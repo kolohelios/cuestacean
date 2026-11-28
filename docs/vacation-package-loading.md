@@ -42,8 +42,10 @@ library identity; there is no filesystem or registry lookup for it.
 
 The graph admits at most 32 packages, 1,024 import declarations, and 16 MiB of
 retained source text (including the metadata held with each package), in
-addition to the per-package limits. It neither rewrites nor evaluates bodies
-and is not wired to the CLI. Package validation and evaluation will need
+addition to the per-package limits. The resolver neither rewrites nor evaluates
+bodies. The CLI uses it for [import-free packages](cli-compatibility.md#import-free-packages),
+then assembles ordinary sibling fields into one program for the existing evaluator.
+Evaluating imported packages will need
 separate evidence for definitions, closure, defaults, dependent bounds and
 comprehensions. Enable native vacation parity only when the unmodified module
 actually runs; time only successful native and upstream package commands.

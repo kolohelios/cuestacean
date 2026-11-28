@@ -100,7 +100,7 @@ failure 'cannot read stdin' export - < input.cue
 failure 'cannot read missing.cue' export missing.cue
 failure 'only the export command' eval input.cue
 failure 'only the export command'
-failure 'exactly one input' export
+failure 'no enclosing cue.mod/module.cue' export
 failure 'exactly one input' export input.cue input.cue
 failure 'explicit .cue' export input.txt
 for selector in '' true false null outer..answer .answer outer. 'outer. answer' 'outer._hidden' 'outer[-1]' 'outer[01]' 'outer[0x0]' 'outer[1+1]' 'outer[0:1]' '[0]' '"quoted"' _hidden '#Definition' 'len(items)' 'café' 1name; do
