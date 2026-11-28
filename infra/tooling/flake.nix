@@ -863,10 +863,11 @@
               esac
               fragments=()
               case "$fixture" in
-                file-pratt-lowering|vet-pratt-lowering)
-                  ${pkgs.cue}/bin/cue export "${cueSources}/schema.cue" \
-                    "${cueSources}/$fixture.cue" \
-                    ${nativePrattLoweringPolicy pkgs}/pratt-lowering.json > "$out/$fixture.json"
+                file-pratt-lowering)
+                  cp ${nativePrattProfilePolicy pkgs "file"}/file-pratt-lowering.json "$out/$fixture.json"
+                  continue ;;
+                vet-pratt-lowering)
+                  cp ${nativePrattProfilePolicy pkgs "vet"}/vet-pratt-lowering.json "$out/$fixture.json"
                   continue ;;
                 file-pratt) fragments=(pratt-fragments) ;;
                 vet-grammar) fragments=(grammar) ;;
@@ -2809,6 +2810,38 @@
             ../../bootstrap/pratt-add-policy.cue
           ];
         };
+      nativePrattProfilePolicy =
+        pkgs: profile:
+        let
+          owner = ../../bootstrap + "/${profile}-pratt-lowering.cue";
+          sources = pkgs.lib.fileset.toSource {
+            root = ../../bootstrap;
+            fileset = pkgs.lib.fileset.unions [
+              ../../bootstrap/native-policy-package.cue
+              owner
+            ];
+          };
+        in
+        pkgs.runCommand "cuestacean-native-${profile}-pratt-lowering" { } ''
+          set -euo pipefail
+          mkdir -p "$PWD/home" "$out"
+          for run in first second; do
+            env -i HOME="$PWD/home" PATH=/nonexistent ${specExporter pkgs}/bin/cuestacean-spec-export \
+              ${sources}/native-policy-package.cue ${sources}/${profile}-pratt-lowering.cue > "$run-module.json"
+            env -i HOME="$PWD/home" PATH=/nonexistent ${pkgs.jq}/bin/jq -e '
+              keys == ["cases"] and (.cases | type == "object" and length > 0 and
+                all(.[]; type == "object" and keys == ["op", "value"] and
+                  .op == "text" and (.value | type == "string")))
+            ' "$run-module.json" >/dev/null
+            env -i HOME="$PWD/home" PATH=/nonexistent ${pkgs.jq}/bin/jq --indent 4 -s -S \
+              -f ${../../bootstrap/compose-policy.jq} \
+              ${nativePrattLoweringPolicy pkgs}/pratt-lowering.json "$run-module.json" > "$run.json"
+            test "$(wc -c < "$run.json")" -le 65536
+          done
+          cmp first-module.json second-module.json
+          cmp first.json second.json
+          cp first.json "$out/${profile}-pratt-lowering.json"
+        '';
       prattPolicyComposition = pkgs: ''
         compose() {
           env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -s -S \
@@ -8289,6 +8322,8 @@
           native-primary-list-minimum = nativePrimaryMinimum pkgs "primary-list";
           native-pratt-tables = nativePrattTables pkgs;
           native-pratt-lowering-policy = nativePrattLoweringPolicy pkgs;
+          native-file-pratt-lowering = nativePrattProfilePolicy pkgs "file";
+          native-vet-pratt-lowering = nativePrattProfilePolicy pkgs "vet";
           native-codegen-core = nativeCodegenCore pkgs;
           native-scan-codegen = nativeScanCodegen pkgs;
           native-unify-codegen = nativeUnifyCodegen pkgs;
@@ -8396,6 +8431,23 @@
           pratt-minima-runtime-slice = prattMinimaRuntime pkgs "slice";
           native-pratt-tables = nativePrattTablesVerification pkgs;
           native-pratt-lowering-policy = nativePrattLoweringPolicyVerification pkgs;
+          native-pratt-profile-policies = pkgs.runCommand "cuestacean-pratt-profile-verification" { } ''
+            set -euo pipefail
+            schema=${../../bootstrap/schema.cue}
+            gate=${../../bootstrap/pratt-profile-oracle.cue}
+            base=${nativePrattLoweringPolicy pkgs}/pratt-lowering.json
+            verify() {
+              local owner=$1 assembled=$2
+              ${pkgs.cue}/bin/cue export "$schema" "$gate" "$owner" "$base" > first.json
+              ${pkgs.cue}/bin/cue export "$base" "$owner" "$gate" "$schema" > reverse.json
+              cmp "$assembled" first.json
+              ${pkgs.jq}/bin/jq --indent 4 -S . reverse.json > reverse-sorted.json
+              cmp "$assembled" reverse-sorted.json
+            }
+            verify ${../../bootstrap/file-pratt-lowering.cue} ${nativePrattProfilePolicy pkgs "file"}/file-pratt-lowering.json
+            verify ${../../bootstrap/vet-pratt-lowering.cue} ${nativePrattProfilePolicy pkgs "vet"}/vet-pratt-lowering.json
+            touch "$out"
+          '';
           native-codegen-core = nativeCoreVerification pkgs;
           native-scan-codegen = nativeScannerVerification pkgs;
           native-unify-codegen = nativeUnifierVerification pkgs;
