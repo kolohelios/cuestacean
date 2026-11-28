@@ -76,6 +76,40 @@ def check(cue, native):
                             ok = not result.stdout
                     if not ok:
                         raise ValueError((label, result))
+        entry = root / "client/trip.cue"
+        prefix = 'package client\nimport policy "example.org/vacation-planner/platform"\n'
+        for body, marker in (
+            ('x: *"GBP" | policy.#Currency', b"preferred string must belong"),
+            ('x: (*"GBP" | policy.#Currency) & "USD"', b"preferred string must belong"),
+            ('x: [*"USD" | policy.#Currency]', b"string alternatives are only supported in providers"),
+            ('x: *"USD"', b"unsupported preferred string context"),
+            ('x: *"USD" | policy.#NightlyRate', b"preferred string requires an imported two-string definition"),
+        ):
+            entry.write_text(prefix + body + "\n", encoding="utf-8")
+            for args in (("export", "./client"), ("vet", "-c", "./client")):
+                result = run(native, *args)
+                if result.returncode != 1 or result.stdout or marker not in result.stderr:
+                    raise ValueError((body, result))
+            if 'GBP' in body:
+                result = run(cue, "export", "./client")
+                if result.returncode != 0 or result.stderr or not result.stdout:
+                    raise ValueError((body, result))
+
+        # 12 preferences cost 60 nodes after expansion. With the file root and
+        # three literals this meets the cap; a fourth must fail even though
+        # every successfully selected preference reduces to a single literal.
+        preferred = ''.join(f'f{i}: *"USD" | policy.#Currency\n' for i in range(12))
+        for extra in (3, 4):
+            entry.write_text(prefix + preferred + ''.join(f'n{i}: 0\n' for i in range(extra)),
+                             encoding="utf-8")
+            result = run(native, "export", "./client")
+            if extra == 3:
+                expected = {**{f'f{i}': 'USD' for i in range(12)}, **{f'n{i}': 0 for i in range(3)}}
+                if result.returncode or result.stderr or json.loads(result.stdout) != expected:
+                    raise ValueError(result)
+            elif (result.returncode != 1 or result.stdout or
+                  b"exceeds 64 expression nodes after definition expansion" not in result.stderr):
+                raise ValueError(result)
     print("Imported scalar definitions verified with the original platform provider")
 
 

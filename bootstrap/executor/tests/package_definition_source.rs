@@ -49,6 +49,30 @@ fn reject(source: &str) {
 }
 
 #[test]
+fn marked_string_is_package_only_and_preserves_multiplication() {
+    check(
+        "x: *\"USD\" | p.#Currency",
+        vec![(
+            "x",
+            binary(
+                "packageDisjunction",
+                json!({"kind":"packagePreferredString","value":"USD"}),
+                imported("p", "#Currency"),
+            ),
+        )],
+        4,
+    );
+    assert!(parser::parse_file("x: *\"USD\"", NORMAL).is_err());
+    assert!(parser::parse_vet_fields_file("x: *\"USD\"", VET).is_err());
+    check(
+        "x: 2*3",
+        vec![("x", binary("multiply", integer(2), integer(3)))],
+        4,
+    );
+    reject("x: * \"USD\"");
+}
+
+#[test]
 fn single_pipe_is_package_only_and_does_not_change_logical_or() {
     let text = |value| json!({"kind":"string","value":value});
     let source = "#Currency: \"USD\" | \"EUR\"";
