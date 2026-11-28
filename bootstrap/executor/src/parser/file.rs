@@ -44,7 +44,12 @@ pub fn parse_file(source: &str, grammar: &str) -> Result<Value, Error> {
 /// Parse ordinary file declarations only, rejecting standalone expressions.
 /// Uses the same generated positive declaration probe as `parse_file`.
 pub fn parse_fields_file(source: &str, grammar: &str) -> Result<Value, Error> {
-    parse_entry(source, grammar, false, true, None)
+    parse_counted_fields_file(source, grammar).map(|(program, _)| program)
+}
+
+/// Parse declarations and return the node charge, including the file root.
+pub fn parse_counted_fields_file(source: &str, grammar: &str) -> Result<(Value, usize), Error> {
+    parse_counted_entry(source, grammar, false, true, None)
 }
 
 /// Parse vet declarations with the explicitly selected typed-tail primary.
@@ -100,6 +105,17 @@ fn parse_entry(
     fields_only: bool,
     selected_primary: Option<(Driver, &str)>,
 ) -> Result<Value, Error> {
+    parse_counted_entry(source, grammar, reference, fields_only, selected_primary)
+        .map(|(program, _)| program)
+}
+
+fn parse_counted_entry(
+    source: &str,
+    grammar: &str,
+    reference: bool,
+    fields_only: bool,
+    selected_primary: Option<(Driver, &str)>,
+) -> Result<(Value, usize), Error> {
     let grammar: Grammar = serde_json::from_str(grammar).context(JsonSnafu)?;
     grammar.validate()?;
     let engine = |driver, program| {
@@ -130,7 +146,7 @@ fn parse_entry(
     if parser.offset != source.len() {
         return parser.error("unexpected or unsupported syntax");
     }
-    Ok(ast::program(entry))
+    Ok((ast::program(entry), parser.nodes))
 }
 
 #[derive(Default)]

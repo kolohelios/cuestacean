@@ -11,8 +11,8 @@ mod file;
 #[cfg(test)]
 pub use file::parse_vet_fields_file_high_minimum;
 pub use file::{
-    parse_fields_file, parse_file, parse_file_interpreted, parse_vet_fields_file,
-    parse_vet_fields_file_interpreted,
+    parse_counted_fields_file, parse_fields_file, parse_file, parse_file_interpreted,
+    parse_vet_fields_file, parse_vet_fields_file_interpreted,
 };
 #[cfg(test)]
 mod conjunction_tests;

@@ -599,7 +599,8 @@ def vet_profile(rust, cue):
     native(None, "UTF-8 scalar and extra width beyond evaluator cap")
 
     files('age:int', '{"age":0}')
-    for args in (["vet"], ["vet", str(schema), str(data)],
+    native(b"no enclosing cue.mod/module.cue", "bare vet requires a local module", ["vet"])
+    for args in (["vet", str(schema), str(data)],
                  ["vet", "-c=false", str(schema), str(data)],
                  ["vet", "-c=true", str(schema), str(data)],
                  ["vet", str(schema), "-c", str(data)],
@@ -1288,6 +1289,8 @@ def main():
     indexed_selection(rust, cue)
     vet_profile(rust, cue)
     vet_tail_profile(rust, cue)
+    subprocess.run([sys.executable, "-I", "-B", str(fixtures / "package_check.py"),
+                    str(rust), str(cue)], check=True, timeout=120)
     # Package evaluation is not yet in the native profile. Keep the pinned
     # vacation contract live without counting an unsupported command as parity.
     subprocess.run([sys.executable, "-I", "-B", str(fixtures / "vacation_check.py"),

@@ -5,11 +5,12 @@ use std::process::ExitCode;
 
 #[path = "cuestacean/json.rs"]
 mod json;
+#[path = "cuestacean/package.rs"]
+mod package;
 #[path = "cuestacean/vet.rs"]
 mod vet;
 
-const USAGE: &str =
-    "usage: cuestacean export [-e path] [--out json] [-o -] <input.cue|input.json|json: -|->";
+const USAGE: &str = "usage: cuestacean export [-e path] [--out json] [-o -] [input.cue|input.json|json: -|-|./package]";
 
 struct ExportArgs {
     input: OsString,
@@ -158,19 +159,40 @@ fn export_arguments(mut args: impl Iterator<Item = OsString>) -> Result<ExportAr
             return Err(format!("export requires exactly one input\n{USAGE}"));
         }
     }
-    let input = input.ok_or_else(|| format!("export requires exactly one input\n{USAGE}"))?;
+    let input = input.unwrap_or_else(|| ".".into());
     let json = input == "json:" || Path::new(&input).extension() == Some(OsStr::new("json"));
-    if !json && input != "-" && Path::new(&input).extension() != Some(OsStr::new("cue")) {
+    if !json
+        && input != "-"
+        && !package_path(&input)
+        && Path::new(&input).extension() != Some(OsStr::new("cue"))
+    {
         return Err("input must be an explicit .cue/.json file or - for stdin".into());
     }
     let input = if input == "json:" { "-".into() } else { input };
     Ok(ExportArgs { input, field, json })
 }
 
+fn package_path(input: &OsStr) -> bool {
+    let path = Path::new(input);
+    input == "."
+        || (input.as_encoded_bytes().starts_with(b"./")
+            && !matches!(
+                path.extension().and_then(OsStr::to_str),
+                Some("cue" | "json")
+            ))
+}
+
 fn run() -> Result<(), String> {
     let mut args = std::env::args_os().skip(1).peekable();
     if args.peek().map(OsString::as_os_str) == Some(OsStr::new("vet")) {
-        return vet::run(args).map_err(|error| error.to_string());
+        let values: Vec<_> = args.collect();
+        match values.as_slice() {
+            [_] => return package::value(Path::new(".")).map(|_| ()),
+            [_, concrete, input] if concrete == "-c" && package_path(input) => {
+                return package::value(Path::new(input)).map(|_| ());
+            }
+            _ => return vet::run(values.into_iter()).map_err(|error| error.to_string()),
+        }
     }
     let ExportArgs { input, field, json } = export_arguments(args)?;
     let value = if json {
@@ -181,6 +203,8 @@ fn run() -> Result<(), String> {
                 .map_err(|error| format!("cannot read {}: {error}", Path::new(&input).display()))?;
             json::read(file)?
         }
+    } else if package_path(&input) {
+        package::value(Path::new(&input))?
     } else {
         cue_value(&input)?
     };
