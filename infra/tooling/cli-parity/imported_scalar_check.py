@@ -16,6 +16,12 @@ def check(cue, native):
     cases = (
         ("currency", 'usd: policy.#Currency & "USD"\neur: "EUR" & policy.#Currency',
          {"usd": "USD", "eur": "EUR"}, None),
+        ("preferred", 'usd: *"USD" | policy.#Currency\neur: policy.#Currency | *"EUR"',
+         {"usd": "USD", "eur": "EUR"}, None),
+        ("preferred-refined", 'a: (*"USD" | policy.#Currency) & "EUR"\nb: "EUR" & (policy.#Currency | *"USD")',
+         {"a": "EUR", "b": "EUR"}, None),
+        ("preferred-conflict", 'currency: (*"USD" | policy.#Currency) & "GBP"',
+         None, b"currency: conflicting values"),
         ("currency-incomplete", "currency: policy.#Currency", None, b"currency: incomplete value"),
         ("currency-conflict", 'currency: policy.#Currency & "GBP"', None, b"currency: conflicting values"),
         ("forward", "rate: policy.#NightlyRate & 12000", {"rate": 12000}, None),
@@ -51,6 +57,7 @@ def check(cue, native):
             native_markers = {
                 "currency-incomplete": b"incomplete string alternatives",
                 "currency-conflict": b"conflicting string alternatives",
+                "preferred-conflict": b"conflicting string alternatives",
                 "incomplete": b"requires a concrete scalar",
                 "range": b"conflicting",
                 "missing": b"undefined definition policy.#DoesNotExist",

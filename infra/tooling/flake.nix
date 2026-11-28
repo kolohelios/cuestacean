@@ -30,6 +30,7 @@
         "package-label"
         "package-reference"
         "package-disjunction"
+        "package-preference"
         "file-colon"
         "file-boundary"
         "file-tail"

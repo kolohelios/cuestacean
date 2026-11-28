@@ -119,6 +119,41 @@ impl Linker {
         nodes: &mut usize,
         field_root: bool,
     ) -> Result<(), String> {
+        if field_root {
+            let mut selection = None;
+            if let Some(parts) = preferred_parts(tree) {
+                selection = Some((parts, None));
+            } else if tree["kind"] == "unify" {
+                for (choice, candidate) in [("left", "right"), ("right", "left")] {
+                    if tree[candidate]["kind"] == "string"
+                        && let Some(parts) = preferred_parts(&tree[choice])
+                    {
+                        selection = Some((parts, tree[candidate]["value"].as_str()));
+                        break;
+                    }
+                }
+            }
+            if let Some(((marked, reference), candidate)) = selection {
+                let (definition, binding) = lookup(&self.providers, reference, bindings)?;
+                let (a, b) = alternatives(&definition.tree)
+                    .ok_or("preferred string requires an imported two-string definition")?;
+                charge(&mut self.remaining, nodes, definition)?;
+                if marked != a && marked != b {
+                    return Err("preferred string must belong to the imported alternatives".into());
+                }
+                let value = candidate.unwrap_or(marked);
+                if value != a && value != b {
+                    return Err("conflicting string alternatives".into());
+                }
+                used[binding] = true;
+                *tree =
+                    bootstrap_executor::ast::text("string".into(), "value".into(), value.into());
+                return Ok(());
+            }
+        }
+        if tree["kind"] == "packagePreferredString" {
+            return Err("unsupported preferred string context".into());
+        }
         if tree["kind"] == "packageDisjunction" {
             return Err("string alternatives are only supported in providers".into());
         }
@@ -174,6 +209,20 @@ impl Linker {
         }
         Ok(())
     }
+}
+
+fn preferred_parts(tree: &Value) -> Option<(&str, &Value)> {
+    if tree["kind"] != "packageDisjunction" {
+        return None;
+    }
+    for (marked, reference) in [("left", "right"), ("right", "left")] {
+        if tree[marked]["kind"] == "packagePreferredString"
+            && tree[reference]["kind"] == "importedDefinition"
+        {
+            return Some((tree[marked]["value"].as_str()?, &tree[reference]));
+        }
+    }
+    None
 }
 
 fn alternatives(tree: &Value) -> Option<(&str, &str)> {
