@@ -92,7 +92,8 @@ def verify(tool, scratch, upstream):
 
     for name, file, old, new, marker in NEGATIVES:
         fixture = tmp / name
-        shutil.copytree(root, fixture)
+        # Copy bytes, not the read-only mode of files in the Nix store.
+        shutil.copytree(root, fixture, copy_function=shutil.copyfile)
         source = fixture / "examples" / "city" / file
         data = source.read_text(encoding="utf-8")
         require(data.count(old) == 1, (file, old))
