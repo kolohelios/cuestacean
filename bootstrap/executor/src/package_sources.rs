@@ -1,4 +1,4 @@
-//! Bounded filesystem inventory only: no module/import parsing or evaluation.
+//! Bounded file inventory and declaration preparation; no import resolution or evaluation.
 //! Metadata checks assume a stable filesystem, not concurrent hostile mutation.
 use std::fs::{self, File};
 use std::io::{self, Read};
