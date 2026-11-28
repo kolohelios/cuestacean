@@ -1392,7 +1392,8 @@ impl Frame<'_, '_> {
         if !matches!(self.primary_state, Some(PrimaryState::BoundScanned(_))) {
             return self.primary_state_error();
         }
-        let scan = crate::scanner::string_literal(self.parser.source, self.parser.offset)?;
+        let start = self.package_string_start()?;
+        let scan = crate::scanner::string_literal(self.parser.source, start)?;
         let candidate = (scan.flag && self.parser.grammar.text.is_some()).then_some(scan.offset);
         self.primary_state = Some(PrimaryState::StringScanned(candidate));
         Ok(())
@@ -1407,7 +1408,8 @@ impl Frame<'_, '_> {
         let Some(PrimaryState::StringScanned(Some(end))) = self.primary_state else {
             return self.primary_state_error();
         };
-        let start = self.parser.offset;
+        let start = self.package_string_start()?;
+        let preferred = start != self.parser.offset;
         let Some(slice) = self.parser.source.get(start..end).filter(|_| end > start) else {
             return self.primary_state_error();
         };
@@ -1423,7 +1425,11 @@ impl Frame<'_, '_> {
             .ok_or(Error::ControlState {
                 reason: "missing string constructor",
             })?;
-        let kind = text.kind.clone();
+        let kind = if preferred {
+            "packagePreferredString".into()
+        } else {
+            text.kind.clone()
+        };
         let field = text.value_field.clone();
         self.parser.node()?;
         self.advance_primary(end)?;

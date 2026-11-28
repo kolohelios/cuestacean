@@ -88,6 +88,16 @@ be copied cumulatively across all use sites. Each provider also has a shared
 64-node allowance across its sibling files. Unknown aliases, unknown definitions,
 and unused imports fail before evaluation.
 
-Record closure, defaults, dependent bounds, comprehensions, and `list.Sum`
-remain separate. Enable native vacation parity only when the unmodified module
+### Preferred currency fields
+
+At the root of an ordinary entry field, `*"USD" | policy.#Currency` (or its
+reversed form) selects the marked string if it already belongs to the imported
+two-string definition. A single direct meet with a string literal may select
+the other member instead, in either operand order. The linker charges the
+imported definition before selection; the existing evaluator receives a
+concrete string. This does not admit a marked string outside the provider's
+alternatives, nested preferences, or refinement across sibling declarations.
+
+Record closure, general defaults, dependent bounds, comprehensions, and
+`list.Sum` remain separate. Enable native vacation parity only when the unmodified module
 actually runs; time only successful native and upstream package commands.

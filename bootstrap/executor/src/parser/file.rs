@@ -14,6 +14,8 @@ mod label;
 mod package_disjunction;
 #[path = "../../../generated/package-label.rs"]
 mod package_label;
+#[path = "../../../generated/package-preference.rs"]
+mod package_preference;
 #[path = "../../../generated/package-reference.rs"]
 mod package_reference;
 #[path = "../../../generated/file-primary.rs"]
@@ -230,6 +232,7 @@ mod tests;
 enum Scanner {
     Label,
     PackageReference,
+    PackagePreference,
     PackageDisjunction,
     Colon,
     Boundary,
@@ -244,6 +247,9 @@ impl Frame<'_, '_> {
                 (package_label::scan, program!("package-label"))
             }
             Scanner::Label => (label::scan, program!("file-label")),
+            Scanner::PackagePreference => {
+                (package_preference::scan, program!("package-preference"))
+            }
             Scanner::PackageReference => (package_reference::scan, program!("package-reference")),
             Scanner::PackageDisjunction => {
                 (package_disjunction::scan, program!("package-disjunction"))
@@ -258,6 +264,14 @@ impl Frame<'_, '_> {
             }
             Engine::Compiled(_) => driver(self.parser.source, offset)?,
         })
+    }
+    pub(super) fn package_string_start(&self) -> Result<usize, Error> {
+        let offset = self.parser.offset;
+        if self.parser.grammar.package_fields {
+            Ok(self.file_scan(Scanner::PackagePreference, offset)?.offset)
+        } else {
+            Ok(offset)
+        }
     }
     pub(super) fn package_reference_scan(&self) -> Result<crate::scanner::Scan, Error> {
         self.file_scan(Scanner::PackageReference, self.parser.offset)
