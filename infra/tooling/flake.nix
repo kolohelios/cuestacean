@@ -8446,25 +8446,25 @@
               };
             in
             pkgs.runCommand "cuestacean-pratt-profile-verification" { } ''
-            set -euo pipefail
-            schema=${../../bootstrap/schema.cue}
-            gate=${../../bootstrap/pratt-profile-oracle.cue}
-            base=${nativePrattLoweringPolicy pkgs}/pratt-lowering.json
-            verify() {
-              local owner=$1 assembled=$2
-              ${pkgs.cue}/bin/cue export "$schema" "$gate" "$owner" "$base" > first.json
-              ${pkgs.cue}/bin/cue export "$base" "$owner" "$gate" "$schema" > reverse.json
-              cmp "$assembled" first.json
-              ${pkgs.jq}/bin/jq --indent 4 -S . reverse.json > reverse-sorted.json
-              cmp "$assembled" reverse-sorted.json
-            }
-            verify ${../../bootstrap/file-pratt-lowering.cue} ${nativePrattProfilePolicy pkgs "file"}/file-pratt-lowering.json
-            verify ${../../bootstrap/vet-pratt-lowering.cue} ${nativePrattProfilePolicy pkgs "vet"}/vet-pratt-lowering.json
-            ${pkgs.bash}/bin/bash ${./test-pratt-profile-overlays.sh} \
-              ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq ${specExporter pkgs}/bin/cuestacean-spec-export \
-              ${nativePrattCodegen pkgs}/bin/bootstrap-pratt-codegen \
-              "$base" ${sources} ${jsonExports pkgs}/file-pratt.json ${jsonExports pkgs}/vet-primary.json "$out"
-          '';
+              set -euo pipefail
+              schema=${../../bootstrap/schema.cue}
+              gate=${../../bootstrap/pratt-profile-oracle.cue}
+              base=${nativePrattLoweringPolicy pkgs}/pratt-lowering.json
+              verify() {
+                local owner=$1 assembled=$2
+                ${pkgs.cue}/bin/cue export "$schema" "$gate" "$owner" "$base" > first.json
+                ${pkgs.cue}/bin/cue export "$base" "$owner" "$gate" "$schema" > reverse.json
+                cmp "$assembled" first.json
+                ${pkgs.jq}/bin/jq --indent 4 -S . reverse.json > reverse-sorted.json
+                cmp "$assembled" reverse-sorted.json
+              }
+              verify ${../../bootstrap/file-pratt-lowering.cue} ${nativePrattProfilePolicy pkgs "file"}/file-pratt-lowering.json
+              verify ${../../bootstrap/vet-pratt-lowering.cue} ${nativePrattProfilePolicy pkgs "vet"}/vet-pratt-lowering.json
+              ${pkgs.bash}/bin/bash ${./test-pratt-profile-overlays.sh} \
+                ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq ${specExporter pkgs}/bin/cuestacean-spec-export \
+                ${nativePrattCodegen pkgs}/bin/bootstrap-pratt-codegen \
+                "$base" ${sources} ${jsonExports pkgs}/file-pratt.json ${jsonExports pkgs}/vet-primary.json "$out"
+            '';
           native-codegen-core = nativeCoreVerification pkgs;
           native-scan-codegen = nativeScannerVerification pkgs;
           native-unify-codegen = nativeUnifierVerification pkgs;
