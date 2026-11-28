@@ -1288,6 +1288,10 @@ def main():
     indexed_selection(rust, cue)
     vet_profile(rust, cue)
     vet_tail_profile(rust, cue)
+    # Package evaluation is not yet in the native profile. Keep the pinned
+    # vacation contract live without counting an unsupported command as parity.
+    subprocess.run([sys.executable, "-I", "-B", str(fixtures / "vacation_check.py"),
+                    str(cue)], check=True, timeout=120)
 
     forward = str(fixtures / "defaults-forward.cue")
     reverse = str(fixtures / "defaults-reverse.cue")
