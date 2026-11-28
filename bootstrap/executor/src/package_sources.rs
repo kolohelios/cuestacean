@@ -151,6 +151,21 @@ fn load_with_limits(start: &Path, target: &Path, limits: Limits) -> Result<Packa
     if !package_dir.is_dir() {
         return Err(Error::InvalidPath(package_dir));
     }
+    for (index, directory) in package_dir
+        .ancestors()
+        .take_while(|p| *p != root)
+        .enumerate()
+    {
+        if index >= limits.ancestors {
+            return Err(Error::Limit("target ancestors"));
+        }
+        let marker = directory.join("cue.mod/module.cue");
+        match fs::symlink_metadata(&marker) {
+            Ok(_) => return Err(Error::OutsideModule(package_dir)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(io_error(&marker, e)),
+        }
+    }
     let mut remaining = limits.total;
     let module = read_source(module_path, limits, &mut remaining)?;
     let mut paths = Vec::new();
@@ -208,13 +223,13 @@ mod tests {
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
-            fs::create_dir(&path).unwrap();
+            fs::create_dir(&path).expect("create fixture root");
             Self(path)
         }
         fn put(&self, path: &str, text: impl AsRef<[u8]>) {
             let path = self.0.join(path);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, text).unwrap();
+            fs::create_dir_all(path.parent().expect("fixture parent")).expect("create parent");
+            fs::write(path, text).expect("write fixture");
         }
         fn fixture() -> Self {
             let temp = Self::new();
@@ -233,7 +248,7 @@ mod tests {
     }
     impl Drop for Temp {
         fn drop(&mut self) {
-            fs::remove_dir_all(&self.0).unwrap();
+            let _ = fs::remove_dir_all(&self.0);
         }
     }
 
@@ -243,19 +258,25 @@ mod tests {
         t.put("examples/city/.hidden.cue", [255]);
         t.put("examples/city/_ignored.cue", [255]);
         t.put("examples/city/readme", "ignored");
-        fs::create_dir(t.0.join("examples/city/directory.cue")).unwrap();
-        let city = load(&t.0, Path::new("examples/city")).unwrap();
+        fs::create_dir(t.0.join("examples/city/directory.cue")).expect("create ignored directory");
+        let city = load(&t.0, Path::new("examples/city")).expect("load city");
         assert_eq!(
             city,
-            load(&t.0.join("examples/city"), Path::new(".")).unwrap()
+            load(&t.0.join("examples/city"), Path::new(".")).expect("load cwd")
         );
         assert_eq!(city.files.len(), 2);
         assert!(city.files[0].path.ends_with("activities.cue"));
         for source in city.files.iter().chain([&city.module]) {
-            assert_eq!(source.text.as_bytes(), fs::read(&source.path).unwrap());
+            assert_eq!(
+                source.text.as_bytes(),
+                fs::read(&source.path).expect("read fixture bytes")
+            );
         }
         assert_eq!(
-            load(&t.0, Path::new("examples/coast")).unwrap().files.len(),
+            load(&t.0, Path::new("examples/coast"))
+                .expect("load coast")
+                .files
+                .len(),
             1
         );
     }
@@ -265,8 +286,14 @@ mod tests {
         let t = Temp::fixture();
         t.put("examples/cue.mod/module.cue", "unparsed module text");
         let city = t.0.join("examples/city");
+        assert!(matches!(
+            load(&t.0, Path::new("examples/city")),
+            Err(Error::OutsideModule(_))
+        ));
         assert_eq!(
-            load(&city, Path::new(".")).unwrap().module_root,
+            load(&city, Path::new("."))
+                .expect("nearest module")
+                .module_root,
             t.0.join("examples")
         );
         assert!(matches!(
@@ -275,7 +302,7 @@ mod tests {
         ));
         assert!(matches!(load(&city, &t.0), Err(Error::InvalidPath(_))));
         assert!(load(&t.0, Path::new("missing")).is_err());
-        fs::create_dir(t.0.join("empty")).unwrap();
+        fs::create_dir(t.0.join("empty")).expect("create empty package");
         assert!(matches!(
             load(&t.0, Path::new("empty")),
             Err(Error::NoSources(_))
@@ -285,8 +312,8 @@ mod tests {
             load(&city, Path::new(".")),
             Err(Error::InvalidUtf8(_))
         ));
-        fs::remove_file(t.0.join("examples/cue.mod/module.cue")).unwrap();
-        fs::remove_file(t.0.join("cue.mod/module.cue")).unwrap();
+        fs::remove_file(t.0.join("examples/cue.mod/module.cue")).expect("remove nested module");
+        fs::remove_file(t.0.join("cue.mod/module.cue")).expect("remove root module");
         assert!(matches!(
             load(&city, Path::new(".")),
             Err(Error::ModuleNotFound)
@@ -315,7 +342,7 @@ mod tests {
                 Err(Error::Limit(_))
             ));
         }
-        let package = load(&city, Path::new(".")).unwrap();
+        let package = load(&city, Path::new(".")).expect("load bounded fixture");
         let total =
             package.module.text.len() + package.files.iter().map(|s| s.text.len()).sum::<usize>();
         assert!(load_with_limits(&city, Path::new("."), Limits { total, ..LIMITS }).is_ok());
@@ -338,7 +365,7 @@ mod tests {
         use std::os::unix::fs::symlink;
         let t = Temp::fixture();
         let outside = Temp::fixture();
-        symlink(&outside.0, t.0.join("escape")).unwrap();
+        symlink(&outside.0, t.0.join("escape")).expect("link outside module");
         assert!(matches!(
             load(&t.0, Path::new("escape/examples/city")),
             Err(Error::OutsideModule(_))
@@ -347,23 +374,24 @@ mod tests {
             t.0.join("examples/coast/trip.cue"),
             t.0.join("examples/city/link.cue"),
         )
-        .unwrap();
+        .expect("link source");
         assert!(matches!(
             load(&t.0, Path::new("examples/city")),
             Err(Error::NotRegular(_))
         ));
-        fs::remove_file(t.0.join("examples/city/link.cue")).unwrap();
-        std::os::unix::net::UnixListener::bind(t.0.join("examples/city/socket.cue")).unwrap();
+        fs::remove_file(t.0.join("examples/city/link.cue")).expect("remove source link");
+        std::os::unix::net::UnixListener::bind(t.0.join("examples/city/socket.cue"))
+            .expect("bind fixture socket");
         assert!(matches!(
             load(&t.0, Path::new("examples/city")),
             Err(Error::NotRegular(_))
         ));
-        fs::remove_file(t.0.join("cue.mod/module.cue")).unwrap();
+        fs::remove_file(t.0.join("cue.mod/module.cue")).expect("remove module marker");
         symlink(
             outside.0.join("cue.mod/module.cue"),
             t.0.join("cue.mod/module.cue"),
         )
-        .unwrap();
+        .expect("link module marker");
         assert!(matches!(
             load(&t.0, Path::new("examples/coast")),
             Err(Error::NotRegular(_))
