@@ -14,9 +14,23 @@ concatenates source nor discards sibling files. It does no import resolution,
 package selection by declaration, evaluation, or I/O beyond local source
 inventory. No CLI invocation selects it yet.
 
-Next, parse the module declaration and package/import headers with an explicit
-admission contract. Resolve local imports against the parsed module identity and
-keep file-local import bindings while preserving sibling field origins. Do not
+## Declaration boundary
+
+`package_sources::prepare` parses the module identity and every sibling's
+package/import header. It requires one package name across the directory, keeps
+aliases local to their declaring file, and returns the original buffers plus
+body offsets. It does not parse or rewrite those bodies. Malformed declarations
+report their source path and byte location rather than dropping a file.
+
+The bounded profile accepts `module: "path@vN"` and `language: version:
+"vX.Y.Z"` (also with a braced language object), a named `package`, and single
+or grouped imports with optional aliases. Names are visible ASCII identifiers;
+paths are plain quoted ASCII components with no escapes, parent segments,
+version or package suffixes on imports. The header consumes at most 64 KiB and
+256 import specs per file. This is not the complete CUE declaration grammar.
+
+Next, resolve local imports against the parsed module identity while preserving
+file-local bindings and sibling field origins. Do not
 resolve `list` through a filesystem search, load a registry, or rewrite source to
 fit the existing expression parser. Package validation and evaluation will need
 separate evidence for definitions, closure, defaults, dependent bounds and
