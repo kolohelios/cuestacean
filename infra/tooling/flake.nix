@@ -8431,7 +8431,21 @@
           pratt-minima-runtime-slice = prattMinimaRuntime pkgs "slice";
           native-pratt-tables = nativePrattTablesVerification pkgs;
           native-pratt-lowering-policy = nativePrattLoweringPolicyVerification pkgs;
-          native-pratt-profile-policies = pkgs.runCommand "cuestacean-pratt-profile-verification" { } ''
+          native-pratt-profile-policies =
+            let
+              sources = pkgs.lib.fileset.toSource {
+                root = ../../bootstrap;
+                fileset = pkgs.lib.fileset.unions [
+                  ../../bootstrap/compose-policy.jq
+                  ../../bootstrap/native-policy-package.cue
+                  ../../bootstrap/schema.cue
+                  ../../bootstrap/pratt-profile-oracle.cue
+                  ../../bootstrap/file-pratt-lowering.cue
+                  ../../bootstrap/vet-pratt-lowering.cue
+                ];
+              };
+            in
+            pkgs.runCommand "cuestacean-pratt-profile-verification" { } ''
             set -euo pipefail
             schema=${../../bootstrap/schema.cue}
             gate=${../../bootstrap/pratt-profile-oracle.cue}
@@ -8446,7 +8460,10 @@
             }
             verify ${../../bootstrap/file-pratt-lowering.cue} ${nativePrattProfilePolicy pkgs "file"}/file-pratt-lowering.json
             verify ${../../bootstrap/vet-pratt-lowering.cue} ${nativePrattProfilePolicy pkgs "vet"}/vet-pratt-lowering.json
-            touch "$out"
+            ${pkgs.bash}/bin/bash ${./test-pratt-profile-overlays.sh} \
+              ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq ${specExporter pkgs}/bin/cuestacean-spec-export \
+              ${nativePrattCodegen pkgs}/bin/bootstrap-pratt-codegen \
+              "$base" ${sources} ${jsonExports pkgs}/file-pratt.json ${jsonExports pkgs}/vet-primary.json "$out"
           '';
           native-codegen-core = nativeCoreVerification pkgs;
           native-scan-codegen = nativeScannerVerification pkgs;
