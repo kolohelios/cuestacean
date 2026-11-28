@@ -91,7 +91,7 @@ def _check(rust, cue, *, native_controls):
                 # implicit current package. Never concatenate sibling buffers.
                 for cwd, target in ((root, ("./client",)), (root / "client", ())):
                     for command in (("export", *target, "--out", "json"),
-                                    ("vet", "-c", *target)):
+                                    (("vet", "-c", *target) if target else ("vet",))):
                         result = run(tool, cwd, *command)
                         if expected is None:
                             require(result.returncode == 1 and not result.stdout and
