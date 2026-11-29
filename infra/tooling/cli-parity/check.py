@@ -1289,7 +1289,7 @@ def main():
     indexed_selection(rust, cue)
     vet_profile(rust, cue)
     vet_tail_profile(rust, cue)
-    for script in ("package_check.py", "scalar_link_check.py"):
+    for script in ("package_check.py", "scalar_link_check.py", "record_link_check.py"):
         subprocess.run([sys.executable, "-I", "-B", str(fixtures / script),
                         str(rust), str(cue)], check=True, timeout=120)
     # Package evaluation is not yet in the native profile. Keep the pinned
