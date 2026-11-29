@@ -1,0 +1,240 @@
+"""Independent public-CLI proof of bounded imported closed-record meets.
+
+Packaged entry point: check(absolute_native, absolute_pinned_cue).
+Expected answers are handwritten, never obtained by exporting the provider.
+Both closed operands must have exactly the same labels: no schema backfill.
+"""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+MODULE = "example.org/record-link"
+MIN = -9223372036854775808
+MAX = 9223372036854775807
+
+
+def _exact(value):
+    if isinstance(value, dict):
+        return (dict, tuple(sorted((key, _exact(item)) for key, item in value.items())))
+    if isinstance(value, list):
+        return (list, tuple(map(_exact, value)))
+    if type(value) not in (str, int, bool, type(None)):
+        raise ValueError(("non-profile JSON", value))
+    return (type(value), value)
+
+
+def check(rust, cue):
+    _check(rust, cue, native_controls=True)
+
+
+def _check(rust, cue, *, native_controls):
+    for tool in (rust, cue):
+        if (not Path(tool).is_absolute() or not Path(tool).is_file() or
+                not os.access(tool, os.R_OK | os.X_OK)):
+            raise ValueError("expected absolute readable executable: " + str(tool))
+    with tempfile.TemporaryDirectory(prefix="record-link-") as scratch:
+        root = Path(scratch)
+        (root / "home").mkdir()
+        (root / "cue.mod").mkdir()
+        (root / "cue.mod/module.cue").write_text(
+            f'module: "{MODULE}@v0"\nlanguage: version: "v0.14.0"\n',
+            encoding="utf-8",
+        )
+        env = {"HOME": str(root / "home"), "PATH": "/nonexistent", "CUE_REGISTRY": "none"}
+
+        def run(tool, cwd, *args, data=None):
+            return subprocess.run(
+                [tool, *args], cwd=cwd, env=env, input=data,
+                stdin=subprocess.DEVNULL if data is None else None,
+                capture_output=True, timeout=20, check=False,
+            )
+
+        def require(ok, label, result):
+            if not ok:
+                raise ValueError((label, result))
+
+        version = run(cue, root, "version")
+        require(version.returncode == 0 and not version.stderr and
+                b"CUE language version v0.16.1" in version.stdout.splitlines(),
+                "pinned upstream", version)
+        installed = []
+
+        def install(files):
+            for path in installed:
+                path.unlink()
+            installed.clear()
+            for name, source in files.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(source, encoding="utf-8")
+                installed.append(path)
+
+        def client(body, alias="p", provider="policy"):
+            return f'package client\nimport {alias} "{MODULE}/{provider}"\n{body}\n'
+
+        def fixture(body, definitions, extra=None):
+            files = {"client/a.cue": client(body),
+                     "policy/a.cue": "package policy\n" + definitions + "\n"}
+            files.update(extra or {})
+            return files
+
+        def probe(label, expected=None, *, tools=None, marker=None, portable=False):
+            for tool in tools or (rust, cue):
+                for cwd, target in ((root, ("./client",)), (root / "client", ())):
+                    for command in (("export", *target, "--out", "json"),
+                                    (("vet", "-c", *target) if target else ("vet",))):
+                        result = run(tool, cwd, *command)
+                        if expected is None:
+                            if (tool == cue and command == ("vet",) and
+                                    b"some instances are incomplete" in result.stderr):
+                                require(result.returncode == 1 and not result.stdout,
+                                        (label, "bare vet"), result)
+                                result = run(tool, cwd, "vet", "-c", ".")
+                            selected = (marker[1 if tool == cue else 0]
+                                        if isinstance(marker, tuple) else marker)
+                            require(result.returncode == 1 and not result.stdout and
+                                    bool(result.stderr) and selected is not None and
+                                    selected in result.stderr,
+                                    (label, tool, cwd, command), result)
+                        else:
+                            require(result.returncode == 0 and not result.stderr,
+                                    (label, tool, cwd, command), result)
+                            if command[0] == "vet":
+                                require(not result.stdout, label, result)
+                                continue
+                            require(_exact(json.loads(result.stdout)) == _exact(expected),
+                                    label, result)
+                            if portable:
+                                for consumer in (rust, cue):
+                                    copied = run(consumer, root, "export", "json:", "-",
+                                                 "--out", "json", data=result.stdout)
+                                    require(copied.returncode == 0 and not copied.stderr and
+                                            _exact(json.loads(copied.stdout)) == _exact(expected),
+                                            (label, "portable", tool, consumer), copied)
+
+        def meet(candidate, reverse=False, name="Room"):
+            ref = "p.#" + name
+            return f"{candidate} & {ref}" if reverse else f"{ref} & {candidate}"
+
+        schema = ('#Room: close({"rate": int & >=0 & <=40000, "flag": bool, '
+                  '"text": string, "nil": null, "tag": "room", '
+                  f'"minimum": {MIN}, "maximum": {MAX}' + '})')
+        candidate = ('close({"maximum": 9223372036854775807, "minimum": -9223372036854775808, '
+                     '"tag": "room", "nil": null, "text": "é 🦀 \\u0000 \\n \\\"", '
+                     '"flag": false, "rate": 12000})')
+        expected = {"x": {"rate": 12000, "flag": False, "text": 'é 🦀 \x00 \n "',
+                          "nil": None, "tag": "room", "minimum": MIN, "maximum": MAX}}
+        for reverse in (False, True):
+            install(fixture("x: " + meet(candidate, reverse), schema))
+            probe(("all scalar domains, reordered labels", reverse), expected, portable=True)
+            install(fixture("x: " + meet("close({})", reverse), "#Room: close({})"))
+            probe(("empty exact labels", reverse), {"x": {}})
+            install(fixture(
+                "low: " + meet('close({"rate": 0})', reverse) +
+                "\nhigh: " + meet('close({"rate": 40000})', not reverse),
+                '#Room: close({"rate": int & >=0 & <=40000})'))
+            probe(("independent uses and inclusive endpoints", reverse),
+                  {"low": {"rate": 0}, "high": {"rate": 40000}})
+
+            # Exact-set rejection happens even when an omitted member is a
+            # concrete literal. Neither side may silently supply a field.
+            for label, definition, value in (
+                ("missing literal", '"tag": "room"', 'close({})'),
+                ("missing abstract", '"tag": string', 'close({})'),
+                ("extra candidate", '', 'close({"tag": "room"})'),
+                ("different equal-sized sets", '"tag": "room"', 'close({"other": "room"})'),
+            ):
+                install(fixture("x: " + meet(value, reverse), f"#Room: close({{{definition}}})"))
+                probe((label, reverse), marker=b"field not allowed")
+
+            for label, constraint, literal, markers in (
+                ("lower bound", "int & >=0 & <=2", "-1",
+                 (b"conflicting integer bounds", b"out of bound")),
+                ("upper bound", "int & >=0 & <=2", "3",
+                 (b"conflicting integer bounds", b"out of bound")),
+                ("exclusive lower", "int & >0 & <2", "0",
+                 (b"conflicting integer bounds", b"out of bound")),
+                ("exclusive upper", "int & >0 & <2", "2",
+                 (b"conflicting integer bounds", b"out of bound")),
+                ("wrong bool type", "bool", "1",
+                 (b"conflicting value types", b"mismatched types")),
+                ("wrong string type", "string", "true",
+                 (b"conflicting value types", b"mismatched types")),
+                ("wrong null type", "null", '"null"',
+                 (b"conflicting value types", b"mismatched types")),
+                ("integer identity", "1", "2",
+                 (b"conflicting integer values", b"conflicting values")),
+                ("boolean identity", "true", "false",
+                 (b"conflicting boolean values", b"conflicting values")),
+                ("string identity", '"room"', '"other"',
+                 (b"conflicting string values", b"conflicting values")),
+            ):
+                install(fixture("x: " + meet(f'close({{"value": {literal}}})', reverse),
+                                f'#Room: close({{"value": {constraint}}})'))
+                probe((label, reverse), marker=markers)
+
+        install(fixture('x: p.#Room & close({"value": 1})',
+                        '#Room: close({"value": int})', {
+                            "client/b.cue": client('y: q.#Room & close({"value": 2})', alias="q"),
+                        }))
+        probe("cross-file independent references", {"x": {"value": 1}, "y": {"value": 2}})
+
+        if native_controls:
+            # Public upstream success establishes that these are deliberate
+            # native exclusions, not malformed CUE or accidental conflicts.
+            def exclusion(label, body, definition, answer, marker, extra=None):
+                install(fixture(body, definition, extra))
+                probe((label, "upstream control"), answer, tools=(cue,))
+                probe((label, "native exclusion"), tools=(rust,), marker=marker)
+
+            exclusion("bare reference", "x: p.#Room", '#Room: close({"value": 1})',
+                      {"x": {"value": 1}}, b"requires a direct closed record meet")
+            for expression in ("1 + 1", "int & 2", "_ & 2"):
+                answer = 2
+                for reverse in (False, True):
+                    exclusion(("computed/abstract candidate", expression, reverse),
+                              "x: " + meet(f'close({{"value": {expression}}})', reverse),
+                              '#Room: close({"value": int})', {"x": {"value": answer}},
+                              b"record candidate requires scalar literals")
+            for expression in ('[2]', 'close({"nested": 2})'):
+                for reverse in (False, True):
+                    install(fixture(
+                        "x: " + meet(f'close({{"value": {expression}}})', reverse),
+                        '#Room: close({"value": int})'))
+                    probe(("container candidate", expression, reverse),
+                          marker=(b"record candidate requires scalar literals",
+                                  b"mismatched types"))
+            for label, definition in (
+                ("nested record", '#Room: close({"value": close({"nested": 2})})'),
+                ("list member", '#Room: close({"value": [2]})'),
+                ("computed provider", '#Room: close({"value": 1 + 1})'),
+                ("duplicate labels", '#Room: close({"value": 2, "value": 2})'),
+                ("nonregular label", '#Room: close({"bad-label": 2})'),
+            ):
+                # Whole-provider admission includes unused definitions.
+                exclusion(label, "x: p.#Scalar", "#Scalar: 1\n" + definition,
+                          {"x": 1}, b"unsupported record definition")
+            exclusion("open record", "x: p.#Scalar",
+                      '#Scalar: 1\n#Room: {"value": 2}', {"x": 1},
+                      b"expected signed decimal integer")
+            exclusion("record disjunction", "x: p.#Scalar",
+                      '#Scalar: 1\n#Room: close({"value": 1}) | close({"value": 2})',
+                      {"x": 1}, b"unsupported scalar definition")
+            exclusion("provider imports", 'x: p.#Room & close({"value": 2})',
+                      '#Room: close({"value": 2})', {"x": {"value": 2}},
+                      b"scalar definition providers must not import packages", {
+                          "policy/a.cue": f'package policy\nimport q "{MODULE}/other"\n'
+                                          '#Room: close({"value": q.#Scalar})\n',
+                          "other/a.cue": "package other\n#Scalar: 2\n",
+                      })
+    print("Record link CLI proof verified" if native_controls else
+          "Record link upstream controls verified")
+
+
+if __name__ == "__main__":
+    check(*sys.argv[1:])
