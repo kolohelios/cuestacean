@@ -105,9 +105,10 @@ fixed-length lists, written as `{...}` or `close({...})`. The imported definitio
 closes its whole record tree, including records inside lists. An entry field
 can meet it directly with a record of scalar literals and the same collection
 shapes, in either order. Fixed lists must have the same length and match
-positionally. A provider list may instead end in a scalar typed tail such as
-`[1, ...int & >=2]`. A supplied fixed list must cover the prefix, and each
-extra item meets the tail independently. Omitted and prefix-only lists do not
+positionally. A provider list may instead end in a typed tail such as
+`[1, ...int & >=2]` or `[...{day: int & >=1}]`. A supplied fixed list must
+cover the prefix, and each extra item meets the tail independently. Record
+tails reject undeclared fields and may contain nested records and fixed lists. Omitted and prefix-only lists do not
 evaluate the tail. The existing 64-node and 1 MiB ledgers charge additional
 tail copies before the linker emits them. At each level a `close({...})`
 candidate requires exactly the same decoded ASCII labels at that level; a
@@ -121,8 +122,8 @@ it distinct from `close({...})` until linking. The linker pairs leaves without
 evaluating the definition on its own, and the generated evaluator checks each
 scalar conjunction. The shared budget charges the full definition and one new
 conjunction per matched scalar leaf. Bare imported record references, standalone open
-records, open candidate lists, untyped ellipses, collection tails, and record
-alternatives remain excluded.
+records, open candidate lists, untyped ellipses, list-valued tails, typed
+lists inside record tails, and record alternatives remain excluded.
 
 General record solving, defaults, dependent bounds, comprehensions, and
 `list.Sum` remain separate. Enable native vacation parity only when the unmodified module

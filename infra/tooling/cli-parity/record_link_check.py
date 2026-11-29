@@ -313,7 +313,46 @@ def _check(rust, cue, *, native_controls):
                 else:
                     probe((label, reverse), {"x": {"slots": answer}})
 
+        for reverse in (False, True):
+            schema = '#Room: {slots: [...{n: int & >=1, tag: "room", info: {flags: [true]}}]}'
+            slot = lambda n: {"n": n, "tag": "room", "info": {"flags": [True]}}
+            for label, candidate, answer, marker in (
+                ("unused record tail", '{}', [], None),
+                ("independent record elements", '{slots: [{n: 2}, {n: 3}]}', [slot(2), slot(3)], None),
+                ("late extra field", '{slots: [{n: 2}, {n: 3, extra: 0}]}', None,
+                 (b"field not allowed: slots[1].extra", b"field not allowed")),
+                ("closed element excludes inherited field", '{slots: [close({"n": 2})]}', None,
+                 (b"field not allowed: slots[0].", b"field not allowed")),
+                ("later element incomplete", '{slots: [{n: 2}, {}]}', None,
+                 (b"requires a concrete scalar", b"incomplete value")),
+                ("late element bound", '{slots: [{n: 2}, {n: 0}]}', None,
+                 (b"conflicting integer bounds", b"out of bound")),
+                ("wrong element shape", '{slots: [2]}', None,
+                 (b"conflicting value types: slots[0]", b"mismatched types")),
+            ):
+                install(fixture("x: " + meet(candidate, reverse), schema))
+                if marker:
+                    probe((label, reverse), marker=marker)
+                else:
+                    probe((label, reverse), {"x": {"slots": answer}})
+
         if native_controls:
+            # Six fixed nodes plus six per item: two candidate nodes, a
+            # three-node record tail, and the meet on its supplied leaf.
+            for reverse in (False, True):
+                for count in (9, 10):
+                    items = [{"n": i} for i in range(count)]
+                    value = "{slots: " + json.dumps(items) + "}"
+                    answer = {"x": {"slots": [dict(item, tag="room") for item in items]}}
+                    install(fixture("x: " + meet(value, reverse),
+                                    '#Room: {slots: [...{n: int, tag: "room"}]}'))
+                    probe(("record tail cap upstream", count, reverse), answer, tools=(cue,))
+                    if count == 9:
+                        probe(("record tail below cap", reverse), answer, tools=(rust,))
+                    else:
+                        probe(("record tail exceeds cap", reverse), tools=(rust,),
+                              marker=b"after record refinement")
+
             # Six fixed nodes, plus five per item (datum, three-node tail,
             # and meet). The first tail is already charged in the definition.
             for reverse in (False, True):
@@ -432,7 +471,8 @@ def _check(rust, cue, *, native_controls):
                           marker=(native_marker, b"mismatched types"))
             for label, definition in (
                 ("computed list element", '#Room: {value: {nested: [1 + 1]}}'),
-                ("collection tail", '#Room: {value: [...{n: int}]}'),
+                ("list-valued tail", '#Room: {value: [...[int]]}'),
+                ("typed list inside record tail", '#Room: {value: [...{n: [...int]}]}'),
                 ("bound tail without int", '#Room: {value: [...>=0]}'),
                 ("computed provider", '#Room: close({"value": 1 + 1})'),
                 ("duplicate labels", '#Room: close({"value": 2, "value": 2})'),

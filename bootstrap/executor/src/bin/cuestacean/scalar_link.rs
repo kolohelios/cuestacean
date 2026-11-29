@@ -335,22 +335,36 @@ fn elements(tree: &Value) -> Option<&[Value]> {
 }
 
 fn record_definition(tree: &Value) -> Option<usize> {
+    definition_nodes(tree, true)
+}
+
+fn definition_nodes(tree: &Value, typed_lists: bool) -> Option<usize> {
     let mut nodes = 1;
     if record(tree) {
         for field in record_fields(tree)?.into_values() {
-            nodes += record_definition(field)?;
+            nodes += definition_nodes(field, typed_lists)?;
         }
-    } else if list(tree) || typed_list(tree) {
+    } else if list(tree) || (typed_lists && typed_list(tree)) {
         for item in elements(tree)? {
-            nodes += record_definition(item)?;
+            nodes += definition_nodes(item, typed_lists)?;
         }
         if typed_list(tree) {
-            nodes += scalar_constraint(&tree["tail"])?;
+            nodes += tail_nodes(&tree["tail"])?;
         }
     } else {
         return scalar_constraint(tree);
     }
     Some(nodes)
+}
+
+// Record tails reuse closed-definition admission, but cannot themselves
+// demand further typed-tail expansion. List-valued tails remain excluded.
+fn tail_nodes(tree: &Value) -> Option<usize> {
+    if record(tree) {
+        definition_nodes(tree, false)
+    } else {
+        scalar_constraint(tree)
+    }
 }
 
 fn typed_list(tree: &Value) -> bool {
@@ -493,7 +507,7 @@ fn plan_child<'a>(
         if let (Some(tail), Some(extra)) = (tail, data.and_then(|data| data.get(schema.len()..)))
             && !extra.is_empty()
         {
-            let count = scalar_constraint(tail).ok_or("invalid admitted scalar tail")?;
+            let count = tail_nodes(tail).ok_or("invalid admitted list tail")?;
             let bytes = serde_json::to_vec(tail)
                 .map_err(|error| error.to_string())?
                 .len();
