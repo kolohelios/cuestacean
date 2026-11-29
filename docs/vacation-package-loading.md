@@ -100,12 +100,13 @@ alternatives, nested preferences, or refinement across sibling declarations.
 
 ### Imported closed-record meets
 
-A definition may also be a flat record of scalar constraints, written as
-`{...}` or `close({...})`. Both forms of the imported definition are closed.
-An entry field can meet it directly with a record of scalar literals, in either
-order. A `close({...})` candidate must declare exactly the same decoded ASCII
-labels. A bare `{...}` candidate can omit labels but cannot add any not in the
-definition: an omitted literal remains present, while an omitted abstract
+A definition may also be a record of scalar constraints and nested records,
+written as `{...}` or `close({...})`. The imported definition closes its whole
+record tree. An entry field can meet it directly with a record of scalar
+literals and nested records, in either order. At each level a `close({...})`
+candidate requires exactly the same decoded ASCII labels at that level; a
+bare `{...}` candidate allows omissions but not extra labels. An omitted literal
+remains present, including inside an omitted subtree, while an omitted abstract
 constraint must still become concrete for export or vet to succeed.
 
 In a bare record, regular ASCII identifiers or quoted labels can be separated
@@ -114,7 +115,7 @@ it distinct from `close({...})` until linking. The linker pairs leaves without
 evaluating the definition on its own, and the generated evaluator checks each
 scalar conjunction. The shared budget charges the full definition and one new
 conjunction per matched label. Bare imported record references, standalone open
-records, nested record definitions, and record alternatives remain excluded.
+records, lists in record definitions, and record alternatives remain excluded.
 
 General record solving, defaults, dependent bounds, comprehensions, and
 `list.Sum` remain separate. Enable native vacation parity only when the unmodified module

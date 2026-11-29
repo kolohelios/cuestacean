@@ -328,11 +328,15 @@ fn record_fields(tree: &Value) -> Option<BTreeMap<&str, &Value>> {
 fn record_definition(tree: &Value) -> Option<usize> {
     let mut nodes = 1;
     for value in record_fields(tree)?.into_values() {
-        let (count, has_int, has_bound) = scalar(value)?;
-        if has_bound && !has_int {
-            return None;
+        if record(value) {
+            nodes += record_definition(value)?;
+        } else {
+            let (count, has_int, has_bound) = scalar(value)?;
+            if has_bound && !has_int {
+                return None;
+            }
+            nodes += count;
         }
-        nodes += count;
     }
     Some(nodes)
 }
@@ -343,58 +347,116 @@ fn meet_record(
     definition_first: bool,
     nodes: &mut usize,
 ) -> Result<Value, String> {
-    use bootstrap_executor::ast;
-    let required = record_fields(definition).ok_or("invalid admitted record definition")?;
-    let supplied =
-        record_fields(candidate).ok_or("record candidate requires unique ASCII labels")?;
-    if supplied.values().any(|value| !literal(value)) {
-        return Err("record candidate requires scalar literals".into());
-    }
-    if let Some(name) = required
-        .keys()
-        .chain(supplied.keys())
-        .filter(|name| {
-            !required.contains_key(**name)
-                || (candidate["kind"] == "recordExpression" && !supplied.contains_key(**name))
-        })
-        .min()
-    {
-        return Err(format!("record conflict: field not allowed: {name}"));
-    }
-    // Conservatively retain both original roots and the original conjunction
-    // charge, even though the assembled tree replaces them with one root.
-    *nodes += supplied.len();
+    admit_record_candidate(candidate)?;
+    let mut added = 0;
+    let plan = plan_record(definition, Some(candidate), "", &mut added)?;
+    // Keep the original record and conjunction charges, even when the
+    // plan collapses two record nodes into one. Charge each new scalar meet
+    // before cloning any provider or candidate payload.
+    *nodes += added;
     if *nodes > 64 {
         return Err("package exceeds 64 expression nodes after record refinement".into());
     }
-    let fields = required
-        .into_iter()
-        .map(|(name, schema)| {
-            let Some(&datum) = supplied.get(name) else {
-                return ast::record_field(name.into(), schema.clone());
-            };
-            let (left, right) = if definition_first {
-                (schema, datum)
-            } else {
-                (datum, schema)
-            };
-            ast::record_field(
-                name.into(),
+    Ok(plan.emit(definition_first))
+}
+
+fn admit_record_candidate(tree: &Value) -> Result<(), String> {
+    for field in record_fields(tree)
+        .ok_or("record candidate requires unique ASCII labels")?
+        .into_values()
+    {
+        if record(field) {
+            admit_record_candidate(field)?;
+        } else if !literal(field) {
+            return Err("record candidate requires scalar literals".into());
+        }
+    }
+    Ok(())
+}
+
+// The source parser already bounds depth and nodes. Plan with references so
+// that closure checks and the full charge precede materializing the AST.
+enum RecordPlan<'a> {
+    Record(Vec<(&'a str, Self)>),
+    Leaf(&'a Value, Option<&'a Value>),
+}
+
+fn plan_record<'a>(
+    definition: &'a Value,
+    candidate: Option<&'a Value>,
+    path: &str,
+    added: &mut usize,
+) -> Result<RecordPlan<'a>, String> {
+    let required = record_fields(definition).ok_or("invalid admitted record definition")?;
+    let supplied = if let Some(candidate) = candidate {
+        let fields = record_fields(candidate).ok_or("invalid admitted record candidate")?;
+        let closed = candidate["kind"] == "recordExpression";
+        if let Some(name) = required
+            .keys()
+            .chain(fields.keys())
+            .filter(|name| {
+                !required.contains_key(**name) || (closed && !fields.contains_key(**name))
+            })
+            .min()
+        {
+            return Err(format!("record conflict: field not allowed: {path}{name}"));
+        }
+        fields
+    } else {
+        BTreeMap::new()
+    };
+    let mut fields = Vec::with_capacity(required.len());
+    for (name, schema) in required {
+        let datum = supplied.get(name).copied();
+        if datum.is_some_and(|datum| record(datum) != record(schema)) {
+            return Err(format!(
+                "record conflict: conflicting value types: {path}{name}"
+            ));
+        }
+        let plan = if record(schema) {
+            plan_record(schema, datum, &format!("{path}{name}."), added)?
+        } else {
+            *added += usize::from(datum.is_some());
+            RecordPlan::Leaf(schema, datum)
+        };
+        fields.push((name, plan));
+    }
+    Ok(RecordPlan::Record(fields))
+}
+
+impl RecordPlan<'_> {
+    fn emit(self, definition_first: bool) -> Value {
+        use bootstrap_executor::ast;
+        match self {
+            Self::Record(fields) => ast::unary(
+                "recordExpression".into(),
+                "fields".into(),
+                Value::Array(
+                    fields
+                        .into_iter()
+                        .map(|(name, plan)| {
+                            ast::record_field(name.into(), plan.emit(definition_first))
+                        })
+                        .collect(),
+                ),
+            ),
+            Self::Leaf(schema, None) => schema.clone(),
+            Self::Leaf(schema, Some(datum)) => {
+                let (left, right) = if definition_first {
+                    (schema, datum)
+                } else {
+                    (datum, schema)
+                };
                 ast::binary(
                     "unify".into(),
                     "left".into(),
                     "right".into(),
                     left.clone(),
                     right.clone(),
-                ),
-            )
-        })
-        .collect();
-    Ok(ast::unary(
-        "recordExpression".into(),
-        "fields".into(),
-        Value::Array(fields),
-    ))
+                )
+            }
+        }
+    }
 }
 
 // Count admitted expression nodes and record the two integer-bound facts.
