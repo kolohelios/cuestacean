@@ -10,6 +10,10 @@ mod scalar_link;
 use scalar_link::Linker;
 
 const GRAMMAR: &str = include_str!(concat!(env!("CUESTACEAN_BOOTSTRAP_JSON"), "/grammar.json"));
+const PACKAGE_GRAMMAR: &str = include_str!(concat!(
+    env!("CUESTACEAN_BOOTSTRAP_JSON"),
+    "/vet-grammar.json"
+));
 
 pub(super) fn value(target: &Path) -> Result<Value, String> {
     let cwd = std::env::current_dir()
@@ -35,12 +39,12 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
                 bindings[0].alias
             ));
         }
-        let parse = if imported {
-            parser::parse_package_fields_file
+        let parsed = if imported {
+            parser::parse_package_fields_file(body, PACKAGE_GRAMMAR)
         } else {
-            parser::parse_counted_fields_file
+            parser::parse_counted_fields_file(body, GRAMMAR)
         };
-        let (mut tree, file_nodes) = parse(body, GRAMMAR).map_err(|error| {
+        let (mut tree, file_nodes) = parsed.map_err(|error| {
             format!(
                 "{} (body at byte {}): {error}",
                 file.source.path.display(),

@@ -6,7 +6,7 @@ use bootstrap_executor::{
 };
 use serde_json::Value;
 
-use super::{GRAMMAR, literal};
+use super::{PACKAGE_GRAMMAR, literal};
 
 struct Definition {
     tree: Value,
@@ -42,13 +42,13 @@ impl Linker {
                 if body.is_empty() {
                     continue;
                 }
-                let (mut tree, charge) =
-                    parser::parse_package_fields_file(body, GRAMMAR).map_err(|error| {
-                        format!(
-                            "{location} (provider body at byte {}): {error}",
-                            file.header.body_offset
-                        )
-                    })?;
+                let (mut tree, charge) = parser::parse_package_fields_file(body, PACKAGE_GRAMMAR)
+                    .map_err(|error| {
+                    format!(
+                        "{location} (provider body at byte {}): {error}",
+                        file.header.body_offset
+                    )
+                })?;
                 nodes += charge
                     .checked_sub(1)
                     .ok_or("missing provider root charge")?;
@@ -136,6 +136,7 @@ impl Linker {
                             &tree[candidate],
                             reference == "left",
                             nodes,
+                            &mut self.remaining,
                         )?;
                         used[binding] = true;
                         return Ok(());
@@ -339,15 +340,26 @@ fn record_definition(tree: &Value) -> Option<usize> {
         for field in record_fields(tree)?.into_values() {
             nodes += record_definition(field)?;
         }
-    } else if list(tree) {
+    } else if list(tree) || typed_list(tree) {
         for item in elements(tree)? {
             nodes += record_definition(item)?;
         }
+        if typed_list(tree) {
+            nodes += scalar_constraint(&tree["tail"])?;
+        }
     } else {
-        let (count, has_int, has_bound) = scalar(tree)?;
-        return (!has_bound || has_int).then_some(count);
+        return scalar_constraint(tree);
     }
     Some(nodes)
+}
+
+fn typed_list(tree: &Value) -> bool {
+    tree["kind"] == "typedListExpression"
+}
+
+fn scalar_constraint(tree: &Value) -> Option<usize> {
+    let (count, has_int, has_bound) = scalar(tree)?;
+    (!has_bound || has_int).then_some(count)
 }
 
 fn meet_record(
@@ -355,17 +367,21 @@ fn meet_record(
     candidate: &Value,
     definition_first: bool,
     nodes: &mut usize,
+    remaining: &mut usize,
 ) -> Result<Value, String> {
     admit_record_candidate(candidate)?;
-    let mut added = 0;
+    let mut added = Expansion::default();
     let plan = plan_record(definition, Some(candidate), "", &mut added)?;
     // Keep the original record and conjunction charges, even when the
     // plan collapses two record nodes into one. Charge each new scalar meet
     // before cloning any provider or candidate payload.
-    *nodes += added;
+    *nodes += added.nodes;
     if *nodes > 64 {
         return Err("package exceeds 64 expression nodes after record refinement".into());
     }
+    *remaining = remaining
+        .checked_sub(added.bytes)
+        .ok_or("package definition expansion exceeds 1 MiB")?;
     Ok(plan.emit(definition_first))
 }
 
@@ -395,11 +411,17 @@ enum RecordPlan<'a> {
     Leaf(&'a Value, Option<&'a Value>),
 }
 
+#[derive(Default)]
+struct Expansion {
+    nodes: usize,
+    bytes: usize,
+}
+
 fn plan_record<'a>(
     definition: &'a Value,
     candidate: Option<&'a Value>,
     path: &str,
-    added: &mut usize,
+    added: &mut Expansion,
 ) -> Result<RecordPlan<'a>, String> {
     let required = record_fields(definition).ok_or("invalid admitted record definition")?;
     let supplied = if let Some(candidate) = candidate {
@@ -432,21 +454,23 @@ fn plan_child<'a>(
     schema: &'a Value,
     datum: Option<&'a Value>,
     path: &str,
-    added: &mut usize,
+    added: &mut Expansion,
 ) -> Result<RecordPlan<'a>, String> {
-    if datum.is_some_and(|datum| record(datum) != record(schema) || list(datum) != list(schema)) {
+    let tail = typed_list(schema).then(|| &schema["tail"]);
+    let schema_list = list(schema) || tail.is_some();
+    if datum.is_some_and(|datum| record(datum) != record(schema) || list(datum) != schema_list) {
         return Err(format!("record conflict: conflicting value types: {path}"));
     }
     if record(schema) {
         return plan_record(schema, datum, &format!("{path}."), added);
     }
-    if list(schema) {
+    if schema_list {
         let schema = elements(schema).ok_or("invalid admitted definition list")?;
         let data = datum
             .map(|tree| elements(tree).ok_or("invalid admitted candidate list"))
             .transpose()?;
         if let Some(data) = data
-            && schema.len() != data.len()
+            && (data.len() < schema.len() || (tail.is_none() && schema.len() != data.len()))
         {
             return Err(format!(
                 "record conflict: incompatible list lengths: {path} ({} and {})",
@@ -454,7 +478,7 @@ fn plan_child<'a>(
                 data.len()
             ));
         }
-        let plans = schema
+        let mut plans = schema
             .iter()
             .enumerate()
             .map(|(index, value)| {
@@ -465,10 +489,31 @@ fn plan_child<'a>(
                     added,
                 )
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
+        if let (Some(tail), Some(extra)) = (tail, data.and_then(|data| data.get(schema.len()..)))
+            && !extra.is_empty()
+        {
+            let count = scalar_constraint(tail).ok_or("invalid admitted scalar tail")?;
+            let bytes = serde_json::to_vec(tail)
+                .map_err(|error| error.to_string())?
+                .len();
+            // The definition already pays for the first tail AST. Charge all
+            // additional copies and scalar meets before materializing the plan.
+            added.nodes += (extra.len() - 1) * count;
+            added.bytes += (extra.len() - 1) * bytes;
+            for (index, value) in extra.iter().enumerate() {
+                let index = schema.len() + index;
+                plans.push(plan_child(
+                    tail,
+                    Some(value),
+                    &format!("{path}[{index}]"),
+                    added,
+                )?);
+            }
+        }
         return Ok(RecordPlan::List(plans));
     }
-    *added += usize::from(datum.is_some());
+    added.nodes += usize::from(datum.is_some());
     Ok(RecordPlan::Leaf(schema, datum))
 }
 

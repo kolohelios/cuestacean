@@ -292,7 +292,52 @@ def _check(rust, cue, *, native_controls):
             install(fixture("x: " + meet("{}", reverse), '#Room: {slots: [], tags: ["room"]}'))
             probe(("omitted concrete lists", reverse), {"x": {"slots": [], "tags": ["room"]}})
 
+        for reverse in (False, True):
+            for label, schema, candidate, answer, marker in (
+                ("tail omitted", '[1, ...int & >=2]', '{}', [1], None),
+                ("exact prefix leaves contradictory tail unused", '[1, ...int & true]',
+                 '{slots: [1]}', [1], None),
+                ("empty tail demand", '[...int & true]', '{slots: []}', [], None),
+                ("two extra positions", '[1, ...int & >=2]', '{slots: [1, 2, 3]}',
+                 [1, 2, 3], None),
+                ("shorter than prefix", '[1, ...int]', '{slots: []}', None,
+                 b"incompatible list lengths"),
+                ("later tail position is checked", '[1, ...int & >=2]', '{slots: [1, 2, 0]}',
+                 None, (b"conflicting integer bounds", b"out of bound")),
+                ("tail type mismatch", '[...bool]', '{slots: [0]}', None,
+                 (b"conflicting value types", b"mismatched types")),
+            ):
+                install(fixture("x: " + meet(candidate, reverse), "#Room: {slots: " + schema + "}"))
+                if marker:
+                    probe((label, reverse), marker=marker)
+                else:
+                    probe((label, reverse), {"x": {"slots": answer}})
+
         if native_controls:
+            # Six fixed nodes, plus five per item (datum, three-node tail,
+            # and meet). The first tail is already charged in the definition.
+            for reverse in (False, True):
+                for count in (11, 12):
+                    items = list(range(count))
+                    install(fixture("x: " + meet("{slots: " + json.dumps(items) + "}", reverse),
+                                    "#Room: {slots: [...int & >=0]}"))
+                    probe(("tail cap upstream", count, reverse),
+                          {"x": {"slots": items}}, tools=(cue,))
+                    if count == 11:
+                        probe(("tail cap below limit", reverse), {"x": {"slots": items}}, tools=(rust,))
+                    else:
+                        probe(("tail cap exceeded", reverse), tools=(rust,),
+                              marker=b"after record refinement")
+
+            # Small candidate, large tail: raw provider serialization fits,
+            # but repeated copies can exhaust the shared byte ledger first.
+            tail = json.dumps("t" * 220_000)
+            for count, marker in ((4, b"conflicting string values"),
+                                  (5, b"package definition expansion exceeds 1 MiB")):
+                record = "{slots: " + json.dumps(["x"] * count) + "}"
+                install(fixture("x: " + meet(record, False), "#Room: {slots: [..." + tail + "]}"))
+                probe(("tail copy byte charge", count), tools=(rust,), marker=marker)
+
             # One record and one list on each side, plus the package root
             # and original meet: six fixed nodes and three per matched item.
             for reverse in (False, True):
@@ -387,6 +432,8 @@ def _check(rust, cue, *, native_controls):
                           marker=(native_marker, b"mismatched types"))
             for label, definition in (
                 ("computed list element", '#Room: {value: {nested: [1 + 1]}}'),
+                ("collection tail", '#Room: {value: [...{n: int}]}'),
+                ("bound tail without int", '#Room: {value: [...>=0]}'),
                 ("computed provider", '#Room: close({"value": 1 + 1})'),
                 ("duplicate labels", '#Room: close({"value": 2, "value": 2})'),
                 ("nonregular label", '#Room: close({"bad-label": 2})'),
