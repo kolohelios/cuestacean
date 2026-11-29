@@ -118,7 +118,13 @@ to the field without evaluating it until needed. In a direct list field of the
 outer definition, `<=nights` can instead use a distinct outer field declared
 as `int`. A demanded tail requires that field to be supplied as an integer
 literal in the same candidate record. The linker resolves it separately for
-each meet. Arithmetic, `let`, and other dependent bound forms are not admitted.
+each meet. A bare outer definition can also declare one uppercase-initial
+binding of the form `let LastDay = nights + 1`, where `nights` is an unquoted
+outer field declared as `int`. The offset must be a signed 64-bit integer
+literal. The binding must be used by a supported tail bound and does not
+appear in the output. The sum is checked for signed 64-bit overflow only when
+a tail position uses it. General `let` expressions, shadowing, and arbitrary
+computed bounds remain outside this profile.
 Alias chains, references
 inside the target, and local references in other contexts are not supported. The provider-wide 64-node limit includes the resolved
 copies, and at most 1 MiB of compact AST bytes may be copied during provider

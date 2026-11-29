@@ -81,14 +81,22 @@ impl Linker {
             let mut definitions = BTreeMap::new();
             for (name, (tree, location)) in &raw {
                 let mut tree = tree.clone();
-                let scope = record_fields(&tree)
-                    .into_iter()
-                    .flatten()
-                    .filter(|(_, value)| value["kind"] == "intType")
-                    .map(|(name, _)| name.to_owned())
-                    .collect::<Vec<_>>();
-                expand_named_tails(&mut tree, &raw, &mut nodes, &mut staging_bytes, &scope, 0)
+                let mut scope = BoundScope::collect(&mut tree)
                     .map_err(|error| format!("{location}: definition {name}: {error}"))?;
+                expand_named_tails(
+                    &mut tree,
+                    &raw,
+                    &mut nodes,
+                    &mut staging_bytes,
+                    &mut scope,
+                    0,
+                )
+                .map_err(|error| format!("{location}: definition {name}: {error}"))?;
+                if let Some(binding) = &scope.binding
+                    && !binding.used
+                {
+                    return Err(format!("{location}: unused let binding {}", binding.name));
+                }
                 let facts = if record(&tree) {
                     let count = record_definition(&tree).ok_or_else(|| {
                         format!("{location}: unsupported record definition {name}")
@@ -353,12 +361,89 @@ fn elements(tree: &Value) -> Option<&[Value]> {
 // Expand a direct reference or one reference/bound meet in a provider list
 // tail. The target must be an inline record valid before substitution: it cannot
 // contain more references or typed lists, so chasing cycles is unnecessary.
+struct OffsetBinding {
+    name: String,
+    field: String,
+    offset: i64,
+    used: bool,
+}
+
+#[derive(Default)]
+struct BoundScope {
+    fields: Vec<String>,
+    binding: Option<OffsetBinding>,
+}
+
+impl BoundScope {
+    fn collect(tree: &mut Value) -> Result<Self, String> {
+        let mut scope = Self::default();
+        if !record(tree) {
+            return Ok(scope);
+        }
+        let fields = tree["fields"]
+            .as_array_mut()
+            .ok_or("missing record fields")?;
+        for field in fields
+            .iter()
+            .filter(|field| field["value"]["kind"] == "packageLetOffset")
+        {
+            let name = field["name"].as_str().ok_or("missing let name")?;
+            let value = &field["value"];
+            if scope.binding.is_some()
+                || !name.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+                || name.len() > 64
+                || fields.iter().any(|other| {
+                    other["value"]["kind"] != "packageLetOffset" && other["name"] == name
+                })
+            {
+                return Err(
+                    "expected one distinct uppercase-initial let binding in the outer definition"
+                        .into(),
+                );
+            }
+            scope.binding = Some(OffsetBinding {
+                name: name.into(),
+                field: value["field"]
+                    .as_str()
+                    .ok_or("missing let source field")?
+                    .into(),
+                offset: value["offset"]
+                    .as_i64()
+                    .ok_or("missing let integer offset")?,
+                used: false,
+            });
+        }
+        fields.retain(|field| field["value"]["kind"] != "packageLetOffset");
+        scope.fields = record_fields(tree)
+            .into_iter()
+            .flatten()
+            .filter(|(_, value)| value["kind"] == "intType")
+            .map(|(name, _)| name.to_owned())
+            .collect();
+        if let Some(binding) = &scope.binding {
+            let is_quoted = tree["quotedFields"]
+                .as_array()
+                .is_some_and(|labels| labels.iter().any(|label| label == binding.field.as_str()));
+            let shadows_builtin = record_fields(tree).into_iter().flatten().any(|(name, _)| {
+                matches!(
+                    name,
+                    "int" | "string" | "bool" | "true" | "false" | "null" | "_"
+                )
+            });
+            if is_quoted || shadows_builtin || !scope.fields.contains(&binding.field) {
+                return Err("let offset requires an unquoted outer field declared as int without builtin shadowing".into());
+            }
+        }
+        Ok(scope)
+    }
+}
+
 fn expand_named_tails(
     tree: &mut Value,
     raw: &BTreeMap<String, (Value, String)>,
     nodes: &mut usize,
     bytes: &mut usize,
-    scope: &[String],
+    scope: &mut BoundScope,
     depth: usize,
 ) -> Result<(), String> {
     if record(tree) {
@@ -401,7 +486,7 @@ fn expand_named_tails(
                     target,
                     overlay,
                     definition_first,
-                    if depth == 1 { scope } else { &[] },
+                    (depth == 1).then_some(&mut *scope),
                 )?,
                 None => target.clone(),
             };
@@ -438,7 +523,7 @@ fn refine_tail_bound(
     target: &Value,
     overlay: &Value,
     definition_first: bool,
-    scope: &[String],
+    scope: Option<&mut BoundScope>,
 ) -> Result<Value, String> {
     let error = "local record tail meet requires an open single-field integer bound on a declared int field";
     if overlay["kind"] != "packageRecord" {
@@ -450,15 +535,27 @@ fn refine_tail_bound(
     };
     let mut bound = bound.clone();
     if bound["kind"] == "packageFieldBound" {
-        let sibling = bound["name"].as_str().ok_or(error)?;
-        if bound["operator"] != "upperBound"
-            || sibling == name
-            || !scope.iter().any(|field| field == sibling)
-        {
+        let requested = bound["name"].as_str().ok_or(error)?;
+        let (sibling, offset) = match scope {
+            Some(scope) => match &mut scope.binding {
+                Some(binding) if requested == binding.name => {
+                    binding.used = true;
+                    (binding.field.as_str(), binding.offset)
+                }
+                _ if scope.fields.iter().any(|field| field == requested) => (requested, 0),
+                _ => ("", 0),
+            },
+            None => ("", 0),
+        };
+        if bound["operator"] != "upperBound" || requested == name || sibling.is_empty() {
             return Err(
                 "dependent tail bound requires <= and a distinct outer field declared as int"
                     .into(),
             );
+        }
+        bound["name"] = sibling.to_owned().into();
+        if offset != 0 {
+            bound["offset"] = offset.into();
         }
         bound["kind"] = "linkedFieldBound".into();
     } else if scalar(&bound) != Some((1, false, true)) {
@@ -702,6 +799,9 @@ fn plan_child<'a>(
                     .ok_or_else(|| {
                         format!("dependent tail bound requires a supplied integer: {name}")
                     })?;
+                let threshold = threshold
+                    .checked_add(schema[bound]["offset"].as_i64().unwrap_or(0))
+                    .ok_or("dependent tail bound addition exceeds signed 64-bit range")?;
                 return Ok(RecordPlan::DependentLeaf {
                     schema: &schema[other],
                     threshold,

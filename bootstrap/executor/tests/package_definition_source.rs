@@ -49,6 +49,24 @@ fn reject(source: &str) {
 }
 
 #[test]
+fn bounded_let_binding_retains_name_offset_and_label_provenance() {
+    check(
+        "#Trip: {let End = nights + 1, \"nights\": int}",
+        vec![(
+            "#Trip",
+            json!({"kind":"packageRecord", "fields":[
+            {"name":"End", "value":{"kind":"packageLetOffset", "field":"nights", "offset":1}},
+            {"name":"nights", "value":{"kind":"intType"}}
+        ], "quotedFields":["nights"]}),
+        )],
+        6,
+    );
+    for source in ["x: {let End = nights}", "x: {let End = nights + 1 + 2}"] {
+        reject(source);
+    }
+}
+
+#[test]
 fn local_reference_is_a_package_only_atom() {
     check(
         "x: #Activity",
