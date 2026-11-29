@@ -69,7 +69,7 @@ impl Linker {
                         ));
                     }
                     let tree = std::mem::take(&mut entry["value"]);
-                    let facts = if tree["kind"] == "recordExpression" {
+                    let facts = if record(&tree) {
                         let count = record_definition(&tree).ok_or_else(|| {
                             format!("{location}: unsupported record definition {name}")
                         })?;
@@ -126,12 +126,10 @@ impl Linker {
     ) -> Result<(), String> {
         if field_root && tree["kind"] == "unify" {
             for (reference, candidate) in [("left", "right"), ("right", "left")] {
-                if tree[reference]["kind"] == "importedDefinition"
-                    && tree[candidate]["kind"] == "recordExpression"
-                {
+                if tree[reference]["kind"] == "importedDefinition" && record(&tree[candidate]) {
                     let (definition, binding) =
                         lookup(&self.providers, &tree[reference], bindings)?;
-                    if definition.tree["kind"] == "recordExpression" {
+                    if record(&definition.tree) {
                         charge(&mut self.remaining, nodes, definition)?;
                         *tree = meet_record(
                             &definition.tree,
@@ -177,6 +175,9 @@ impl Linker {
                 return Ok(());
             }
         }
+        if tree["kind"] == "packageRecord" {
+            return Err("open record requires a direct imported record meet".into());
+        }
         if tree["kind"] == "packagePreferredString" {
             return Err("unsupported preferred string context".into());
         }
@@ -207,8 +208,8 @@ impl Linker {
         }
         if tree["kind"] == "importedDefinition" {
             let (definition, binding) = lookup(&self.providers, tree, bindings)?;
-            if definition.tree["kind"] == "recordExpression" {
-                return Err("record definition requires a direct closed record meet".into());
+            if record(&definition.tree) {
+                return Err("record definition requires a direct closed record meet or an open record literal".into());
             }
             charge(&mut self.remaining, nodes, definition)?;
             if alternatives(&definition.tree).is_some() {
@@ -299,9 +300,15 @@ fn charge(remaining: &mut usize, nodes: &mut usize, definition: &Definition) -> 
     Ok(())
 }
 
-// These are the existing close({...}) ASTs, not open record literals. Neither
-// side can contribute a label absent from the other. Keep per-leaf meets in the
-// original operand order and let the generated evaluator do the scalar work.
+fn record(tree: &Value) -> bool {
+    matches!(
+        tree["kind"].as_str(),
+        Some("recordExpression" | "packageRecord")
+    )
+}
+
+// A provider definition is implicitly closed. Only a closed candidate
+// restricts the schema's label set in turn. Scalar evaluation stays generated.
 fn record_fields(tree: &Value) -> Option<BTreeMap<&str, &Value>> {
     let mut fields = BTreeMap::new();
     for entry in tree["fields"].as_array()? {
@@ -346,21 +353,26 @@ fn meet_record(
     if let Some(name) = required
         .keys()
         .chain(supplied.keys())
-        .filter(|name| !required.contains_key(**name) || !supplied.contains_key(**name))
+        .filter(|name| {
+            !required.contains_key(**name)
+                || (candidate["kind"] == "recordExpression" && !supplied.contains_key(**name))
+        })
         .min()
     {
         return Err(format!("record conflict: field not allowed: {name}"));
     }
     // Conservatively retain both original roots and the original conjunction
     // charge, even though the assembled tree replaces them with one root.
-    *nodes += required.len();
+    *nodes += supplied.len();
     if *nodes > 64 {
         return Err("package exceeds 64 expression nodes after record refinement".into());
     }
     let fields = required
         .into_iter()
         .map(|(name, schema)| {
-            let datum = supplied[name];
+            let Some(&datum) = supplied.get(name) else {
+                return ast::record_field(name.into(), schema.clone());
+            };
             let (left, right) = if definition_first {
                 (schema, datum)
             } else {

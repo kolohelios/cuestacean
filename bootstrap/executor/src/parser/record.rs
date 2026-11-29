@@ -23,6 +23,7 @@ enum Stage {
 
 pub(super) struct SourceRecordState {
     stage: Stage,
+    bare: bool,
     fields: Vec<Value>,
     key: Option<String>,
     child: Option<Value>,
@@ -62,6 +63,11 @@ impl Frame<'_, '_> {
         let Some(PrimaryState::IdentifierScanned(end)) = self.primary_state else {
             return Self::record_error();
         };
+        if self.parser.grammar.package_fields
+            && self.parser.source.as_bytes().get(self.parser.offset) == Some(&b'{')
+        {
+            return Ok(Some(self.parser.offset));
+        }
         let Some(end) = end else { return Ok(None) };
         let Some(token) = self
             .parser
@@ -94,6 +100,7 @@ impl Frame<'_, '_> {
         }
         self.record_state = Some(SourceRecordState {
             stage: Stage::Selected,
+            bare: self.record_candidate()? == Some(self.parser.offset),
             fields: Vec::new(),
             key: None,
             child: None,
@@ -116,15 +123,19 @@ impl Frame<'_, '_> {
         let Some(end) = self.record_candidate()? else {
             return Self::record_error();
         };
-        self.advance_primary(end)?;
+        if !self.record_state_mut()?.bare {
+            self.advance_primary(end)?;
+        }
         self.record_state_mut()?.stage = Stage::Named;
         Ok(())
     }
 
     pub fn open_record_call(&mut self) -> Result<(), Error> {
         self.record_stage(Stage::Named)?;
-        let scan = crate::scanner::call_open(self.parser.source, self.parser.offset)?;
-        self.advance_primary(scan.offset)?;
+        if !self.record_state_mut()?.bare {
+            let scan = crate::scanner::call_open(self.parser.source, self.parser.offset)?;
+            self.advance_primary(scan.offset)?;
+        }
         self.record_state_mut()?.stage = Stage::CallOpened;
         Ok(())
     }
@@ -179,9 +190,11 @@ impl Frame<'_, '_> {
 
     pub fn require_record_label(&mut self) -> Result<(), Error> {
         self.record_stage(Stage::Ready)?;
-        let scan = crate::scanner::record_label(self.parser.source, self.parser.offset)?;
-        if !scan.flag || scan.offset != self.parser.offset {
-            return Self::record_error();
+        if !self.record_state_mut()?.bare || !self.ordinary_label_scan()?.flag {
+            let scan = crate::scanner::record_label(self.parser.source, self.parser.offset)?;
+            if !scan.flag || scan.offset != self.parser.offset {
+                return Self::record_error();
+            }
         }
         self.record_state_mut()?.stage = Stage::LabelReady;
         Ok(())
@@ -190,7 +203,16 @@ impl Frame<'_, '_> {
     pub fn parse_record_label(&mut self) -> Result<(), Error> {
         self.record_stage(Stage::LabelReady)?;
         let start = self.parser.offset;
-        let scan = crate::scanner::string_literal(self.parser.source, start)?;
+        let identifier = if self.record_state_mut()?.bare {
+            Some(self.ordinary_label_scan()?).filter(|scan| scan.flag)
+        } else {
+            None
+        };
+        let bare_label = identifier.is_some();
+        let scan = match identifier {
+            Some(scan) => scan,
+            None => crate::scanner::string_literal(self.parser.source, start)?,
+        };
         let Some(slice) = self
             .parser
             .source
@@ -199,10 +221,14 @@ impl Frame<'_, '_> {
         else {
             return Self::record_error();
         };
-        let key = decode_string_literal(slice).ok_or_else(|| Error::Source {
-            offset: start,
-            reason: "invalid string literal".to_owned(),
-        })?;
+        let key = if bare_label {
+            slice.to_owned()
+        } else {
+            decode_string_literal(slice).ok_or_else(|| Error::Source {
+                offset: start,
+                reason: "invalid string literal".to_owned(),
+            })?
+        };
         self.advance_primary(scan.offset)?;
         let state = self.record_state_mut()?;
         state.key = Some(key);
@@ -227,7 +253,13 @@ impl Frame<'_, '_> {
 
     pub fn parse_record_value(&mut self, minimum: u8) -> Result<(), Error> {
         self.record_stage(Stage::Colon)?;
-        let child = self.parser.expression(minimum, self.depth + 1)?;
+        let child = if self.record_state_mut()?.bare {
+            let engine = self.parser.engine.clone();
+            self.parser
+                .expression_control(minimum, self.depth + 1, true, engine)?
+        } else {
+            self.parser.expression(minimum, self.depth + 1)?
+        };
         let state = self.record_state_mut()?;
         state.child = Some(child);
         state.stage = Stage::ValueParsed;
@@ -256,6 +288,10 @@ impl Frame<'_, '_> {
 
     pub fn advance_record_tail(&mut self) -> Result<(), Error> {
         self.record_stage(Stage::Appended)?;
+        if self.record_state_mut()?.bare && self.record_line_boundary()? {
+            self.record_state_mut()?.stage = Stage::Comma;
+            return Ok(());
+        }
         let scan = crate::scanner::record_tail(self.parser.source, self.parser.offset)?;
         self.advance_primary(scan.offset)?;
         self.record_state_mut()?.stage = if scan.flag {
@@ -268,8 +304,10 @@ impl Frame<'_, '_> {
 
     pub fn close_record_call(&mut self) -> Result<(), Error> {
         self.record_stage(Stage::Closed)?;
-        let scan = crate::scanner::group_close(self.parser.source, self.parser.offset)?;
-        self.advance_primary(scan.offset)?;
+        if !self.record_state_mut()?.bare {
+            let scan = crate::scanner::group_close(self.parser.source, self.parser.offset)?;
+            self.advance_primary(scan.offset)?;
+        }
         self.record_state_mut()?.stage = Stage::CallClosed;
         Ok(())
     }
@@ -293,7 +331,11 @@ impl Frame<'_, '_> {
             reason: "missing source record state",
         })?;
         self.left = Some(ast::unary(
-            constructor.kind,
+            if state.bare {
+                "packageRecord".into()
+            } else {
+                constructor.kind
+            },
             constructor.fields_field,
             Value::Array(state.fields),
         ));
@@ -376,6 +418,7 @@ mod tests {
             identify(frame)?;
             frame.record_state = Some(SourceRecordState {
                 stage: Stage::Selected,
+                bare: false,
                 fields: Vec::new(),
                 key: None,
                 child: None,

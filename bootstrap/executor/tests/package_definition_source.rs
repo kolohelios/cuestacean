@@ -49,6 +49,38 @@ fn reject(source: &str) {
 }
 
 #[test]
+fn bare_records_preserve_closure_provenance_and_charges() {
+    let source = "x: p.#Room & {\r\n n: 2 // trivia\r\n \"tag\": true,\r\n}\n";
+    check(
+        source,
+        vec![(
+            "x",
+            binary(
+                "unify",
+                imported("p", "#Room"),
+                json!({
+                    "kind":"packageRecord", "fields":[
+                        {"name":"n", "value":integer(2)},
+                        {"name":"tag", "value":{"kind":"true"}}
+                    ]
+                }),
+            ),
+        )],
+        6,
+    );
+    for malformed in [
+        "x: {a: 1 b: 2}",
+        "x: {a: 1\r b: 2}",
+        "x: {a?: 1}",
+        "x: {a: 1",
+    ] {
+        reject(malformed);
+    }
+    assert!(parser::parse_file("x: {a: 1}", NORMAL).is_err());
+    assert!(parser::parse_vet_fields_file("x: {a: 1}", VET).is_err());
+}
+
+#[test]
 fn marked_string_is_package_only_and_preserves_multiplication() {
     check(
         "x: *\"USD\" | p.#Currency",

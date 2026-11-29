@@ -273,6 +273,18 @@ impl Frame<'_, '_> {
             Ok(offset)
         }
     }
+    pub(super) fn ordinary_label_scan(&self) -> Result<crate::scanner::Scan, Error> {
+        let offset = self.parser.offset;
+        Ok(match self.parser.engine {
+            Engine::Interpreted(_) => {
+                crate::scanner::interpret(program!("file-label"), self.parser.source, offset)?
+            }
+            Engine::Compiled(_) => label::scan(self.parser.source, offset)?,
+        })
+    }
+    pub(super) fn record_line_boundary(&self) -> Result<bool, Error> {
+        Ok(self.file_scan(Scanner::Boundary, self.parser.offset)?.flag)
+    }
     pub(super) fn package_reference_scan(&self) -> Result<crate::scanner::Scan, Error> {
         self.file_scan(Scanner::PackageReference, self.parser.offset)
     }
