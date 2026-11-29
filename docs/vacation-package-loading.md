@@ -114,7 +114,7 @@ by commas or line breaks. Bare-record syntax is package-only; the parser keeps
 it distinct from `close({...})` until linking. The linker pairs leaves without
 evaluating the definition on its own, and the generated evaluator checks each
 scalar conjunction. The shared budget charges the full definition and one new
-conjunction per matched label. Bare imported record references, standalone open
+conjunction per matched scalar leaf. Bare imported record references, standalone open
 records, lists in record definitions, and record alternatives remain excluded.
 
 General record solving, defaults, dependent bounds, comprehensions, and
