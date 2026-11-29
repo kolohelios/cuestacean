@@ -81,7 +81,13 @@ impl Linker {
             let mut definitions = BTreeMap::new();
             for (name, (tree, location)) in &raw {
                 let mut tree = tree.clone();
-                expand_named_tails(&mut tree, &raw, &mut nodes, &mut staging_bytes)
+                let scope = record_fields(&tree)
+                    .into_iter()
+                    .flatten()
+                    .filter(|(_, value)| value["kind"] == "intType")
+                    .map(|(name, _)| name.to_owned())
+                    .collect::<Vec<_>>();
+                expand_named_tails(&mut tree, &raw, &mut nodes, &mut staging_bytes, &scope, 0)
                     .map_err(|error| format!("{location}: definition {name}: {error}"))?;
                 let facts = if record(&tree) {
                     let count = record_definition(&tree).ok_or_else(|| {
@@ -352,13 +358,15 @@ fn expand_named_tails(
     raw: &BTreeMap<String, (Value, String)>,
     nodes: &mut usize,
     bytes: &mut usize,
+    scope: &[String],
+    depth: usize,
 ) -> Result<(), String> {
     if record(tree) {
         for field in tree["fields"]
             .as_array_mut()
             .ok_or("missing record fields")?
         {
-            expand_named_tails(&mut field["value"], raw, nodes, bytes)?;
+            expand_named_tails(&mut field["value"], raw, nodes, bytes, scope, depth + 1)?;
         }
     } else if list(tree) || typed_list(tree) {
         if typed_list(tree)
@@ -389,9 +397,12 @@ fn expand_named_tails(
                 .checked_sub(size)
                 .ok_or("local tail staging exceeds 1 MiB")?;
             tree["tail"] = match refinement {
-                Some((overlay, definition_first)) => {
-                    refine_tail_bound(target, overlay, definition_first)?
-                }
+                Some((overlay, definition_first)) => refine_tail_bound(
+                    target,
+                    overlay,
+                    definition_first,
+                    if depth == 1 { scope } else { &[] },
+                )?,
                 None => target.clone(),
             };
         }
@@ -399,7 +410,7 @@ fn expand_named_tails(
             .as_array_mut()
             .ok_or("missing list elements")?
         {
-            expand_named_tails(element, raw, nodes, bytes)?;
+            expand_named_tails(element, raw, nodes, bytes, scope, depth + 1)?;
         }
     }
     Ok(())
@@ -427,6 +438,7 @@ fn refine_tail_bound(
     target: &Value,
     overlay: &Value,
     definition_first: bool,
+    scope: &[String],
 ) -> Result<Value, String> {
     let error = "local record tail meet requires an open single-field integer bound on a declared int field";
     if overlay["kind"] != "packageRecord" {
@@ -436,7 +448,20 @@ fn refine_tail_bound(
     let Some((&name, &bound)) = fields.first_key_value().filter(|_| fields.len() == 1) else {
         return Err(error.into());
     };
-    if scalar(bound) != Some((1, false, true)) {
+    let mut bound = bound.clone();
+    if bound["kind"] == "packageFieldBound" {
+        let sibling = bound["name"].as_str().ok_or(error)?;
+        if bound["operator"] != "upperBound"
+            || sibling == name
+            || !scope.iter().any(|field| field == sibling)
+        {
+            return Err(
+                "dependent tail bound requires <= and a distinct outer field declared as int"
+                    .into(),
+            );
+        }
+        bound["kind"] = "linkedFieldBound".into();
+    } else if scalar(&bound) != Some((1, false, true)) {
         return Err(error.into());
     }
     let mut result = target.clone();
@@ -450,9 +475,9 @@ fn refine_tail_bound(
     }
     let leaf_value = std::mem::take(leaf);
     let (left, right) = if definition_first {
-        (leaf_value, bound.clone())
+        (leaf_value, bound)
     } else {
-        (bound.clone(), leaf_value)
+        (bound, leaf_value)
     };
     *leaf =
         bootstrap_executor::ast::binary("unify".into(), "left".into(), "right".into(), left, right);
@@ -509,7 +534,10 @@ fn meet_record(
     remaining: &mut usize,
 ) -> Result<Value, String> {
     admit_record_candidate(candidate)?;
-    let mut added = Expansion::default();
+    let mut added = Expansion {
+        scope: record_fields(candidate).ok_or("invalid admitted record candidate")?,
+        ..Expansion::default()
+    };
     let plan = plan_record(definition, Some(candidate), "", &mut added)?;
     // Keep the original record and conjunction charges, even when the
     // plan collapses two record nodes into one. Charge each new scalar meet
@@ -548,19 +576,26 @@ enum RecordPlan<'a> {
     Record(Vec<(&'a str, Self)>),
     List(Vec<Self>),
     Leaf(&'a Value, Option<&'a Value>),
+    DependentLeaf {
+        schema: &'a Value,
+        threshold: i64,
+        bound_first: bool,
+        datum: Option<&'a Value>,
+    },
 }
 
 #[derive(Default)]
-struct Expansion {
+struct Expansion<'a> {
     nodes: usize,
     bytes: usize,
+    scope: BTreeMap<&'a str, &'a Value>,
 }
 
 fn plan_record<'a>(
     definition: &'a Value,
     candidate: Option<&'a Value>,
     path: &str,
-    added: &mut Expansion,
+    added: &mut Expansion<'a>,
 ) -> Result<RecordPlan<'a>, String> {
     let required = record_fields(definition).ok_or("invalid admitted record definition")?;
     let supplied = if let Some(candidate) = candidate {
@@ -593,7 +628,7 @@ fn plan_child<'a>(
     schema: &'a Value,
     datum: Option<&'a Value>,
     path: &str,
-    added: &mut Expansion,
+    added: &mut Expansion<'a>,
 ) -> Result<RecordPlan<'a>, String> {
     let tail = typed_list(schema).then(|| &schema["tail"]);
     let schema_list = list(schema) || tail.is_some();
@@ -653,6 +688,29 @@ fn plan_child<'a>(
         return Ok(RecordPlan::List(plans));
     }
     added.nodes += usize::from(datum.is_some());
+    if schema["kind"] == "unify" {
+        for (bound, other, bound_first) in [("left", "right", true), ("right", "left", false)] {
+            if schema[bound]["kind"] == "linkedFieldBound" {
+                let name = schema[bound]["name"]
+                    .as_str()
+                    .ok_or("missing dependent field name")?;
+                let threshold = added
+                    .scope
+                    .get(name)
+                    .filter(|value| value["kind"] == "integer")
+                    .and_then(|value| value["value"].as_i64())
+                    .ok_or_else(|| {
+                        format!("dependent tail bound requires a supplied integer: {name}")
+                    })?;
+                return Ok(RecordPlan::DependentLeaf {
+                    schema: &schema[other],
+                    threshold,
+                    bound_first,
+                    datum,
+                });
+            }
+        }
+    }
     Ok(RecordPlan::Leaf(schema, datum))
 }
 
@@ -682,6 +740,24 @@ impl RecordPlan<'_> {
                         .collect(),
                 ),
             ),
+            Self::DependentLeaf {
+                schema,
+                threshold,
+                bound_first,
+                datum,
+            } => {
+                let bound = ast::integer("upperBound".into(), "value".into(), threshold);
+                let schema = if bound_first {
+                    meet_scalar(bound, schema.clone())
+                } else {
+                    meet_scalar(schema.clone(), bound)
+                };
+                match datum {
+                    None => schema,
+                    Some(datum) if definition_first => meet_scalar(schema, datum.clone()),
+                    Some(datum) => meet_scalar(datum.clone(), schema),
+                }
+            }
             Self::Leaf(schema, None) => schema.clone(),
             Self::Leaf(schema, Some(datum)) => {
                 let (left, right) = if definition_first {
@@ -701,11 +777,16 @@ impl RecordPlan<'_> {
     }
 }
 
+fn meet_scalar(left: Value, right: Value) -> Value {
+    bootstrap_executor::ast::binary("unify".into(), "left".into(), "right".into(), left, right)
+}
+
 // Count admitted expression nodes and record the two integer-bound facts.
 fn scalar(tree: &Value) -> Option<(usize, bool, bool)> {
     let kind = tree["kind"].as_str()?;
     match kind {
         "intType" => Some((1, true, false)),
+        "linkedFieldBound" => Some((1, false, true)),
         "boolType" | "stringType" => Some((1, false, false)),
         "lowerBound" | "upperBound" | "lowerExclusiveBound" | "upperExclusiveBound" => {
             let threshold = tree["value"].as_i64()?;

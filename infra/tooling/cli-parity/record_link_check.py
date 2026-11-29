@@ -377,6 +377,22 @@ def _check(rust, cue, *, native_controls):
                     else:
                         probe(label, {"x": {"slots": [{"day": day} for day in answer]}})
 
+        for reverse in (False, True):
+            for overlay_first in (False, True):
+                tail = '{day: <=nights} & #Activity' if overlay_first else '#Activity & {day: <=nights}'
+                definitions = f'#Room: {{slots: [...({tail})], nights: int}}\n#Activity: {{day: int & >=1}}'
+                for label, body, expected, marker in (
+                    ("at bound", '{slots: [{day: 1}, {day: 3}], nights: 3}',
+                     {"x": {"nights": 3, "slots": [{"day": 1}, {"day": 3}]}}, None),
+                    ("same item, different threshold", '{slots: [{day: 3}], nights: 2}',
+                     None, (b"conflicting integer bounds", b"out of bound")),
+                    ("unused", '{slots: [], nights: 0}', {"x": {"nights": 0, "slots": []}}, None),
+                    ("missing input", '{slots: [{day: 1}]}', None,
+                     (b"requires a supplied integer: nights", b"non-concrete value nights")),
+                ):
+                    install(fixture("x: " + meet(body, reverse), definitions))
+                    probe(("dependent tail", label, reverse, overlay_first), expected, marker=marker)
+
         if native_controls:
             # Provider-wide charge: 1 root + 2*(1+N) + 2 record/list nodes.
             # The raw provider fits in both cases; the copied tail pushes N=30 over.
@@ -544,6 +560,10 @@ def _check(rust, cue, *, native_controls):
                 exclusion(label, "x: " + meet("{}"),
                           f"#Room: {{slots: [...(#Activity & {overlay})]}}\n#Activity: {{day: int}}",
                           {"x": {"slots": []}}, b"requires an open single-field integer bound")
+            exclusion("computed threshold", "x: " + meet("{slots: [{day: 4}], nights: 3}"),
+                      '#Room: {nights: int, slots: [...(#Activity & {day: <=(nights + 1)})]}\n'
+                      '#Activity: {day: int}', {"x": {"nights": 3, "slots": [{"day": 4}]}},
+                      b"unknown atom")
             exclusion("local tail alias chain", "x: " + meet("{slots: [{n: 2}]}"),
                       '#Room: {slots: [...#ZAlias]}\n#ZAlias: #Activity\n#Activity: {n: int}',
                       {"x": {"slots": [{"n": 2}]}}, b"must name an inline record definition")

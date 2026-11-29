@@ -114,7 +114,12 @@ definition in the same provider package, including a later or sibling file.
 A tail can also meet that name with an open record containing one literal
 integer bound, for example `[...(#Activity & {day: <=5})]`, in either order.
 The target field must already constrain `int`. This adds a scalar conjunction
-to the field without evaluating it until needed. Alias chains, references
+to the field without evaluating it until needed. In a direct list field of the
+outer definition, `<=nights` can instead use a distinct outer field declared
+as `int`. A demanded tail requires that field to be supplied as an integer
+literal in the same candidate record. The linker resolves it separately for
+each meet. Arithmetic, `let`, and other dependent bound forms are not admitted.
+Alias chains, references
 inside the target, and local references in other contexts are not supported. The provider-wide 64-node limit includes the resolved
 copies, and at most 1 MiB of compact AST bytes may be copied during provider
 linking across the graph. Omitted and prefix-only lists do not evaluate the tail. The existing 64-node and 1 MiB ledgers charge additional
@@ -133,6 +138,6 @@ conjunction per matched scalar leaf. Bare imported record references, standalone
 records, open candidate lists, untyped ellipses, list-valued tails, typed
 lists inside record tails, and record alternatives remain excluded.
 
-General record solving, defaults, dependent bounds, comprehensions, and
+General record solving, defaults, computed dependent bounds, comprehensions, and
 `list.Sum` remain separate. Enable native vacation parity only when the unmodified module
 actually runs; time only successful native and upstream package commands.
