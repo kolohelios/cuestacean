@@ -69,7 +69,12 @@ impl Linker {
                         ));
                     }
                     let tree = std::mem::take(&mut entry["value"]);
-                    let facts = if alternatives(&tree).is_some() {
+                    let facts = if tree["kind"] == "recordExpression" {
+                        let count = record_definition(&tree).ok_or_else(|| {
+                            format!("{location}: unsupported record definition {name}")
+                        })?;
+                        Some((count, false, false))
+                    } else if alternatives(&tree).is_some() {
                         Some((3, false, false))
                     } else {
                         scalar(&tree)
@@ -119,6 +124,27 @@ impl Linker {
         nodes: &mut usize,
         field_root: bool,
     ) -> Result<(), String> {
+        if field_root && tree["kind"] == "unify" {
+            for (reference, candidate) in [("left", "right"), ("right", "left")] {
+                if tree[reference]["kind"] == "importedDefinition"
+                    && tree[candidate]["kind"] == "recordExpression"
+                {
+                    let (definition, binding) =
+                        lookup(&self.providers, &tree[reference], bindings)?;
+                    if definition.tree["kind"] == "recordExpression" {
+                        charge(&mut self.remaining, nodes, definition)?;
+                        *tree = meet_record(
+                            &definition.tree,
+                            &tree[candidate],
+                            reference == "left",
+                            nodes,
+                        )?;
+                        used[binding] = true;
+                        return Ok(());
+                    }
+                }
+            }
+        }
         if field_root {
             let mut selection = None;
             if let Some(parts) = preferred_parts(tree) {
@@ -181,6 +207,9 @@ impl Linker {
         }
         if tree["kind"] == "importedDefinition" {
             let (definition, binding) = lookup(&self.providers, tree, bindings)?;
+            if definition.tree["kind"] == "recordExpression" {
+                return Err("record definition requires a direct closed record meet".into());
+            }
             charge(&mut self.remaining, nodes, definition)?;
             if alternatives(&definition.tree).is_some() {
                 return Err(if field_root {
@@ -268,6 +297,92 @@ fn charge(remaining: &mut usize, nodes: &mut usize, definition: &Definition) -> 
         .checked_sub(definition.bytes)
         .ok_or("package definition expansion exceeds 1 MiB")?;
     Ok(())
+}
+
+// These are the existing close({...}) ASTs, not open record literals. Neither
+// side can contribute a label absent from the other. Keep per-leaf meets in the
+// original operand order and let the generated evaluator do the scalar work.
+fn record_fields(tree: &Value) -> Option<BTreeMap<&str, &Value>> {
+    let mut fields = BTreeMap::new();
+    for entry in tree["fields"].as_array()? {
+        let name = entry["name"].as_str()?;
+        let mut bytes = name.bytes();
+        if name.len() > 64
+            || !bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+            || !bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            || fields.insert(name, entry.get("value")?).is_some()
+        {
+            return None;
+        }
+    }
+    Some(fields)
+}
+
+fn record_definition(tree: &Value) -> Option<usize> {
+    let mut nodes = 1;
+    for value in record_fields(tree)?.into_values() {
+        let (count, has_int, has_bound) = scalar(value)?;
+        if has_bound && !has_int {
+            return None;
+        }
+        nodes += count;
+    }
+    Some(nodes)
+}
+
+fn meet_record(
+    definition: &Value,
+    candidate: &Value,
+    definition_first: bool,
+    nodes: &mut usize,
+) -> Result<Value, String> {
+    use bootstrap_executor::ast;
+    let required = record_fields(definition).ok_or("invalid admitted record definition")?;
+    let supplied =
+        record_fields(candidate).ok_or("record candidate requires unique ASCII labels")?;
+    if supplied.values().any(|value| !literal(value)) {
+        return Err("record candidate requires scalar literals".into());
+    }
+    if let Some(name) = required
+        .keys()
+        .chain(supplied.keys())
+        .filter(|name| !required.contains_key(**name) || !supplied.contains_key(**name))
+        .min()
+    {
+        return Err(format!("record conflict: field not allowed: {name}"));
+    }
+    // Conservatively retain both original roots and the original conjunction
+    // charge, even though the assembled tree replaces them with one root.
+    *nodes += required.len();
+    if *nodes > 64 {
+        return Err("package exceeds 64 expression nodes after record refinement".into());
+    }
+    let fields = required
+        .into_iter()
+        .map(|(name, schema)| {
+            let datum = supplied[name];
+            let (left, right) = if definition_first {
+                (schema, datum)
+            } else {
+                (datum, schema)
+            };
+            ast::record_field(
+                name.into(),
+                ast::binary(
+                    "unify".into(),
+                    "left".into(),
+                    "right".into(),
+                    left.clone(),
+                    right.clone(),
+                ),
+            )
+        })
+        .collect();
+    Ok(ast::unary(
+        "recordExpression".into(),
+        "fields".into(),
+        Value::Array(fields),
+    ))
 }
 
 // Count admitted expression nodes and record the two integer-bound facts.

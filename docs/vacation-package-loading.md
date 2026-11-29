@@ -98,6 +98,17 @@ imported definition before selection; the existing evaluator receives a
 concrete string. This does not admit a marked string outside the provider's
 alternatives, nested preferences, or refinement across sibling declarations.
 
-Record closure, general defaults, dependent bounds, comprehensions, and
+### Imported closed-record meets
+
+A definition may also be a flat `close({...})` record of scalar constraints.
+An entry field can meet it directly with a `close({...})` record of scalar
+literals, in either order. Both sides must declare exactly the same decoded
+ASCII labels; either side rejects labels absent from it. The linker pairs
+leaves without evaluating the definition on its own, and the generated evaluator
+checks each scalar conjunction. The shared budget charges the full definition
+and one new conjunction per matched label. Bare imported record references,
+nested record definitions, and record alternatives remain excluded.
+
+Open record closure, general defaults, dependent bounds, comprehensions, and
 `list.Sum` remain separate. Enable native vacation parity only when the unmodified module
 actually runs; time only successful native and upstream package commands.
