@@ -325,18 +325,27 @@ fn record_fields(tree: &Value) -> Option<BTreeMap<&str, &Value>> {
     Some(fields)
 }
 
+fn list(tree: &Value) -> bool {
+    tree["kind"] == "listExpression"
+}
+
+fn elements(tree: &Value) -> Option<&[Value]> {
+    tree["elements"].as_array().map(Vec::as_slice)
+}
+
 fn record_definition(tree: &Value) -> Option<usize> {
     let mut nodes = 1;
-    for value in record_fields(tree)?.into_values() {
-        if record(value) {
-            nodes += record_definition(value)?;
-        } else {
-            let (count, has_int, has_bound) = scalar(value)?;
-            if has_bound && !has_int {
-                return None;
-            }
-            nodes += count;
+    if record(tree) {
+        for field in record_fields(tree)?.into_values() {
+            nodes += record_definition(field)?;
         }
+    } else if list(tree) {
+        for item in elements(tree)? {
+            nodes += record_definition(item)?;
+        }
+    } else {
+        let (count, has_int, has_bound) = scalar(tree)?;
+        return (!has_bound || has_int).then_some(count);
     }
     Some(nodes)
 }
@@ -361,15 +370,19 @@ fn meet_record(
 }
 
 fn admit_record_candidate(tree: &Value) -> Result<(), String> {
-    for field in record_fields(tree)
-        .ok_or("record candidate requires unique ASCII labels")?
-        .into_values()
-    {
-        if record(field) {
+    if record(tree) {
+        for field in record_fields(tree)
+            .ok_or("record candidate requires unique ASCII labels")?
+            .into_values()
+        {
             admit_record_candidate(field)?;
-        } else if !literal(field) {
-            return Err("record candidate requires scalar literals".into());
         }
+    } else if list(tree) {
+        for item in elements(tree).ok_or("missing candidate list elements")? {
+            admit_record_candidate(item)?;
+        }
+    } else if !literal(tree) {
+        return Err("record candidate requires scalar literals".into());
     }
     Ok(())
 }
@@ -378,6 +391,7 @@ fn admit_record_candidate(tree: &Value) -> Result<(), String> {
 // that closure checks and the full charge precede materializing the AST.
 enum RecordPlan<'a> {
     Record(Vec<(&'a str, Self)>),
+    List(Vec<Self>),
     Leaf(&'a Value, Option<&'a Value>),
 }
 
@@ -408,20 +422,54 @@ fn plan_record<'a>(
     let mut fields = Vec::with_capacity(required.len());
     for (name, schema) in required {
         let datum = supplied.get(name).copied();
-        if datum.is_some_and(|datum| record(datum) != record(schema)) {
-            return Err(format!(
-                "record conflict: conflicting value types: {path}{name}"
-            ));
-        }
-        let plan = if record(schema) {
-            plan_record(schema, datum, &format!("{path}{name}."), added)?
-        } else {
-            *added += usize::from(datum.is_some());
-            RecordPlan::Leaf(schema, datum)
-        };
+        let plan = plan_child(schema, datum, &format!("{path}{name}"), added)?;
         fields.push((name, plan));
     }
     Ok(RecordPlan::Record(fields))
+}
+
+fn plan_child<'a>(
+    schema: &'a Value,
+    datum: Option<&'a Value>,
+    path: &str,
+    added: &mut usize,
+) -> Result<RecordPlan<'a>, String> {
+    if datum.is_some_and(|datum| record(datum) != record(schema) || list(datum) != list(schema)) {
+        return Err(format!("record conflict: conflicting value types: {path}"));
+    }
+    if record(schema) {
+        return plan_record(schema, datum, &format!("{path}."), added);
+    }
+    if list(schema) {
+        let schema = elements(schema).ok_or("invalid admitted definition list")?;
+        let data = datum
+            .map(|tree| elements(tree).ok_or("invalid admitted candidate list"))
+            .transpose()?;
+        if let Some(data) = data
+            && schema.len() != data.len()
+        {
+            return Err(format!(
+                "record conflict: incompatible list lengths: {path} ({} and {})",
+                schema.len(),
+                data.len()
+            ));
+        }
+        let plans = schema
+            .iter()
+            .enumerate()
+            .map(|(index, value)| {
+                plan_child(
+                    value,
+                    data.map(|data| &data[index]),
+                    &format!("{path}[{index}]"),
+                    added,
+                )
+            })
+            .collect::<Result<_, _>>()?;
+        return Ok(RecordPlan::List(plans));
+    }
+    *added += usize::from(datum.is_some());
+    Ok(RecordPlan::Leaf(schema, datum))
 }
 
 impl RecordPlan<'_> {
@@ -437,6 +485,16 @@ impl RecordPlan<'_> {
                         .map(|(name, plan)| {
                             ast::record_field(name.into(), plan.emit(definition_first))
                         })
+                        .collect(),
+                ),
+            ),
+            Self::List(items) => ast::unary(
+                "listExpression".into(),
+                "elements".into(),
+                Value::Array(
+                    items
+                        .into_iter()
+                        .map(|item| item.emit(definition_first))
                         .collect(),
                 ),
             ),
