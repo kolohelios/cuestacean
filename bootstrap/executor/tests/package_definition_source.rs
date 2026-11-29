@@ -60,7 +60,10 @@ fn package_profile_can_select_typed_list_control() {
         parser::parse_package_fields_file,
         parser::parse_package_fields_file_interpreted,
     ] {
-        assert_eq!(parse(source, VET).unwrap(), (expected.clone(), 5));
+        assert_eq!(
+            parse(source, VET).expect("typed package record"),
+            (expected.clone(), 5)
+        );
         assert!(parse(source, NORMAL).is_err());
     }
     assert!(parser::parse_file("x: [1, ...int]", VET).is_err());
