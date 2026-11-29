@@ -357,6 +357,26 @@ def _check(rust, cue, *, native_controls):
         probe("undefined local tail even when unused",
               marker=(b"undefined local definition #Missing", b"reference \"#Missing\" not found"))
 
+        for reverse in (False, True):
+            for overlay_first in (False, True):
+                for bound, candidate, answer, marker in (
+                    ("<=5", "{slots: [{day: 1}, {day: 5}]}", [1, 5], None),
+                    ("<=5", "{slots: [{day: 1}, {day: 6}]}", None,
+                     (b"conflicting integer bounds", b"out of bound")),
+                    ("<5", "{slots: [{day: 5}]}", None,
+                     (b"conflicting integer bounds", b"out of bound")),
+                    ("<1", "{slots: []}", [], None),
+                ):
+                    overlay = "{day: " + bound + "}"
+                    tail = f"{overlay} & #Activity" if overlay_first else f"#Activity & {overlay}"
+                    definitions = f"#Room: {{slots: [...({tail})]}}\n#Activity: {{day: int & >=1}}"
+                    install(fixture("x: " + meet(candidate, reverse), definitions))
+                    label = ("local tail bound", bound, candidate, reverse, overlay_first)
+                    if marker:
+                        probe(label, marker=marker)
+                    else:
+                        probe(label, {"x": {"slots": [{"day": day} for day in answer]}})
+
         if native_controls:
             # Provider-wide charge: 1 root + 2*(1+N) + 2 record/list nodes.
             # The raw provider fits in both cases; the copied tail pushes N=30 over.
@@ -518,6 +538,12 @@ def _check(rust, cue, *, native_controls):
             exclusion("nested computed leaf", "x: p.#Scalar",
                       '#Scalar: 1\n#Room: {value: {nested: 1 + 1}}', {"x": 1},
                       b"unsupported record definition")
+            for label, overlay in (("unknown field", "{extra: <=5}"),
+                                   ("closed overlay", 'close({"day": <=5})'),
+                                   ("multiple bounds", "{day: <=5 & >0}")):
+                exclusion(label, "x: " + meet("{}"),
+                          f"#Room: {{slots: [...(#Activity & {overlay})]}}\n#Activity: {{day: int}}",
+                          {"x": {"slots": []}}, b"requires an open single-field integer bound")
             exclusion("local tail alias chain", "x: " + meet("{slots: [{n: 2}]}"),
                       '#Room: {slots: [...#ZAlias]}\n#ZAlias: #Activity\n#Activity: {n: int}',
                       {"x": {"slots": [{"n": 2}]}}, b"must name an inline record definition")
