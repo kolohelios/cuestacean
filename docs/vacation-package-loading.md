@@ -111,8 +111,11 @@ cover the prefix, and each extra item meets the tail independently. Record
 tails reject undeclared fields and may contain nested records and fixed lists.
 A direct tail reference such as `[...#Activity]` may name an inline record
 definition in the same provider package, including a later or sibling file.
-Alias chains, references inside the target, and local references outside direct
-tails are not supported. The provider-wide 64-node limit includes the resolved
+A tail can also meet that name with an open record containing one literal
+integer bound, for example `[...(#Activity & {day: <=5})]`, in either order.
+The target field must already constrain `int`. This adds a scalar conjunction
+to the field without evaluating it until needed. Alias chains, references
+inside the target, and local references in other contexts are not supported. The provider-wide 64-node limit includes the resolved
 copies, and at most 1 MiB of compact AST bytes may be copied during provider
 linking across the graph. Omitted and prefix-only lists do not evaluate the tail. The existing 64-node and 1 MiB ledgers charge additional
 tail copies before the linker emits them. At each level a `close({...})`

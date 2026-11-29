@@ -344,8 +344,8 @@ fn elements(tree: &Value) -> Option<&[Value]> {
     tree["elements"].as_array().map(Vec::as_slice)
 }
 
-// Only a direct reference in a provider list tail is expanded. The target
-// must be an inline record valid as a tail before substitution: it cannot
+// Expand a direct reference or one reference/bound meet in a provider list
+// tail. The target must be an inline record valid before substitution: it cannot
 // contain more references or typed lists, so chasing cycles is unnecessary.
 fn expand_named_tails(
     tree: &mut Value,
@@ -361,8 +361,10 @@ fn expand_named_tails(
             expand_named_tails(&mut field["value"], raw, nodes, bytes)?;
         }
     } else if list(tree) || typed_list(tree) {
-        if typed_list(tree) && tree["tail"]["kind"] == "localDefinition" {
-            let name = tree["tail"]["name"]
+        if typed_list(tree)
+            && let Some((reference, refinement)) = named_tail(&tree["tail"])
+        {
+            let name = reference["name"]
                 .as_str()
                 .ok_or("missing definition name")?;
             let (target, _) = raw
@@ -386,7 +388,12 @@ fn expand_named_tails(
             *bytes = bytes
                 .checked_sub(size)
                 .ok_or("local tail staging exceeds 1 MiB")?;
-            tree["tail"] = target.clone();
+            tree["tail"] = match refinement {
+                Some((overlay, definition_first)) => {
+                    refine_tail_bound(target, overlay, definition_first)?
+                }
+                None => target.clone(),
+            };
         }
         for element in tree["elements"]
             .as_array_mut()
@@ -396,6 +403,60 @@ fn expand_named_tails(
         }
     }
     Ok(())
+}
+
+// The source meet already pays for the single bound and conjunction. The
+// overlay object disappears and its bound becomes one conjunct of the leaf.
+fn named_tail(tree: &Value) -> Option<(&Value, Option<(&Value, bool)>)> {
+    if tree["kind"] == "localDefinition" {
+        return Some((tree, None));
+    }
+    if tree["kind"] == "unify" {
+        for (reference, overlay, definition_first) in
+            [("left", "right", true), ("right", "left", false)]
+        {
+            if tree[reference]["kind"] == "localDefinition" {
+                return Some((&tree[reference], Some((&tree[overlay], definition_first))));
+            }
+        }
+    }
+    None
+}
+
+fn refine_tail_bound(
+    target: &Value,
+    overlay: &Value,
+    definition_first: bool,
+) -> Result<Value, String> {
+    let error = "local record tail meet requires an open single-field integer bound on a declared int field";
+    if overlay["kind"] != "packageRecord" {
+        return Err(error.into());
+    }
+    let fields = record_fields(overlay).ok_or(error)?;
+    let Some((&name, &bound)) = fields.first_key_value().filter(|_| fields.len() == 1) else {
+        return Err(error.into());
+    };
+    if scalar(bound) != Some((1, false, true)) {
+        return Err(error.into());
+    }
+    let mut result = target.clone();
+    let leaf = result["fields"]
+        .as_array_mut()
+        .and_then(|fields| fields.iter_mut().find(|field| field["name"] == name))
+        .map(|field| &mut field["value"])
+        .ok_or(error)?;
+    if !scalar(leaf).is_some_and(|(_, has_int, _)| has_int) {
+        return Err(error.into());
+    }
+    let leaf_value = std::mem::take(leaf);
+    let (left, right) = if definition_first {
+        (leaf_value, bound.clone())
+    } else {
+        (bound.clone(), leaf_value)
+    };
+    *leaf =
+        bootstrap_executor::ast::binary("unify".into(), "left".into(), "right".into(), left, right);
+    Ok(result)
 }
 
 fn record_definition(tree: &Value) -> Option<usize> {
