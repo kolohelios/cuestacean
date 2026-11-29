@@ -547,7 +547,11 @@ fn refine_tail_bound(
             },
             None => ("", 0),
         };
-        if bound["operator"] != "upperBound" || requested == name || sibling.is_empty() {
+        let shadows = requested == name
+            && !overlay["quotedFields"]
+                .as_array()
+                .is_some_and(|labels| labels.iter().any(|label| label == name));
+        if bound["operator"] != "upperBound" || shadows || sibling.is_empty() {
             return Err(
                 "dependent tail bound requires <= and a distinct outer field declared as int"
                     .into(),

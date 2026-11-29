@@ -404,10 +404,12 @@ impl Frame<'_, '_> {
         let state = self.record_state.take().ok_or(Error::ControlState {
             reason: "missing source record state",
         })?;
-        let has_binding = state
-            .fields
-            .iter()
-            .any(|field| field["value"]["kind"] == "packageLetOffset");
+        let needs_label_provenance = state.fields.iter().any(|field| {
+            matches!(
+                field["value"]["kind"].as_str(),
+                Some("packageLetOffset" | "packageFieldBound")
+            )
+        });
         let mut node = ast::unary(
             if state.bare {
                 "packageRecord".into()
@@ -417,7 +419,7 @@ impl Frame<'_, '_> {
             constructor.fields_field,
             Value::Array(state.fields),
         );
-        if has_binding {
+        if needs_label_provenance {
             node["quotedFields"] = serde_json::json!(state.quoted_fields);
         }
         self.left = Some(node);
