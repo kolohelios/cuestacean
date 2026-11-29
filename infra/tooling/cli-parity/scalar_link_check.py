@@ -205,7 +205,7 @@ def _check(rust, cue, *, native_controls):
             for label, unsupported in (
                 ("flat disjunction", "#Unused: 1 | 2"),
                 ("ordinary provider body", "unused: 2"),
-                ("nested record definition", "#Unused: {x: {y: 1}}"),
+                ("nested record list member", "#Unused: {x: {y: [1]}}"),
                 ("definition reference", "#Unused: #T"),
                 ("bound without explicit int", "#Unused: >=0 & <=2"),
                 ("computed bound", "#Unused: int & >=(1 + 1)"),

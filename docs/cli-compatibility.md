@@ -100,8 +100,8 @@ Sibling files may contribute distinct ordinary fields; repeated top-level
 fields across files must all be scalar literals. Equal literals unify and
 conflicting literals fail. Repeated collections and unqualified references are excluded. Files may use
 `alias.#Name` to import scalar constraints from a local definition-only
-provider, or directly meet an imported flat record definition with an open or
-closed record containing scalar literals. See the [linking limits](vacation-package-loading.md#scalar-definition-linking).
+provider, or directly meet an imported record definition with an open or
+closed record containing scalar literals and nested records. See the [linking limits](vacation-package-loading.md#scalar-definition-linking).
 The `list` builtin, definitions in the entry package, and provider imports
 are not evaluated.
 Header-only siblings contribute no fields. The combined program uses the same
