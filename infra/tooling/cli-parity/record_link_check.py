@@ -1,8 +1,9 @@
-"""Independent public-CLI proof of bounded imported closed-record meets.
+"""Independent public-CLI proof of bounded imported recursive record meets.
 
 Packaged entry point: check(absolute_native, absolute_pinned_cue).
 Expected answers are handwritten, never obtained by exporting the provider.
-Both closed operands must have exactly the same labels: no schema backfill.
+Provider closure is transitive; closed candidates require exact labels at each
+closed level, while open candidates may inherit provider fields.
 """
 
 import json
@@ -204,7 +205,88 @@ def _check(rust, cue, *, native_controls):
                     else:
                         probe((label, schema, reverse), marker=markers)
 
+        # A definition closes every descendant, even when all nested records
+        # use bare syntax. Candidate closedness remains local to each level.
+        for reverse in (False, True):
+            for closed_provider in (False, True):
+                def provider_record(fields):
+                    return f"close({{{fields}}})" if closed_provider else f"{{{fields}}}"
+
+                leaf = provider_record('"rate": int & >=1 & <=3, "tag": "room"')
+                branch = provider_record(f'"leaf": {leaf}, "flag": true')
+                definition = "#Room: " + provider_record(f'"branch": {branch}, "nil": null')
+                answer = {"x": {"branch": {"leaf": {"rate": 2, "tag": "room"},
+                                             "flag": True}, "nil": None}}
+                for label, candidate in (
+                    ("recursive literal inheritance",
+                     '{branch: {leaf: {rate: 2}}}'),
+                    ("closed outer with open descendants",
+                     'close({"branch": {leaf: {rate: 2}}, "nil": null})'),
+                    ("open outer with closed descendants",
+                     '{branch: close({"leaf": close({"tag": "room", "rate": 2}), '
+                     '"flag": true})}'),
+                    ("recursive closed exact labels",
+                     'close({"nil": null, "branch": close({"flag": true, '
+                     '"leaf": close({"tag": "room", "rate": 2})})})'),
+                ):
+                    install(fixture("x: " + meet(candidate, reverse), definition))
+                    probe((label, closed_provider, reverse), answer, portable=True)
+
+                for label, candidate, markers in (
+                    ("omitted recursive abstract", '{}',
+                     (b"requires a concrete scalar", b"incomplete value")),
+                    ("omitted deep abstract", '{branch: {leaf: {tag: "room"}}}',
+                     (b"requires a concrete scalar", b"incomplete value")),
+                    ("transitive unknown field",
+                     '{branch: {leaf: {rate: 2, extra: true}}}',
+                     (b"field not allowed: branch.leaf.extra", b"field not allowed")),
+                    ("closed descendant excludes literal",
+                     '{branch: {leaf: close({"rate": 2})}}',
+                     (b"field not allowed: branch.leaf.tag", b"field not allowed")),
+                    ("closed intermediate excludes literal",
+                     '{branch: close({"leaf": {rate: 2}})}',
+                     (b"field not allowed: branch.flag", b"field not allowed")),
+                    ("recursive lower bound", '{branch: {leaf: {rate: 0}}}',
+                     (b"conflicting integer bounds", b"out of bound")),
+                    ("recursive literal conflict",
+                     '{branch: {leaf: {rate: 2, tag: "other"}}}',
+                     (b"conflicting string values", b"conflicting values")),
+                    ("record into scalar leaf",
+                     '{branch: {leaf: {rate: {nested: 2}}}}',
+                     (b"conflicting value types", b"mismatched types")),
+                    ("scalar into record leaf", '{branch: {leaf: 2}}',
+                     (b"conflicting value types", b"mismatched types")),
+                ):
+                    install(fixture("x: " + meet(candidate, reverse), definition))
+                    probe((label, closed_provider, reverse), marker=markers)
+
+                # Omitting a whole concrete subtree inherits its recursively
+                # closed shape; this is not provider export/materialization.
+                concrete = "#Room: " + provider_record(
+                    '"branch": ' + provider_record(
+                        '"leaf": ' + provider_record('"tag": "room", "rate": 2')))
+                install(fixture("x: " + meet('{}', reverse), concrete))
+                probe(("omitted concrete subtree", closed_provider, reverse),
+                      {"x": {"branch": {"leaf": {"tag": "room", "rate": 2}}}})
+
         if native_controls:
+            for reverse in (False, True):
+                for count in (57, 58):
+                    record = {"v0": 0, "branch": {f"v{i}": i for i in range(1, count)}}
+                    # Four fixed roots, one candidate scalar, one nested
+                    # provider root, all provider scalars, and one leaf meet.
+                    # The omitted recursive subtree must still be charged.
+                    install(fixture("x: " + meet("{v0: 0}", reverse),
+                                    "#Room: " + json.dumps(record)))
+                    probe(("recursive node cap upstream", count, reverse),
+                          {"x": record}, tools=(cue,))
+                    if count == 57:
+                        probe(("recursive node cap inclusive", reverse),
+                              {"x": record}, tools=(rust,))
+                    else:
+                        probe(("recursive node cap exceeded", reverse),
+                              tools=(rust,), marker=b"after record refinement")
+
             for reverse in (False, True):
                 for count in (58, 59):
                     record = {f"v{i}": i for i in range(count)}
@@ -254,16 +336,18 @@ def _check(rust, cue, *, native_controls):
                               "x: " + meet(f'close({{"value": {expression}}})', reverse),
                               '#Room: close({"value": int})', {"x": {"value": answer}},
                               b"record candidate requires scalar literals")
-            for expression in ('[2]', 'close({"nested": 2})'):
+            for expression, native_marker in (
+                ('[2]', b"record candidate requires scalar literals"),
+                ('close({"nested": 2})', b"conflicting value types"),
+            ):
                 for reverse in (False, True):
                     install(fixture(
                         "x: " + meet(f'close({{"value": {expression}}})', reverse),
                         '#Room: close({"value": int})'))
                     probe(("container candidate", expression, reverse),
-                          marker=(b"record candidate requires scalar literals",
-                                  b"mismatched types"))
+                          marker=(native_marker, b"mismatched types"))
             for label, definition in (
-                ("nested record", '#Room: close({"value": close({"nested": 2})})'),
+                ("nested list leaf", '#Room: close({"value": close({"nested": [2]})})'),
                 ("list member", '#Room: close({"value": [2]})'),
                 ("computed provider", '#Room: close({"value": 1 + 1})'),
                 ("duplicate labels", '#Room: close({"value": 2, "value": 2})'),
@@ -272,8 +356,8 @@ def _check(rust, cue, *, native_controls):
                 # Whole-provider admission includes unused definitions.
                 exclusion(label, "x: p.#Scalar", "#Scalar: 1\n" + definition,
                           {"x": 1}, b"unsupported record definition")
-            exclusion("nested bare record", "x: p.#Scalar",
-                      '#Scalar: 1\n#Room: {value: {nested: 2}}', {"x": 1},
+            exclusion("nested computed leaf", "x: p.#Scalar",
+                      '#Scalar: 1\n#Room: {value: {nested: 1 + 1}}', {"x": 1},
                       b"unsupported record definition")
             exclusion("record disjunction", "x: p.#Scalar",
                       '#Scalar: 1\n#Room: close({"value": 1}) | close({"value": 2})',
