@@ -168,8 +168,13 @@ fn parse_counted_profile(
         }
     };
     let entry_engine = engine(primary::execute as Driver, program!("file-primary"))?;
-    let (primary_driver, primary_program) =
-        selected_primary.unwrap_or((generated_primary::execute as Driver, PRIMARY_PROGRAM));
+    let (primary_driver, primary_program) = selected_primary.unwrap_or_else(|| {
+        if package_fields && grammar.typed_list.is_some() {
+            (vet_primary::execute as Driver, program!("vet-primary"))
+        } else {
+            (generated_primary::execute as Driver, PRIMARY_PROGRAM)
+        }
+    });
     let mut parser = Parser {
         source,
         grammar: &grammar,

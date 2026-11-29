@@ -49,6 +49,24 @@ fn reject(source: &str) {
 }
 
 #[test]
+fn package_profile_can_select_typed_list_control() {
+    let source = "#Room: {slots: [1, ...int]}";
+    let expected = json!({"formatVersion":1,"entry":record(vec![("#Room", json!({
+        "kind":"packageRecord","fields":[{"name":"slots","value":{
+            "kind":"typedListExpression","elements":[integer(1)],"tail":{"kind":"intType"}
+        }}]
+    }))])});
+    for parse in [
+        parser::parse_package_fields_file,
+        parser::parse_package_fields_file_interpreted,
+    ] {
+        assert_eq!(parse(source, VET).unwrap(), (expected.clone(), 5));
+        assert!(parse(source, NORMAL).is_err());
+    }
+    assert!(parser::parse_file("x: [1, ...int]", VET).is_err());
+}
+
+#[test]
 fn bare_records_preserve_closure_provenance_and_charges() {
     let source = "x: p.#Room & {\r\n n: 2 // trivia\r\n \"tag\": true,\r\n}\n";
     check(
@@ -327,14 +345,7 @@ fn package_profile_is_separate_from_ordinary_and_vet_profiles() {
                 assert!(result.is_err(), "profile leaked: {source:?}");
             }
         }
-        for source in ["x:[...int]", "#D:[...int]"] {
-            for result in [
-                parser::parse_package_fields_file(source, grammar),
-                parser::parse_package_fields_file_interpreted(source, grammar),
-            ] {
-                assert!(result.is_err(), "vet tail leaked: {source:?}");
-            }
-        }
+        assert!(parser::parse_fields_file("x:[...int]", grammar).is_err());
     }
     // The package route still emits ordinary records; quoted names stay ordinary.
     check(
