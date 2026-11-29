@@ -30,11 +30,12 @@ impl Linker {
             return Err("package evaluation does not support imports of list yet".into());
         }
         let mut providers = vec![BTreeMap::new()];
+        let mut staging_bytes = 1024 * 1024;
         for package in graph.packages.iter().skip(1) {
             if package.imports.iter().any(|row| !row.is_empty()) {
                 return Err("scalar definition providers must not import packages".into());
             }
-            let mut definitions = BTreeMap::new();
+            let mut raw = BTreeMap::new();
             let mut nodes = 1;
             for file in &package.prepared.files {
                 let location = file.source.path.display();
@@ -69,34 +70,40 @@ impl Linker {
                         ));
                     }
                     let tree = std::mem::take(&mut entry["value"]);
-                    let facts = if record(&tree) {
-                        let count = record_definition(&tree).ok_or_else(|| {
-                            format!("{location}: unsupported record definition {name}")
-                        })?;
-                        Some((count, false, false))
-                    } else if alternatives(&tree).is_some() {
-                        Some((3, false, false))
-                    } else {
-                        scalar(&tree)
-                    };
-                    let (nodes, has_int, has_bound) = facts.ok_or_else(|| {
-                        format!("{location}: unsupported scalar definition {name}")
-                    })?;
-                    if has_bound && !has_int {
-                        return Err(format!(
-                            "{location}: bounds in definition {name} require an explicit int"
-                        ));
-                    }
-                    let bytes = serde_json::to_vec(&tree)
-                        .map_err(|error| error.to_string())?
-                        .len();
-                    if definitions
-                        .insert(name.clone(), Definition { tree, nodes, bytes })
+                    if raw
+                        .insert(name.clone(), (tree, location.to_string()))
                         .is_some()
                     {
                         return Err(format!("{location}: duplicate definition {name}"));
                     }
                 }
+            }
+            let mut definitions = BTreeMap::new();
+            for (name, (tree, location)) in &raw {
+                let mut tree = tree.clone();
+                expand_named_tails(&mut tree, &raw, &mut nodes, &mut staging_bytes)
+                    .map_err(|error| format!("{location}: definition {name}: {error}"))?;
+                let facts = if record(&tree) {
+                    let count = record_definition(&tree).ok_or_else(|| {
+                        format!("{location}: unsupported record definition {name}")
+                    })?;
+                    Some((count, false, false))
+                } else if alternatives(&tree).is_some() {
+                    Some((3, false, false))
+                } else {
+                    scalar(&tree)
+                };
+                let (nodes, has_int, has_bound) = facts
+                    .ok_or_else(|| format!("{location}: unsupported scalar definition {name}"))?;
+                if has_bound && !has_int {
+                    return Err(format!(
+                        "{location}: bounds in definition {name} require an explicit int"
+                    ));
+                }
+                let bytes = serde_json::to_vec(&tree)
+                    .map_err(|error| error.to_string())?
+                    .len();
+                definitions.insert(name.clone(), Definition { tree, nodes, bytes });
             }
             providers.push(definitions);
         }
@@ -175,6 +182,9 @@ impl Linker {
                     bootstrap_executor::ast::text("string".into(), "value".into(), value.into());
                 return Ok(());
             }
+        }
+        if tree["kind"] == "localDefinition" {
+            return Err("local definition references require a provider list tail".into());
         }
         if tree["kind"] == "packageRecord" {
             return Err("open record requires a direct imported record meet".into());
@@ -332,6 +342,60 @@ fn list(tree: &Value) -> bool {
 
 fn elements(tree: &Value) -> Option<&[Value]> {
     tree["elements"].as_array().map(Vec::as_slice)
+}
+
+// Only a direct reference in a provider list tail is expanded. The target
+// must be an inline record valid as a tail before substitution: it cannot
+// contain more references or typed lists, so chasing cycles is unnecessary.
+fn expand_named_tails(
+    tree: &mut Value,
+    raw: &BTreeMap<String, (Value, String)>,
+    nodes: &mut usize,
+    bytes: &mut usize,
+) -> Result<(), String> {
+    if record(tree) {
+        for field in tree["fields"]
+            .as_array_mut()
+            .ok_or("missing record fields")?
+        {
+            expand_named_tails(&mut field["value"], raw, nodes, bytes)?;
+        }
+    } else if list(tree) || typed_list(tree) {
+        if typed_list(tree) && tree["tail"]["kind"] == "localDefinition" {
+            let name = tree["tail"]["name"]
+                .as_str()
+                .ok_or("missing definition name")?;
+            let (target, _) = raw
+                .get(name)
+                .ok_or_else(|| format!("undefined local definition {name}"))?;
+            let count = record(target)
+                .then(|| definition_nodes(target, false))
+                .flatten()
+                .ok_or_else(|| {
+                    format!("local tail {name} must name an inline record definition")
+                })?;
+            *nodes += count - 1;
+            if *nodes > 64 {
+                return Err(
+                    "provider exceeds 64 expression nodes after local tail expansion".into(),
+                );
+            }
+            let size = serde_json::to_vec(target)
+                .map_err(|error| error.to_string())?
+                .len();
+            *bytes = bytes
+                .checked_sub(size)
+                .ok_or("local tail staging exceeds 1 MiB")?;
+            tree["tail"] = target.clone();
+        }
+        for element in tree["elements"]
+            .as_array_mut()
+            .ok_or("missing list elements")?
+        {
+            expand_named_tails(element, raw, nodes, bytes)?;
+        }
+    }
+    Ok(())
 }
 
 fn record_definition(tree: &Value) -> Option<usize> {

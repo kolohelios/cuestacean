@@ -290,6 +290,9 @@ impl Frame<'_, '_> {
     pub(super) fn record_line_boundary(&self) -> Result<bool, Error> {
         Ok(self.file_scan(Scanner::Boundary, self.parser.offset)?.flag)
     }
+    pub(super) fn local_definition_scan(&self) -> Result<crate::scanner::Scan, Error> {
+        self.file_scan(Scanner::Label, self.parser.offset)
+    }
     pub(super) fn package_reference_scan(&self) -> Result<crate::scanner::Scan, Error> {
         self.file_scan(Scanner::PackageReference, self.parser.offset)
     }
