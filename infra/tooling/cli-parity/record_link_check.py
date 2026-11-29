@@ -205,6 +205,22 @@ def _check(rust, cue, *, native_controls):
                         probe((label, schema, reverse), marker=markers)
 
         if native_controls:
+            for reverse in (False, True):
+                for count in (58, 59):
+                    record = {f"v{i}": i for i in range(count)}
+                    # Only the supplied leaf adds a meet. Charge every provider
+                    # leaf even when the open candidate omits it.
+                    install(fixture("x: " + meet("{v0: 0}", reverse),
+                                    "#Room: " + json.dumps(record)))
+                    probe(("open candidate node cap upstream", count, reverse),
+                          {"x": record}, tools=(cue,))
+                    if count == 58:
+                        probe(("open candidate node cap inclusive", reverse),
+                              {"x": record}, tools=(rust,))
+                    else:
+                        probe(("open candidate node cap exceeded", reverse),
+                              tools=(rust,), marker=b"after record refinement")
+
             # Four fixed nodes plus three per label: the schema and datum
             # leaves, and the new conjunction. Raw parse and substitution
             # alone still fit at 21 labels.
