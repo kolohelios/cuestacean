@@ -100,15 +100,22 @@ alternatives, nested preferences, or refinement across sibling declarations.
 
 ### Imported closed-record meets
 
-A definition may also be a flat `close({...})` record of scalar constraints.
-An entry field can meet it directly with a `close({...})` record of scalar
-literals, in either order. Both sides must declare exactly the same decoded
-ASCII labels; either side rejects labels absent from it. The linker pairs
-leaves without evaluating the definition on its own, and the generated evaluator
-checks each scalar conjunction. The shared budget charges the full definition
-and one new conjunction per matched label. Bare imported record references,
-nested record definitions, and record alternatives remain excluded.
+A definition may also be a flat record of scalar constraints, written as
+`{...}` or `close({...})`. Both forms of the imported definition are closed.
+An entry field can meet it directly with a record of scalar literals, in either
+order. A `close({...})` candidate must declare exactly the same decoded ASCII
+labels. A bare `{...}` candidate can omit labels but cannot add any not in the
+definition: an omitted literal remains present, while an omitted abstract
+constraint must still become concrete for export or vet to succeed.
 
-Open record closure, general defaults, dependent bounds, comprehensions, and
+In a bare record, regular ASCII identifiers or quoted labels can be separated
+by commas or line breaks. Bare-record syntax is package-only; the parser keeps
+it distinct from `close({...})` until linking. The linker pairs leaves without
+evaluating the definition on its own, and the generated evaluator checks each
+scalar conjunction. The shared budget charges the full definition and one new
+conjunction per matched label. Bare imported record references, standalone open
+records, nested record definitions, and record alternatives remain excluded.
+
+General record solving, defaults, dependent bounds, comprehensions, and
 `list.Sum` remain separate. Enable native vacation parity only when the unmodified module
 actually runs; time only successful native and upstream package commands.

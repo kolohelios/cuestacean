@@ -184,6 +184,26 @@ def _check(rust, cue, *, native_controls):
                         }))
         probe("cross-file independent references", {"x": {"value": 1}, "y": {"value": 2}})
 
+        for reverse in (False, True):
+            for schema in ('{\n rate: int & >=1\n tag: "room"\n}',
+                           'close({"rate": int & >=1, "tag": "room"})'):
+                definition = "#Room: " + schema
+                for label, candidate, answer, markers in (
+                    ("omitted literal", '{\r\n rate: 2 // chosen rate\r\n}',
+                     {"x": {"rate": 2, "tag": "room"}}, None),
+                    ("omitted constraint", '{}', None,
+                     (b"requires a concrete scalar", b"incomplete value")),
+                    ("extra open candidate", '{rate: 2, extra: true}', None,
+                     b"field not allowed"),
+                    ("closed candidate excludes provider field", 'close({"rate": 2})', None,
+                     b"field not allowed"),
+                ):
+                    install(fixture("x: " + meet(candidate, reverse), definition))
+                    if markers is None:
+                        probe((label, schema, reverse), answer)
+                    else:
+                        probe((label, schema, reverse), marker=markers)
+
         if native_controls:
             # Four fixed nodes plus three per label: the schema and datum
             # leaves, and the new conjunction. Raw parse and substitution
@@ -236,9 +256,9 @@ def _check(rust, cue, *, native_controls):
                 # Whole-provider admission includes unused definitions.
                 exclusion(label, "x: p.#Scalar", "#Scalar: 1\n" + definition,
                           {"x": 1}, b"unsupported record definition")
-            exclusion("open record", "x: p.#Scalar",
-                      '#Scalar: 1\n#Room: {"value": 2}', {"x": 1},
-                      b"expected signed decimal integer")
+            exclusion("nested bare record", "x: p.#Scalar",
+                      '#Scalar: 1\n#Room: {value: {nested: 2}}', {"x": 1},
+                      b"unsupported record definition")
             exclusion("record disjunction", "x: p.#Scalar",
                       '#Scalar: 1\n#Room: close({"value": 1}) | close({"value": 2})',
                       {"x": 1}, b"unsupported scalar definition")
