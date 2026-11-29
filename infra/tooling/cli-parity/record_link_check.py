@@ -269,7 +269,46 @@ def _check(rust, cue, *, native_controls):
                 probe(("omitted concrete subtree", closed_provider, reverse),
                       {"x": {"branch": {"leaf": {"tag": "room", "rate": 2}}}})
 
+        for reverse in (False, True):
+            definition = '#Room: {slots: [{rate: int & >=1, tag: "room"}, [true, null]]}'
+            for label, candidate, answer, marker in (
+                ("mixed fixed lists", '{slots: [{rate: 2}, [true, null]]}',
+                 {"x": {"slots": [{"rate": 2, "tag": "room"}, [True, None]]}}, None),
+                ("short list", '{slots: [{rate: 2}]}', None, b"incompatible list lengths"),
+                ("long list", '{slots: [{rate: 2}, [true, null], 0]}', None,
+                 b"incompatible list lengths"),
+                ("nested short list", '{slots: [{rate: 2}, [true]]}', None,
+                 b"incompatible list lengths"),
+                ("record in list stays closed", '{slots: [{rate: 2, extra: 0}, [true, null]]}',
+                 None, (b"field not allowed: slots[0].extra", b"field not allowed")),
+                ("list element bound", '{slots: [{rate: 0}, [true, null]]}', None,
+                 (b"conflicting integer bounds", b"out of bound")),
+            ):
+                install(fixture("x: " + meet(candidate, reverse), definition))
+                if marker:
+                    probe((label, reverse), marker=marker)
+                else:
+                    probe((label, reverse), answer)
+            install(fixture("x: " + meet("{}", reverse), '#Room: {slots: [], tags: ["room"]}'))
+            probe(("omitted concrete lists", reverse), {"x": {"slots": [], "tags": ["room"]}})
+
         if native_controls:
+            # One record and one list on each side, plus the package root
+            # and original meet: six fixed nodes and three per matched item.
+            for reverse in (False, True):
+                for count in (19, 20):
+                    items = list(range(count))
+                    record = "{slots: " + json.dumps(items) + "}"
+                    install(fixture("x: " + meet(record, reverse), "#Room: " + record))
+                    probe(("list charge upstream", count, reverse),
+                          {"x": {"slots": items}}, tools=(cue,))
+                    if count == 19:
+                        probe(("list charge below cap", reverse),
+                              {"x": {"slots": items}}, tools=(rust,))
+                    else:
+                        probe(("list charge exceeds cap", reverse), tools=(rust,),
+                              marker=b"after record refinement")
+
             for reverse in (False, True):
                 for count in (57, 58):
                     record = {"v0": 0, "branch": {f"v{i}": i for i in range(1, count)}}
@@ -337,7 +376,7 @@ def _check(rust, cue, *, native_controls):
                               '#Room: close({"value": int})', {"x": {"value": answer}},
                               b"record candidate requires scalar literals")
             for expression, native_marker in (
-                ('[2]', b"record candidate requires scalar literals"),
+                ('[2]', b"conflicting value types"),
                 ('close({"nested": 2})', b"conflicting value types"),
             ):
                 for reverse in (False, True):
@@ -347,8 +386,7 @@ def _check(rust, cue, *, native_controls):
                     probe(("container candidate", expression, reverse),
                           marker=(native_marker, b"mismatched types"))
             for label, definition in (
-                ("nested list leaf", '#Room: close({"value": close({"nested": [2]})})'),
-                ("list member", '#Room: close({"value": [2]})'),
+                ("computed list element", '#Room: {value: {nested: [1 + 1]}}'),
                 ("computed provider", '#Room: close({"value": 1 + 1})'),
                 ("duplicate labels", '#Room: close({"value": 2, "value": 2})'),
                 ("nonregular label", '#Room: close({"bad-label": 2})'),
