@@ -414,6 +414,19 @@ def _check(rust, cue, *, native_controls):
                 probe(("upstream unbounded integer offset", reverse),
                       {"x": {"slots": [{"day": 1}], "nights": MAX}}, tools=(cue,))
 
+        for reverse in (False, True):
+            body = 'x: ' + meet('{nights: 3, slots: [{"End": 4}]}', reverse)
+            for label in ('"End"', 'End'):
+                source = ('#Activity: {"End": int}\n#Room: {nights: int, let End = nights + 1, '
+                          f'slots: [...(#Activity & {{{label}: <=End}})]}}')
+                install(fixture(body, source))
+                if label == 'End':
+                    probe(("let shadowed by identifier", reverse),
+                          marker=(b"dependent tail bound requires", b"cannot have both alias and field"))
+                else:
+                    probe(("quoted label does not shadow let", reverse),
+                          {"x": {"nights": 3, "slots": [{"End": 4}]}})
+
         install(fixture("x: " + meet('{slots: [{day: 4}], nights: 3}'),
                         '#Room: {"nights": int, let LastDay = nights + 1, '
                         'slots: [...(#Activity & {day: <=LastDay})]}\n#Activity: {day: int}'))
