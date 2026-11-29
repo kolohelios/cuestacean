@@ -185,6 +185,23 @@ def _check(rust, cue, *, native_controls):
         probe("cross-file independent references", {"x": {"value": 1}, "y": {"value": 2}})
 
         if native_controls:
+            # Four fixed nodes plus three per label: the schema and datum
+            # leaves, and the new conjunction. Raw parse and substitution
+            # alone still fit at 21 labels.
+            for reverse in (False, True):
+                for count in (20, 21):
+                    record = {f"v{i}": i for i in range(count)}
+                    value = f"close({json.dumps(record)})"
+                    install(fixture("x: " + meet(value, reverse), "#Room: " + value))
+                    probe(("record node cap upstream", count, reverse), {"x": record},
+                          tools=(cue,))
+                    if count == 20:
+                        probe(("record node cap inclusive", reverse), {"x": record},
+                              tools=(rust,))
+                    else:
+                        probe(("record node cap exceeded", reverse), tools=(rust,),
+                              marker=b"after record refinement")
+
             # Public upstream success establishes that these are deliberate
             # native exclusions, not malformed CUE or accidental conflicts.
             def exclusion(label, body, definition, answer, marker, extra=None):
