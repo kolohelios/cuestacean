@@ -1390,6 +1390,24 @@ impl Frame<'_, '_> {
             _ => return self.primary_state_error(),
         };
         let bound = self.parser.grammar.bounds[index].clone();
+        if self.parser.grammar.package_fields {
+            let start = self.parser.offset;
+            let scan = self.ordinary_label_scan()?;
+            if scan.flag {
+                let name = self.parser.source[start..scan.offset].to_owned();
+                self.advance_primary(scan.offset)?;
+                self.parser.node()?;
+                self.left = Some(ast::binary(
+                    "packageFieldBound".into(),
+                    "operator".into(),
+                    "name".into(),
+                    bound.kind.into(),
+                    name.into(),
+                ));
+                self.primary_state = Some(PrimaryState::Done);
+                return Ok(());
+            }
+        }
         let value = self.parser.integer_literal()?;
         self.parser.node()?;
         self.left = Some(ast::integer(bound.kind, bound.value_field, value));
