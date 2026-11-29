@@ -26,6 +26,9 @@ pub(super) struct SourceRecordState {
     bare: bool,
     fields: Vec<Value>,
     key: Option<String>,
+    binding: bool,
+    quoted: bool,
+    quoted_fields: Vec<String>,
     child: Option<Value>,
 }
 
@@ -103,6 +106,9 @@ impl Frame<'_, '_> {
             bare: self.record_candidate()? == Some(self.parser.offset),
             fields: Vec::new(),
             key: None,
+            binding: false,
+            quoted: false,
+            quoted_fields: Vec::new(),
             child: None,
         });
         match self.parser.record_engine.clone() {
@@ -221,7 +227,21 @@ impl Frame<'_, '_> {
         else {
             return Self::record_error();
         };
-        let key = if bare_label {
+        let binding = bare_label
+            && slice == "let"
+            && self
+                .parser
+                .source
+                .as_bytes()
+                .get(scan.offset)
+                .is_some_and(|b| matches!(b, b' ' | b'\t'))
+            && !self.parser.source[scan.offset..]
+                .trim_start_matches([' ', '\t'])
+                .starts_with(':');
+        let key = if binding {
+            self.advance_primary(scan.offset)?;
+            self.binding_name()?
+        } else if bare_label {
             slice.to_owned()
         } else {
             decode_string_literal(slice).ok_or_else(|| Error::Source {
@@ -229,8 +249,12 @@ impl Frame<'_, '_> {
                 reason: "invalid string literal".to_owned(),
             })?
         };
-        self.advance_primary(scan.offset)?;
+        if !binding {
+            self.advance_primary(scan.offset)?;
+        }
         let state = self.record_state_mut()?;
+        state.binding = binding;
+        state.quoted = !bare_label;
         state.key = Some(key);
         state.stage = Stage::LabelParsed;
         Ok(())
@@ -245,15 +269,34 @@ impl Frame<'_, '_> {
 
     pub fn record_colon(&mut self) -> Result<(), Error> {
         self.record_stage(Stage::LabelTrivia)?;
-        let scan = crate::scanner::record_colon(self.parser.source, self.parser.offset)?;
-        self.advance_primary(scan.offset)?;
+        if self.record_state_mut()?.binding {
+            self.binding_token(b'=')?;
+        } else {
+            let scan = crate::scanner::record_colon(self.parser.source, self.parser.offset)?;
+            self.advance_primary(scan.offset)?;
+        }
         self.record_state_mut()?.stage = Stage::Colon;
         Ok(())
     }
 
     pub fn parse_record_value(&mut self, minimum: u8) -> Result<(), Error> {
         self.record_stage(Stage::Colon)?;
-        let child = if self.record_state_mut()?.bare {
+        let child = if self.record_state_mut()?.binding {
+            let field = self.binding_name()?;
+            self.binding_token(b'+')?;
+            self.horizontal();
+            let offset = self.parser.integer_literal()?;
+            for _ in 0..3 {
+                self.parser.node()?;
+            }
+            ast::binary(
+                "packageLetOffset".into(),
+                "field".into(),
+                "offset".into(),
+                field.into(),
+                offset.into(),
+            )
+        } else if self.record_state_mut()?.bare {
             let engine = self.parser.engine.clone();
             self.parser
                 .expression_control(minimum, self.depth + 1, true, engine)?
@@ -264,6 +307,34 @@ impl Frame<'_, '_> {
         state.child = Some(child);
         state.stage = Stage::ValueParsed;
         Ok(())
+    }
+
+    // This package-only binding form has a deliberately fixed RHS shape.
+    // Record traversal, separation, and accounting still use the same driver.
+    fn horizontal(&mut self) {
+        self.parser.offset += self.parser.source.as_bytes()[self.parser.offset..]
+            .iter()
+            .take_while(|b| matches!(b, b' ' | b'\t'))
+            .count();
+    }
+
+    fn binding_name(&mut self) -> Result<String, Error> {
+        self.horizontal();
+        let start = self.parser.offset;
+        let scan = self.ordinary_label_scan()?;
+        if !scan.flag {
+            return self.parser.error("expected package binding identifier");
+        }
+        self.advance_primary(scan.offset)?;
+        Ok(self.parser.source[start..scan.offset].to_owned())
+    }
+
+    fn binding_token(&mut self, token: u8) -> Result<(), Error> {
+        self.horizontal();
+        if self.parser.source.as_bytes().get(self.parser.offset) != Some(&token) {
+            return self.parser.error("expected let Name = field + integer");
+        }
+        self.advance_primary(self.parser.offset + 1)
     }
 
     pub fn append_record_field(&mut self) -> Result<(), Error> {
@@ -281,6 +352,9 @@ impl Frame<'_, '_> {
         let child = state.child.take().ok_or(Error::ControlState {
             reason: "missing record child",
         })?;
+        if state.bare && state.quoted {
+            state.quoted_fields.push(key.clone());
+        }
         state.fields.push(ast::record_field(key, child));
         state.stage = Stage::Appended;
         Ok(())
@@ -330,7 +404,11 @@ impl Frame<'_, '_> {
         let state = self.record_state.take().ok_or(Error::ControlState {
             reason: "missing source record state",
         })?;
-        self.left = Some(ast::unary(
+        let has_binding = state
+            .fields
+            .iter()
+            .any(|field| field["value"]["kind"] == "packageLetOffset");
+        let mut node = ast::unary(
             if state.bare {
                 "packageRecord".into()
             } else {
@@ -338,7 +416,11 @@ impl Frame<'_, '_> {
             },
             constructor.fields_field,
             Value::Array(state.fields),
-        ));
+        );
+        if has_binding {
+            node["quotedFields"] = serde_json::json!(state.quoted_fields);
+        }
+        self.left = Some(node);
         self.primary_state = Some(PrimaryState::Done);
         Ok(())
     }
@@ -421,6 +503,9 @@ mod tests {
                 bare: false,
                 fields: Vec::new(),
                 key: None,
+                binding: false,
+                quoted: false,
+                quoted_fields: Vec::new(),
                 child: None,
             });
             frame.left = Some(ast::atom("null".to_owned()));

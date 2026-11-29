@@ -393,6 +393,33 @@ def _check(rust, cue, *, native_controls):
                     install(fixture("x: " + meet(body, reverse), definitions))
                     probe(("dependent tail", label, reverse, overlay_first), expected, marker=marker)
 
+        for reverse in (False, True):
+            definition = ('#Room: {\n nights: int\n'
+                          ' slots: [...(#Activity & {day: <=LastDay})]\n'
+                          ' let LastDay = nights + 1\n}\n#Activity: {day: int & >=1}')
+            for label, body, expected, marker in (
+                ("let not exported", '{slots: [{day: 4}], nights: 3}',
+                 {"x": {"slots": [{"day": 4}], "nights": 3}}, None),
+                ("offset bound enforced", '{slots: [{day: 4}], nights: 2}', None,
+                 (b"conflicting integer bounds", b"out of bound")),
+                ("unused offset", '{slots: [], nights: 9223372036854775807}',
+                 {"x": {"slots": [], "nights": MAX}}, None),
+            ):
+                install(fixture("x: " + meet(body, reverse), definition))
+                probe((label, reverse), expected, marker=marker)
+            install(fixture("x: " + meet('{slots: [{day: 1}], nights: 9223372036854775807}', reverse), definition))
+            if native_controls:
+                probe(("demanded overflow", reverse), tools=(rust,),
+                      marker=b"addition exceeds signed 64-bit range")
+                probe(("upstream unbounded integer offset", reverse),
+                      {"x": {"slots": [{"day": 1}], "nights": MAX}}, tools=(cue,))
+
+        install(fixture("x: " + meet('{slots: [{day: 4}], nights: 3}'),
+                        '#Room: {"nights": int, let LastDay = nights + 1, '
+                        'slots: [...(#Activity & {day: <=LastDay})]}\n#Activity: {day: int}'))
+        probe("quoted label is not a lexical binding",
+              marker=(b"requires an unquoted outer field", b'reference "nights" not found'))
+
         if native_controls:
             # Provider-wide charge: 1 root + 2*(1+N) + 2 record/list nodes.
             # The raw provider fits in both cases; the copied tail pushes N=30 over.
