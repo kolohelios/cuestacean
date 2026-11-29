@@ -336,7 +336,41 @@ def _check(rust, cue, *, native_controls):
                 else:
                     probe((label, reverse), {"x": {"slots": answer}})
 
+        for reverse in (False, True):
+            source = '#Room: {slots: [...#Activity]}'
+            activity = '#Activity: {day: int & >=1, label: "trip"}'
+            for separate in (False, True):
+                definitions = source if separate else source + "\n" + activity
+                siblings = {"policy/z.cue": "package policy\n" + activity} if separate else None
+                for candidate, expected, marker in (
+                    ("{}", {"x": {"slots": []}}, None),
+                    ("{slots: [{day: 2}, {day: 3}]}",
+                     {"x": {"slots": [{"day": 2, "label": "trip"},
+                                      {"day": 3, "label": "trip"}]}}, None),
+                    ("{slots: [{day: 2, extra: 0}]}", None, b"field not allowed"),
+                    ("{slots: [{day: 2}, {day: 0}]}", None,
+                     (b"conflicting integer bounds", b"out of bound")),
+                ):
+                    install(fixture("x: " + meet(candidate, reverse), definitions, siblings))
+                    probe(("local tail", reverse, separate, candidate), expected, marker=marker)
+        install(fixture("x: " + meet("{}"), '#Room: {slots: [...#Missing]}'))
+        probe("undefined local tail even when unused",
+              marker=(b"undefined local definition #Missing", b"reference \"#Missing\" not found"))
+
         if native_controls:
+            # Provider-wide charge: 1 root + 2*(1+N) + 2 record/list nodes.
+            # The raw provider fits in both cases; the copied tail pushes N=30 over.
+            for count in (29, 30):
+                record = json.dumps({f"v{i}": i for i in range(count)})
+                install(fixture("x: " + meet("{}"),
+                                '#Activity: ' + record + '\n#Room: {slots: [...#Activity]}'))
+                probe(("local tail provider cap upstream", count), {"x": {"slots": []}}, tools=(cue,))
+                if count == 29:
+                    probe("local tail provider fits", {"x": {"slots": []}}, tools=(rust,))
+                else:
+                    probe("local tail provider over cap", tools=(rust,),
+                          marker=b"after local tail expansion")
+
             # Six fixed nodes plus six per item: two candidate nodes, a
             # three-node record tail, and the meet on its supplied leaf.
             for reverse in (False, True):
@@ -484,6 +518,9 @@ def _check(rust, cue, *, native_controls):
             exclusion("nested computed leaf", "x: p.#Scalar",
                       '#Scalar: 1\n#Room: {value: {nested: 1 + 1}}', {"x": 1},
                       b"unsupported record definition")
+            exclusion("local tail alias chain", "x: " + meet("{slots: [{n: 2}]}"),
+                      '#Room: {slots: [...#ZAlias]}\n#ZAlias: #Activity\n#Activity: {n: int}',
+                      {"x": {"slots": [{"n": 2}]}}, b"must name an inline record definition")
             exclusion("record disjunction", "x: p.#Scalar",
                       '#Scalar: 1\n#Room: close({"value": 1}) | close({"value": 2})',
                       {"x": 1}, b"unsupported scalar definition")

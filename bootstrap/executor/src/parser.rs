@@ -767,6 +767,14 @@ impl Parser<'_> {
                 Value::String(name),
             ));
         }
+        if self.grammar.package_fields && token.starts_with('#') {
+            self.node()?;
+            return Ok(ast::text(
+                "localDefinition".into(),
+                "name".into(),
+                token.into(),
+            ));
+        }
         let kind = self
             .grammar
             .atoms
@@ -1561,7 +1569,13 @@ impl Frame<'_, '_> {
             return self.primary_state_error();
         }
         let package = if self.parser.grammar.package_fields {
-            Some(self.package_reference_scan()?)
+            Some(
+                if self.parser.source.as_bytes().get(self.parser.offset) == Some(&b'#') {
+                    self.local_definition_scan()?
+                } else {
+                    self.package_reference_scan()?
+                },
+            )
         } else {
             None
         };

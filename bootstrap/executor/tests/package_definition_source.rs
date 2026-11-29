@@ -49,6 +49,20 @@ fn reject(source: &str) {
 }
 
 #[test]
+fn local_reference_is_a_package_only_atom() {
+    check(
+        "x: #Activity",
+        vec![("x", json!({"kind":"localDefinition","name":"#Activity"}))],
+        2,
+    );
+    for source in ["x: #", "x: # Activity", "x: #Activity."] {
+        reject(source);
+    }
+    assert!(parser::parse_file("x: #Activity", NORMAL).is_err());
+    assert!(parser::parse_vet_fields_file("x: #Activity", VET).is_err());
+}
+
+#[test]
 fn package_profile_can_select_typed_list_control() {
     let source = "#Room: {slots: [1, ...int]}";
     let expected = json!({"formatVersion":1,"entry":record(vec![("#Room", json!({
@@ -292,7 +306,6 @@ fn contiguous_ascii_tokens_only_and_no_malformed_retry() {
         "#D // comment\n:1",
         "#D:",
         "#D:1\nx:",
-        "x:#D",
         "x:D",
         "x:p.D",
         "x:p.#",

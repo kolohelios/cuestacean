@@ -108,8 +108,13 @@ shapes, in either order. Fixed lists must have the same length and match
 positionally. A provider list may instead end in a typed tail such as
 `[1, ...int & >=2]` or `[...{day: int & >=1}]`. A supplied fixed list must
 cover the prefix, and each extra item meets the tail independently. Record
-tails reject undeclared fields and may contain nested records and fixed lists. Omitted and prefix-only lists do not
-evaluate the tail. The existing 64-node and 1 MiB ledgers charge additional
+tails reject undeclared fields and may contain nested records and fixed lists.
+A direct tail reference such as `[...#Activity]` may name an inline record
+definition in the same provider package, including a later or sibling file.
+Alias chains, references inside the target, and local references outside direct
+tails are not supported. The provider-wide 64-node limit includes the resolved
+copies, and at most 1 MiB of compact AST bytes may be copied during provider
+linking across the graph. Omitted and prefix-only lists do not evaluate the tail. The existing 64-node and 1 MiB ledgers charge additional
 tail copies before the linker emits them. At each level a `close({...})`
 candidate requires exactly the same decoded ASCII labels at that level; a
 bare `{...}` candidate allows omissions but not extra labels. An omitted literal
