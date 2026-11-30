@@ -49,6 +49,24 @@ fn reject(source: &str) {
 }
 
 #[test]
+fn provider_field_references_are_not_entry_atoms() {
+    let source = "total: rate.cents * units";
+    let reference = |name| json!({"kind":"packageFieldReference", "name":name});
+    let expected = json!({"formatVersion":1,"entry":record(vec![("total", binary(
+        "multiply",
+        json!({"kind":"select", "operand":reference("rate"), "label":"cents"}),
+        reference("units"),
+    ))])});
+    for interpreted in [false, true] {
+        assert_eq!(
+            parser::parse_provider_fields(source, VET, &[], interpreted).expect(source),
+            (expected.clone(), 5)
+        );
+        assert!(parser::parse_package_fields_with_list(source, VET, &[], interpreted).is_err());
+    }
+}
+
+#[test]
 fn provider_source_allowance_does_not_change_entry_allowance() {
     let fields = |count| {
         (0..count)

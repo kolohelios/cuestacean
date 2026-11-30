@@ -805,8 +805,20 @@ fn definition_nodes(tree: &Value, typed_lists: bool) -> Option<usize> {
                 }
             }
         }
-        for field in fields.into_values() {
-            nodes += if excluded_string(field).is_some() {
+        for (name, field) in &fields {
+            nodes += if let Some(product) = field_product(field) {
+                let (object, member, sibling, _) = product;
+                if name == &sibling || integer_bound_chain(fields.get(sibling)?) != Some(true) {
+                    return None;
+                }
+                let object = fields.get(object)?;
+                if !record(object)
+                    || integer_bound_chain(record_fields(object)?.get(member)?) != Some(true)
+                {
+                    return None;
+                }
+                4 // Product, selector, and two field references.
+            } else if excluded_string(field).is_some() {
                 3
             } else if let Some(choices) = field_string_choices(field) {
                 2 * choices.len() - 1
@@ -945,6 +957,7 @@ enum RecordPlan<'a> {
     List(Vec<Self>),
     Leaf(&'a Value, Option<&'a Value>),
     SelectedString(&'a str),
+    Product(&'a Value, &'a Value, Option<&'a Value>),
     DependentLeaf {
         schema: &'a Value,
         threshold: i64,
@@ -1000,10 +1013,56 @@ fn plan_record<'a>(
     let mut fields = Vec::with_capacity(required.len());
     for (name, schema) in required {
         let datum = supplied.get(name).copied();
-        let plan = plan_child(schema, datum, &format!("{path}{name}"), added)?;
+        let field_path = format!("{path}{name}");
+        let plan = if let Some((object, member, sibling, selector_first)) = field_product(schema) {
+            let missing = || format!("computed product requires supplied integers: {field_path}");
+            let selected = supplied
+                .get(object)
+                .filter(|value| record(value))
+                .and_then(|value| record_fields(value))
+                .and_then(|fields| fields.get(member).copied())
+                .filter(|value| value["kind"] == "integer")
+                .ok_or_else(missing)?;
+            let sibling = supplied
+                .get(sibling)
+                .copied()
+                .filter(|value| value["kind"] == "integer")
+                .ok_or_else(missing)?;
+            added.nodes += usize::from(datum.is_some());
+            if selector_first {
+                RecordPlan::Product(selected, sibling, datum)
+            } else {
+                RecordPlan::Product(sibling, selected, datum)
+            }
+        } else {
+            plan_child(schema, datum, &field_path, added)?
+        };
         fields.push((name, plan));
     }
     Ok(RecordPlan::Record(fields))
+}
+
+// One selector over an inline sibling record and one plain sibling field.
+fn field_product(tree: &Value) -> Option<(&str, &str, &str, bool)> {
+    if tree["kind"] != "multiply" {
+        return None;
+    }
+    for (selector, sibling, selector_first) in [("left", "right", true), ("right", "left", false)] {
+        let selector = &tree[selector];
+        let sibling = &tree[sibling];
+        if selector["kind"] == "select"
+            && selector["operand"]["kind"] == "packageFieldReference"
+            && sibling["kind"] == "packageFieldReference"
+        {
+            return Some((
+                selector["operand"]["name"].as_str()?,
+                selector["label"].as_str()?,
+                sibling["name"].as_str()?,
+                selector_first,
+            ));
+        }
+    }
+    None
 }
 
 type Fields<'a> = BTreeMap<&'a str, &'a Value>;
@@ -1204,6 +1263,22 @@ impl RecordPlan<'_> {
                         .collect(),
                 ),
             ),
+            Self::Product(left, right, datum) => {
+                let product = ast::binary(
+                    "multiply".into(),
+                    "left".into(),
+                    "right".into(),
+                    left.clone(),
+                    right.clone(),
+                );
+                let Some(datum) = datum else { return product };
+                let (left, right) = if definition_first {
+                    (product, datum.clone())
+                } else {
+                    (datum.clone(), product)
+                };
+                ast::binary("unify".into(), "left".into(), "right".into(), left, right)
+            }
             Self::SelectedString(value) => ast::text("string".into(), "value".into(), value.into()),
             Self::DependentLeaf {
                 schema,
