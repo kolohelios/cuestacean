@@ -37,17 +37,18 @@ impl Linker {
                 if body.is_empty() && bindings.is_empty() {
                     continue;
                 }
-                let (mut tree, charge) = parse_fields(body, bindings).map_err(|error| {
-                    format!(
-                        "{location} (provider body at byte {}): {error}",
-                        file.header.body_offset
-                    )
-                })?;
+                let (mut tree, charge) =
+                    parse_fields_profile(body, bindings, true).map_err(|error| {
+                        format!(
+                            "{location} (provider body at byte {}): {error}",
+                            file.header.body_offset
+                        )
+                    })?;
                 nodes += charge
                     .checked_sub(1)
                     .ok_or("missing provider root charge")?;
-                if nodes > 64 {
-                    return Err(format!("{location}: provider exceeds 64 expression nodes"));
+                if nodes > parser::PROVIDER_NODE_LIMIT {
+                    return Err(format!("{location}: provider exceeds 128 expression nodes"));
                 }
                 let entries = tree["entry"]["fields"]
                     .as_array_mut()
@@ -356,12 +357,24 @@ pub(super) fn parse_fields(
     body: &str,
     bindings: &[Binding],
 ) -> Result<(Value, usize), parser::Error> {
+    parse_fields_profile(body, bindings, false)
+}
+
+fn parse_fields_profile(
+    body: &str,
+    bindings: &[Binding],
+    provider: bool,
+) -> Result<(Value, usize), parser::Error> {
     let aliases: Vec<_> = bindings
         .iter()
         .filter(|binding| binding.target == Target::List)
         .map(|binding| binding.alias.as_str())
         .collect();
-    parser::parse_package_fields_with_list(body, PACKAGE_GRAMMAR, &aliases, false)
+    if provider {
+        parser::parse_provider_fields(body, PACKAGE_GRAMMAR, &aliases, false)
+    } else {
+        parser::parse_package_fields_with_list(body, PACKAGE_GRAMMAR, &aliases, false)
+    }
 }
 
 fn literal_list_sum(
@@ -444,9 +457,9 @@ fn link_provider_fields(
                 return Err("provider record fields can import only integer constraints".into());
             }
             *nodes += target.nodes - 1;
-            if *nodes > 64 {
+            if *nodes > parser::PROVIDER_NODE_LIMIT {
                 return Err(
-                    "provider exceeds 64 expression nodes after imported field expansion".into(),
+                    "provider exceeds 128 expression nodes after imported field expansion".into(),
                 );
             }
             *remaining = remaining
@@ -677,9 +690,9 @@ fn charged_local_record<'a>(
         .flatten()
         .ok_or_else(|| format!("local {context} {name} must name an inline record definition"))?;
     *nodes += count - 1;
-    if *nodes > 64 {
+    if *nodes > parser::PROVIDER_NODE_LIMIT {
         return Err(format!(
-            "provider exceeds 64 expression nodes after local {context} expansion"
+            "provider exceeds 128 expression nodes after local {context} expansion"
         ));
     }
     let size = serde_json::to_vec(target)

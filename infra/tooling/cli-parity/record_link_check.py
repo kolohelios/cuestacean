@@ -591,19 +591,21 @@ def _check(rust, cue, *, native_controls):
         if native_controls:
             # Provider root, two definition roots, and original reference,
             # plus the target leaves and their one-hop copies: 4 + 2*N.
-            for count in (30, 31):
+            # Use a separate small export to isolate provider accounting from
+            # the entry-side allowance, which cannot copy this large record.
+            for count in (61, 62):
                 lodging = {f"v{i}": i for i in range(count)}
-                install(fixture("x: " + meet("{}"),
-                                '#Room: {lodging: #Lodging}\n#Lodging: ' + json.dumps(lodging)))
-                expected = {"x": {"lodging": lodging}}
+                install(fixture("x: p.#Small",
+                                '#Small: 7\n#Other: 8\n#Room: {lodging: #Lodging}\n#Lodging: ' + json.dumps(lodging)))
+                expected = {"x": 7}
                 probe(("local field provider cap upstream", count), expected, tools=(cue,))
-                if count == 30:
+                if count == 61:
                     probe("local field provider cap inclusive", expected, tools=(rust,))
                 else:
                     probe("local field provider cap exceeded", tools=(rust,),
                           marker=b"after local field expansion")
 
-            for count in (12, 13):
+            for count in (25, 26):
                 supplied = {f"v{i}": i for i in range(count)}
                 fields = ", ".join(f"{name}: limits.#NightlyRate" for name in supplied)
                 install(fixture("x: " + meet(json.dumps(supplied)), "", {
@@ -612,7 +614,7 @@ def _check(rust, cue, *, native_controls):
                     "platform/policy.cue": platform,
                 }))
                 probe(("provider leaf expansion upstream", count), {"x": supplied}, tools=(cue,))
-                if count == 12:
+                if count == 25:
                     # Provider admission fits, but importing and refining the
                     # full record is a separate entry-side expansion limit.
                     probe("provider leaf expansion fits", tools=(rust,),
@@ -622,17 +624,32 @@ def _check(rust, cue, *, native_controls):
                           marker=b"after imported field expansion")
 
             # Provider-wide charge: 1 root + 2*(1+N) + 2 record/list nodes.
-            # The raw provider fits in both cases; the copied tail pushes N=30 over.
-            for count in (29, 30):
+            # The raw provider fits in both cases; the copied tail pushes N=62 over.
+            for count in (61, 62):
                 record = json.dumps({f"v{i}": i for i in range(count)})
                 install(fixture("x: " + meet("{}"),
                                 '#Activity: ' + record + '\n#Room: {slots: [...#Activity]}'))
                 probe(("local tail provider cap upstream", count), {"x": {"slots": []}}, tools=(cue,))
-                if count == 29:
-                    probe("local tail provider fits", {"x": {"slots": []}}, tools=(rust,))
+                if count == 61:
+                    # Even a dormant tail pays the entry's definition-copy charge.
+                    probe("local tail fits provider but not entry", tools=(rust,),
+                          marker=b"after definition expansion")
                 else:
                     probe("local tail provider over cap", tools=(rust,),
                           marker=b"after local tail expansion")
+
+            # The whole provider allowance is shared even across sibling files.
+            for count in (127, 128):
+                definitions = [f"#D{i}: {i}" for i in range(count)]
+                install(fixture("x: p.#D0", "\n".join(definitions[:63]), {
+                    "policy/b.cue": "package policy\n" + "\n".join(definitions[63:126]) + "\n",
+                    "policy/c.cue": "package policy\n" + "\n".join(definitions[126:]) + "\n",
+                }))
+                if count == 127:
+                    probe("provider shares exactly 128 nodes", {"x": 0})
+                else:
+                    probe("provider sibling budget exhausted", tools=(rust,),
+                          marker=b"provider exceeds 128 expression nodes")
 
             # Six fixed nodes plus six per item: two candidate nodes, a
             # three-node record tail, and the meet on its supplied leaf.
