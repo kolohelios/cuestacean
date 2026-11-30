@@ -122,6 +122,41 @@ def _check(rust, cue, *, native_controls):
             ref = "p.#" + name
             return f"{candidate} & {ref}" if reverse else f"{ref} & {candidate}"
 
+        branches = ('#Room: {\nname: string\n'
+                    '{style: "shared", desks: int & >=1 & <=4} |\n'
+                    '{style: "private", area: int & >=2 & <=8}\n}')
+        for reverse in (False, True):
+            for fields, expected_branch in (
+                ('style: "shared", desks: 4', {"style": "shared", "desks": 4}),
+                ('style: "private", area: 2', {"style": "private", "area": 2}),
+            ):
+                install(fixture('x: ' + meet('{name: "lab", ' + fields + '}', reverse),
+                                '#Suite: {room: #Room}\n' + branches))
+                probe(("embedded branches", fields, reverse), {"x": {"name": "lab", **expected_branch}})
+            for label, fields, markers in (
+                ("wrong branch field", 'style: "shared", desks: 1, area: 2', b"field not allowed"),
+                ("branch bound", 'style: "shared", desks: 5',
+                 (b"conflicting integer bounds", b"out of bound")),
+                ("unknown tag", 'style: "other", desks: 1',
+                 (b"no branch", b"conflicting values")),
+            ):
+                install(fixture('x: ' + meet('{name: "lab", ' + fields + '}', reverse), branches))
+                probe((label, reverse), marker=markers)
+            install(fixture('x: ' + meet('{name: "lab", desks: 1}', reverse), branches))
+            probe(("explicit tag required", reverse), tools=(rust,), marker=b"incomplete embedded record choice")
+            probe(("upstream infers branch", reverse), tools=(cue,),
+                  expected={"x": {"name": "lab", "style": "shared", "desks": 1}})
+            install(fixture('x: ' + meet('{name: "lab", style: "shared", desks: 1}', reverse, "Suite"),
+                            '#Suite: {room: #Room}\n' + branches))
+            probe(("named record keeps shape", reverse), tools=(rust,), marker=b"field not allowed")
+            install(fixture('x: ' + meet('{room: {name: "lab", style: "shared", desks: 1}}', reverse, "Suite"),
+                            '#Suite: {room: #Room}\n' + branches))
+            probe(("embedded branch through local record", reverse),
+                  {"x": {"room": {"name": "lab", "style": "shared", "desks": 1}}})
+        install(fixture('x: p.#Room & {style: "a"}',
+                        '#Room: {\n{style: "a"} | {style: "b", value: 1 + 2}\n}'))
+        probe("unused branch still admitted", tools=(rust,), marker=b"unsupported record definition")
+
         schema = ('#Room: close({"rate": int & >=0 & <=40000, "flag": bool, '
                   '"text": string, "nil": null, "tag": "room", '
                   f'"minimum": {MIN}, "maximum": {MAX}' + '})')
