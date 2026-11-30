@@ -2288,7 +2288,7 @@
             )
           );
         };
-      specExporter =
+      makeSpecExporter =
         pkgs:
         pkgs.rustPlatform.buildRustPackage {
           pname = "cuestacean-spec-export";
@@ -8278,6 +8278,7 @@
       # Share their lazy values across those references within each system.
       shared = kolohelios-nix.lib.forEachSupportedSystem (
         { pkgs, ... }: {
+          specExporter = makeSpecExporter pkgs;
           jsonExports = makeJsonExports pkgs;
           legacyCodegenSeed = makeLegacyCodegenSeed pkgs;
           codegenSeed = makeCodegenSeed pkgs;
@@ -8285,6 +8286,7 @@
         }
       );
       sharedFor = pkgs: shared.${pkgs.stdenv.hostPlatform.system};
+      specExporter = pkgs: (sharedFor pkgs).specExporter;
       jsonExports = pkgs: (sharedFor pkgs).jsonExports;
       legacyCodegenSeed = pkgs: (sharedFor pkgs).legacyCodegenSeed;
       codegenSeed = pkgs: (sharedFor pkgs).codegenSeed;
