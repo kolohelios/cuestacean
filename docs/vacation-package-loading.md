@@ -173,6 +173,13 @@ supply the discriminator explicitly; ordinary record closure and scalar checks
 then apply to the chosen branch. This is not general disjunction solving or
 inference from a branch-specific field.
 
+A provider record field may compute a product of two supplied integers: a
+sibling field and one selected member of an inline sibling record, in either
+order. Both inputs must be declared as integer constraints in the provider.
+The generated evaluator checks the product and any supplied value of the
+computed field. Missing inputs, chained selectors, and computed inputs are
+outside this profile.
+
 General record solving, defaults, computed dependent bounds, comprehensions, and
 comprehension-fed sums remain separate. Entry-package fields, scalar provider
 definitions, and fields of inline provider records can call `list.Sum` with a

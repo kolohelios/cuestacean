@@ -122,6 +122,23 @@ def _check(rust, cue, *, native_controls):
             ref = "p.#" + name
             return f"{candidate} & {ref}" if reverse else f"{ref} & {candidate}"
 
+        for product in ("rate.cents * units", "units * rate.cents"):
+            provider = '#Room: {rate: {cents: int}, units: int, subtotal: ' + product + '}'
+            for reverse in (False, True):
+                for suffix in ('', ', subtotal: -21'):
+                    value = '{rate: {cents: 7}, units: -3' + suffix + '}'
+                    install(fixture('x: ' + meet(value, reverse), provider))
+                    probe((product, reverse, suffix), {"x": {"rate": {"cents": 7},
+                                                           "units": -3, "subtotal": -21}})
+                install(fixture('x: ' + meet('{rate: {cents: 7}, units: -3, subtotal: 21}', reverse), provider))
+                probe(("computed field conflict", product, reverse), marker=(b"conflicting integer values", b"conflicting values"))
+            install(fixture('x: ' + meet('{rate: {cents: 7}}'), provider))
+            probe("missing product input", tools=(rust,), marker=b"requires supplied integers")
+            install(fixture('x: ' + meet('{rate: {cents: 9223372036854775807}, units: 2}'), provider))
+            probe("overflowing product", tools=(rust,), marker=b"overflow")
+        install(fixture('x: p.#Small', '#Small: 1\n#Room: {rate: {cents: int}, units: int, subtotal: rate.missing * units}'))
+        probe("invalid selector in unused definition", tools=(rust,), marker=b"unsupported record definition")
+
         branches = ('#Room: {\nname: string\n'
                     '{style: "shared", desks: int & >=1 & <=4} |\n'
                     '{style: "private", area: int & >=2 & <=8}\n}')
@@ -815,7 +832,7 @@ def _check(rust, cue, *, native_controls):
             exclusion("computed threshold", "x: " + meet("{slots: [{day: 4}], nights: 3}"),
                       '#Room: {nights: int, slots: [...(#Activity & {day: <=(nights + 1)})]}\n'
                       '#Activity: {day: int}', {"x": {"nights": 3, "slots": [{"day": 4}]}},
-                      b"unknown atom")
+                      b"requires an open single-field integer bound")
             exclusion("local field alias chain", "x: " + meet("{}"),
                       '#Room: {lodging: #ZAlias}\n#ZAlias: #Lodging\n#Lodging: {n: 1}',
                       {"x": {"lodging": {"n": 1}}}, b"must name an inline record definition")

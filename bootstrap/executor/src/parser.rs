@@ -785,18 +785,28 @@ impl Parser<'_> {
                 token.into(),
             ));
         }
-        let kind = self
+        if let Some(kind) = self
             .grammar
             .atoms
             .iter()
             .find(|atom| atom.token == token)
             .map(|atom| atom.kind.clone())
-            .ok_or_else(|| Error::Source {
-                offset: start,
-                reason: "unknown atom".into(),
-            })?;
-        self.node()?;
-        Ok(ast::atom(kind))
+        {
+            self.node()?;
+            return Ok(ast::atom(kind));
+        }
+        if self.grammar.provider_fields && token.len() <= 64 {
+            self.node()?;
+            return Ok(ast::text(
+                "packageFieldReference".into(),
+                "name".into(),
+                token.into(),
+            ));
+        }
+        Err(Error::Source {
+            offset: start,
+            reason: "unknown atom".into(),
+        })
     }
 
     fn integer_literal(&mut self) -> Result<i64, Error> {
