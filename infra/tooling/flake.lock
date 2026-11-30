@@ -104,12 +104,12 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1796060744,
-        "narHash": "sha256-lLLZGxzY3qb4POCW7e92G2x6mi8+mAxMpZk2GTSKLL8=",
-        "rev": "bd5d2f5295546e36a9d6c049a35ed349f60c41b8",
-        "revCount": 850,
+        "lastModified": 1796064023,
+        "narHash": "sha256-nVM9jTZni7KS2Ckk5IzWeSy0aTjdkh4gg8QUXlm4tgs=",
+        "rev": "03a6eb3ded7d41f64cc48935759a91053ade3ca4",
+        "revCount": 852,
         "type": "tarball",
-        "url": "https://api.flakehub.com/f/pinned/kolohelios/shaka/0.1.850%2Brev-bd5d2f5295546e36a9d6c049a35ed349f60c41b8/01a22d93-9fc0-7b60-a263-968770cfeda9/source.tar.gz"
+        "url": "https://api.flakehub.com/f/pinned/kolohelios/shaka/0.1.852%2Brev-03a6eb3ded7d41f64cc48935759a91053ade3ca4/01a22dc5-d6e2-7fd0-b67d-41b574dddb35/source.tar.gz"
       },
       "original": {
         "type": "tarball",
