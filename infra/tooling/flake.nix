@@ -5325,6 +5325,7 @@
             ${nativeSliceLower pkgs} ${(nativeSliceLower pkgs).drvPath} ${sliceLowerSources pkgs} \
             ${./pratt-minima-provider.sh} ${./test-pratt-minima.sh} \
             ${./pratt-minima-runtime.rs} ${prattMinimaSources pkgs} \
+            ${prattMinimaEvidence pkgs} ${(prattMinimaEvidence pkgs).drvPath} \
             ${./primary-control-minima-provider.sh} ${./test-primary-control-minima.sh} \
             ${./primary-control-minima-runtime.rs} ${primaryControlMinimaSources pkgs} \
             ${./primary-minimum-provider.sh} ${./test-primary-minima.sh} \
@@ -5394,13 +5395,11 @@
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativePrimaryMinimum pkgs kind).drvPath} > native-build-roots
         )
       '';
-      nativePrattMinimaVerification =
+      prattMinimaEvidence =
         pkgs:
-        pkgs.runCommand "cuestacean-native-pratt-minima-verification" { } ''
+        pkgs.runCommand "cuestacean-pratt-minima-evidence" { } ''
           set -euo pipefail
           mkdir -p "$out"
-          ${prattMinimumProvenance pkgs "pratt-index"}
-          ${prattMinimumProvenance pkgs "pratt-slice"}
           ${pkgs.bash}/bin/bash ${./test-pratt-minima.sh} \
             ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq \
             ${specExporter pkgs}/bin/cuestacean-spec-export \
@@ -5409,6 +5408,15 @@
             ${prattMinimaSources pkgs} ${./pratt-minima-provider.sh} \
             ${nativePrimaryMinimum pkgs "pratt-index"}/pratt-index-minimum.json \
             ${nativePrimaryMinimum pkgs "pratt-slice"}/pratt-slice-minimum.json "$out"
+        '';
+      nativePrattMinimaVerification =
+        pkgs:
+        pkgs.runCommand "cuestacean-native-pratt-minima-verification" { } ''
+          set -euo pipefail
+          mkdir -p "$out"
+          ${prattMinimumProvenance pkgs "pratt-index"}
+          ${prattMinimumProvenance pkgs "pratt-slice"}
+          cp -R ${prattMinimaEvidence pkgs}/. "$out/"
         '';
       prattMinimaRuntime =
         pkgs: row:
@@ -5422,8 +5430,8 @@
             cp -R "$CUESTACEAN_BOOTSTRAP_JSON" "$PWD/pratt-minima-json"
             chmod -R u+w "$PWD/pratt-minima-json"
             for control in pratt file-pratt; do
-              cp ${nativePrattMinimaVerification pkgs}/runtime/${row}/"$control.rs" "../generated/$control.rs"
-              cp ${nativePrattMinimaVerification pkgs}/runtime/${row}/"$control.json" "$PWD/pratt-minima-json/$control.json"
+              cp ${prattMinimaEvidence pkgs}/runtime/${row}/"$control.rs" "../generated/$control.rs"
+              cp ${prattMinimaEvidence pkgs}/runtime/${row}/"$control.json" "$PWD/pratt-minima-json/$control.json"
             done
             export CUESTACEAN_BOOTSTRAP_JSON="$PWD/pratt-minima-json"
           '';

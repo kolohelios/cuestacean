@@ -27,6 +27,12 @@ file store paths, not paths inside a hash of the entire checkout. The source
 inventory checks remain separate, and the committed baselines remain verification
 inputs only.
 
+The three runtime checks consume the functional evidence directly. The
+required `native-pratt-minima` check still runs both exact constructor closure
+attestations and includes the functional evidence. A CLI-only source edit
+changes the attestation and runtime check identities, but can reuse the
+functional evidence. This is not a reduction in Rust compilation.
+
 Go CUE still exports and validates both full PROGRAMs. This cut neither
 moves their schema to native construction nor settles interacting defaults
 tracked by [#175](https://github.com/kolohelios/cuestacean/issues/175).
