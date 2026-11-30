@@ -415,6 +415,22 @@ def _check(rust, cue, *, native_controls):
                       {"x": {"slots": [{"day": 1}], "nights": MAX}}, tools=(cue,))
 
         for reverse in (False, True):
+            for constraint in ("int & >=1 & <=21", "(>=1 & <=21) & int", "int & >0 & <22"):
+                definition = (f'#Room: {{nights: {constraint}, let LastDay = nights + 1, '
+                              'slots: [...(#Activity & {day: <=LastDay})]}\n#Activity: {day: int & >=1}')
+                for nights, day, category in ((1, 2, "success"), (21, 22, "success"),
+                                              (0, 1, "source range"), (22, 1, "source range"),
+                                              (21, 23, "tail range")):
+                    body = '{slots: [{day: %d}], nights: %d}' % (day, nights)
+                    install(fixture("x: " + meet(body, reverse), definition))
+                    label = ("constrained offset source", constraint, category, nights, day, reverse)
+                    if category == "success":
+                        probe(label, {"x": {"nights": nights, "slots": [{"day": day}]}})
+                    else:
+                        probe(label, marker=(b"conflicting integer bounds",
+                                            b"x.nights:" if category == "source range" else b"x.slots.0.day:"))
+
+        for reverse in (False, True):
             body = 'x: ' + meet('{nights: 3, slots: [{"End": 4}]}', reverse)
             for label in ('"End"', 'End'):
                 source = ('#Activity: {"End": int}\n#Room: {nights: int, let End = nights + 1, '
@@ -559,6 +575,14 @@ def _check(rust, cue, *, native_controls):
                 install(fixture(body, definition, extra))
                 probe((label, "upstream control"), answer, tools=(cue,))
                 probe((label, "native exclusion"), tools=(rust,), marker=marker)
+
+            for constraint in (">=1 & <=21", "int & 3"):
+                exclusion(("let source outside integer-bound profile", constraint),
+                          "x: " + meet("{nights: 3, slots: [{day: 4}]}"),
+                          f'#Room: {{nights: {constraint}, let LastDay = nights + 1, '
+                          'slots: [...(#Activity & {day: <=LastDay})]}\n#Activity: {day: int}',
+                          {"x": {"nights": 3, "slots": [{"day": 4}]}},
+                          b"requires an unquoted outer field constrained by int")
 
             exclusion("bare reference", "x: p.#Room", '#Room: close({"value": 1})',
                       {"x": {"value": 1}}, b"requires a direct closed record meet")
