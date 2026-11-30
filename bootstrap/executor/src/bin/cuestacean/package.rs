@@ -40,7 +40,12 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
             ));
         }
         let parsed = if imported {
-            parser::parse_package_fields_file(body, PACKAGE_GRAMMAR)
+            let list_aliases: Vec<_> = bindings
+                .iter()
+                .filter(|binding| binding.target == package_graph::Target::List)
+                .map(|binding| binding.alias.as_str())
+                .collect();
+            parser::parse_package_fields_with_list(body, PACKAGE_GRAMMAR, &list_aliases, false)
         } else {
             parser::parse_counted_fields_file(body, GRAMMAR)
         };

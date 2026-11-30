@@ -64,7 +64,7 @@ pub fn parse_counted_fields_file(source: &str, grammar: &str) -> Result<(Value, 
 /// Offsets are relative to `source`; callers retain ownership of header offsets.
 /// Definition names retain their `#` in the ordinary field wrapper.
 pub fn parse_package_fields_file(source: &str, grammar: &str) -> Result<(Value, usize), Error> {
-    parse_counted_profile(source, grammar, false, true, None, true)
+    parse_package_fields_with_list(source, grammar, &[], false)
 }
 
 /// Reference control and package scanners for the same isolated package profile.
@@ -72,7 +72,17 @@ pub fn parse_package_fields_file_interpreted(
     source: &str,
     grammar: &str,
 ) -> Result<(Value, usize), Error> {
-    parse_counted_profile(source, grammar, true, true, None, true)
+    parse_package_fields_with_list(source, grammar, &[], true)
+}
+
+/// Enable the package-only Sum syntax for the caller's file-local list aliases.
+pub fn parse_package_fields_with_list(
+    source: &str,
+    grammar: &str,
+    aliases: &[&str],
+    reference: bool,
+) -> Result<(Value, usize), Error> {
+    parse_counted_profile(source, grammar, reference, true, None, Some(aliases))
 }
 
 /// Parse vet declarations with the explicitly selected typed-tail primary.
@@ -145,7 +155,7 @@ fn parse_counted_entry(
         reference,
         fields_only,
         selected_primary,
-        false,
+        None,
     )
 }
 
@@ -155,11 +165,19 @@ fn parse_counted_profile(
     reference: bool,
     fields_only: bool,
     selected_primary: Option<(Driver, &str)>,
-    package_fields: bool,
+    package_aliases: Option<&[&str]>,
 ) -> Result<(Value, usize), Error> {
     let mut grammar: Grammar = serde_json::from_str(grammar).context(JsonSnafu)?;
     grammar.validate()?;
+    let package_fields = package_aliases.is_some();
     grammar.package_fields = package_fields;
+    for alias in package_aliases.into_iter().flatten() {
+        grammar.calls.push(super::UnaryCall {
+            token: format!("{alias}.Sum"),
+            kind: "packageListSum".into(),
+            operand_field: "operand".into(),
+        });
+    }
     let engine = |driver, program| {
         if reference {
             interpreted(program)
