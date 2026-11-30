@@ -719,7 +719,9 @@ fn definition_nodes(tree: &Value, typed_lists: bool) -> Option<usize> {
     let mut nodes = 1;
     if record(tree) {
         for field in record_fields(tree)?.into_values() {
-            nodes += if let Some(choices) = field_string_choices(field) {
+            nodes += if excluded_string(field).is_some() {
+                3
+            } else if let Some(choices) = field_string_choices(field) {
                 2 * choices.len() - 1
             } else {
                 definition_nodes(field, typed_lists)?
@@ -778,6 +780,20 @@ fn field_string_choices(tree: &Value) -> Option<Vec<&str>> {
     let mut choices = Vec::new();
     collect(tree, &mut choices)?;
     Some(choices)
+}
+
+fn excluded_string(tree: &Value) -> Option<&str> {
+    if tree["kind"] != "unify" {
+        return None;
+    }
+    for (domain, exclusion) in [("left", "right"), ("right", "left")] {
+        if tree[domain]["kind"] == "stringType"
+            && tree[exclusion]["kind"] == "packageStringExclusion"
+        {
+            return tree[exclusion]["value"].as_str();
+        }
+    }
+    None
 }
 
 fn scalar_constraint(tree: &Value) -> Option<usize> {
@@ -951,6 +967,17 @@ fn plan_child<'a>(
         return Ok(RecordPlan::List(plans));
     }
     added.nodes += usize::from(datum.is_some());
+    if let Some(excluded) = excluded_string(schema) {
+        let datum = datum.ok_or_else(|| format!("incomplete string exclusion: {path}"))?;
+        let text = datum["value"]
+            .as_str()
+            .filter(|_| datum["kind"] == "string")
+            .ok_or_else(|| format!("conflicting value types: {path}"))?;
+        if text == excluded {
+            return Err(format!("excluded string value: {path}"));
+        }
+        return Ok(RecordPlan::SelectedString(text));
+    }
     if let Some(choices) = field_string_choices(schema) {
         let datum = datum.ok_or_else(|| format!("incomplete string alternatives: {path}"))?;
         let text = datum["value"]

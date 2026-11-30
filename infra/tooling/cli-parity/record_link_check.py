@@ -517,6 +517,19 @@ def _check(rust, cue, *, native_controls):
                     else:
                         probe(label, marker=(b"conflicting string alternatives", b"conflicting values"))
 
+        for reverse in (False, True):
+            for constraint, forbidden in ((r'string & !=""', ''), (r'!="\u0061" & string', 'a')):
+                definition = '#Room: {lodging: {name: ' + constraint + '}}'
+                for name, expected, marker in (
+                    ('inn', {"x": {"lodging": {"name": "inn"}}}, None),
+                    (forbidden, None, (b"excluded string value: lodging.name", b"out of bound")),
+                    (1, None, (b"conflicting value types", b"mismatched types")),
+                    (None, None, (b"incomplete string exclusion", b"incomplete value")),
+                ):
+                    fields = {} if name is None else {"name": name}
+                    install(fixture("x: " + meet(json.dumps({"lodging": fields}), reverse), definition))
+                    probe(("string exclusion", reverse, constraint, name), expected, marker=marker)
+
         if native_controls:
             for count in (12, 13):
                 supplied = {f"v{i}": i for i in range(count)}
@@ -723,6 +736,10 @@ def _check(rust, cue, *, native_controls):
                           'x: ' + meet('{mode: "train"}'),
                           '#Room: {mode: ' + options + '}', {"x": {"mode": "train"}},
                           b"unsupported record definition")
+            for constraint in ('!="x"', 'string & !="x" & !="z"'):
+                exclusion(("string exclusion outside profile", constraint),
+                          'x: ' + meet('{name: "inn"}'), '#Room: {name: ' + constraint + '}',
+                          {"x": {"name": "inn"}}, b"unsupported record definition")
             exclusion("record disjunction", "x: p.#Scalar",
                       '#Scalar: 1\n#Room: close({"value": 1}) | close({"value": 2})',
                       {"x": 1}, b"unsupported scalar definition")

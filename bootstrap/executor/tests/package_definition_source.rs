@@ -67,6 +67,27 @@ fn bounded_let_binding_retains_name_offset_and_label_provenance() {
 }
 
 #[test]
+fn prefix_exclusion_is_distinct_from_not_and_infix_inequality() {
+    let source = r#"x: !="\u0061""#;
+    check(
+        source,
+        vec![("x", json!({"kind":"packageStringExclusion","value":"a"}))],
+        2,
+    );
+    assert!(parser::parse_file(source, NORMAL).is_err());
+    assert!(parser::parse_vet_fields_file(source, VET).is_err());
+    for source in ["x: !=1", "x: !=", "x: ! =\"a\""] {
+        reject(source);
+    }
+    for source in ["x: !true", "x: 1 != 2"] {
+        let expected = parser::parse_counted_fields_file(source, NORMAL).expect(source);
+        for result in routes(source) {
+            assert_eq!(result.expect(source), expected);
+        }
+    }
+}
+
+#[test]
 fn local_reference_is_a_package_only_atom() {
     check(
         "x: #Activity",
