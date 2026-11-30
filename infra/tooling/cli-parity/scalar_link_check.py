@@ -126,6 +126,26 @@ def _check(rust, cue, *, native_controls):
                                         _exact(json.loads(copied.stdout)) == _exact(expected),
                                         (label, "portable", tool, consumer), copied)
 
+        provider_sums = ('import sums "list"\n'
+                         '#Total: sums.Sum([12, -5, 3])\n'
+                         '#Plan: {details: {cost: sums.Sum([8, 2]), empty: sums.Sum([])}}')
+        for expression in ('p.#Plan & {}', '{} & p.#Plan'):
+            install(fixture(f'total: p.#Total\nplan: {expression}', provider_sums))
+            probe(("provider sums", expression), {
+                "total": 10, "plan": {"details": {"cost": 10, "empty": 0}},
+            })
+        install(fixture("a: p.#T", '#T: 1', {
+            "policy/b.cue": 'package policy\n#Other: list.Sum([2])\n',
+            "policy/c.cue": 'package policy\nimport "list"\n#Used: list.Sum([])\n',
+        }))
+        probe("list alias is file-local", tools=(rust,))
+        install(fixture("a: p.#T", 'import "list"\n#T: 1\n#Bad: {list: 0, v: list.Sum([1])}'))
+        probe("provider list alias shadowed", tools=(rust,), marker=b"shadows import alias")
+        install(fixture("a: p.#T", 'import "list"\n#T: 1\n#Bad: {v: list.Sum([1, "x"])}'))
+        probe("unused provider definition still validated", tools=(rust,),
+              marker=b"integer literals")
+        probe("upstream defers unused provider definition", {"a": 1}, tools=(cue,))
+
         definitions = ('#Rate: int & >=0 & <=40000\n#Flag: bool\n#Text: string\n'
                        f'#Min: {MIN}\n#Max: {MAX}\n#Nil: null\n#Yes: true\n'
                        '#Word: "é 🦀 \\u0000 \\n \\""\n')
