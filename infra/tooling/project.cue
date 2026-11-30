@@ -5,5 +5,5 @@ package project
 #Project & {
 	name: "cuestacean"
 	kind: "infra"
-	ci: validate: {}
+	ci: validate: shell: "ci"
 }

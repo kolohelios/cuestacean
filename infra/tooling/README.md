@@ -11,6 +11,11 @@ nix develop ./infra/tooling
 shaka preflight
 ```
 
+CI uses `nix develop ./infra/tooling#ci --command shaka preflight`.
+The same named shell runs the project's `just validate`. It provides tools
+for orchestration and linting; the flake checks still build with their own
+sandbox inputs. The default shell remains the developer environment.
+
 `project.cue` owns the generated `justfile` and GitHub Actions validation
 workflow. Regenerate them from the repository root with:
 
