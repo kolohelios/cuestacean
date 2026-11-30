@@ -22,15 +22,6 @@ pub(super) struct Linker {
 
 impl Linker {
     pub(super) fn new(graph: &Graph) -> Result<Self, String> {
-        if graph
-            .packages
-            .iter()
-            .skip(1)
-            .flat_map(|package| package.imports.iter().flatten())
-            .any(|binding| binding.target == Target::List)
-        {
-            return Err("package providers do not support imports of list yet".into());
-        }
         let mut providers: Vec<_> = (0..graph.packages.len()).map(|_| BTreeMap::new()).collect();
         let mut staging_bytes = 1024 * 1024;
         let mut order = Vec::new();
@@ -46,8 +37,7 @@ impl Linker {
                 if body.is_empty() && bindings.is_empty() {
                     continue;
                 }
-                let (mut tree, charge) = parser::parse_package_fields_file(body, PACKAGE_GRAMMAR)
-                    .map_err(|error| {
+                let (mut tree, charge) = parse_fields(body, bindings).map_err(|error| {
                     format!(
                         "{location} (provider body at byte {}): {error}",
                         file.header.body_offset
@@ -73,7 +63,10 @@ impl Linker {
                         ));
                     }
                     let mut tree = std::mem::take(&mut entry["value"]);
-                    if record(&tree) {
+                    if tree["kind"] == "packageListSum" {
+                        literal_list_sum(&mut tree, bindings, &mut used)
+                            .map_err(|error| format!("{location}: definition {name}: {error}"))?;
+                    } else if record(&tree) {
                         link_provider_fields(
                             &mut tree,
                             &providers,
@@ -153,34 +146,7 @@ impl Linker {
         nodes: &mut usize,
     ) -> Result<(), String> {
         if tree["kind"] == "packageListSum" {
-            let alias = tree["alias"].as_str().ok_or("missing list alias")?;
-            let binding = bindings
-                .iter()
-                .position(|binding| binding.alias == alias && binding.target == Target::List)
-                .ok_or("Sum requires a file-local list import")?;
-            let elements = tree["operand"]["elements"]
-                .as_array()
-                .filter(|_| {
-                    tree["operand"]["kind"] == "listExpression"
-                        && tree["operand"]
-                            .as_object()
-                            .is_some_and(|fields| fields.len() == 2)
-                })
-                .ok_or("list.Sum requires a fixed list of integer literals")?;
-            // The package parser has already charged every element. Accumulate
-            // in i128 so a representable result can cross i64 bounds en route.
-            let mut sum = 0_i128;
-            for element in elements {
-                let n = element["value"]
-                    .as_i64()
-                    .filter(|_| element["kind"] == "integer")
-                    .ok_or("list.Sum requires a fixed list of integer literals")?;
-                sum += i128::from(n);
-            }
-            let sum = i64::try_from(sum).map_err(|_| "list.Sum result exceeds signed 64 bits")?;
-            *tree = ast::integer("integer".into(), "value".into(), sum);
-            used[binding] = true;
-            return Ok(());
+            return literal_list_sum(tree, bindings, used);
         }
         self.link_expression(tree, bindings, used, nodes, true)
     }
@@ -386,6 +352,48 @@ fn provider_order(graph: &Graph, id: usize, seen: &mut BTreeSet<usize>, order: &
     }
 }
 
+pub(super) fn parse_fields(
+    body: &str,
+    bindings: &[Binding],
+) -> Result<(Value, usize), parser::Error> {
+    let aliases: Vec<_> = bindings
+        .iter()
+        .filter(|binding| binding.target == Target::List)
+        .map(|binding| binding.alias.as_str())
+        .collect();
+    parser::parse_package_fields_with_list(body, PACKAGE_GRAMMAR, &aliases, false)
+}
+
+fn literal_list_sum(
+    tree: &mut Value,
+    bindings: &[Binding],
+    used: &mut [bool],
+) -> Result<(), String> {
+    let alias = tree["alias"].as_str().ok_or("missing list alias")?;
+    let binding = bindings
+        .iter()
+        .position(|binding| binding.alias == alias && binding.target == Target::List)
+        .ok_or("Sum requires a file-local list import")?;
+    let operand = &tree["operand"];
+    let elements = elements(operand)
+        .filter(|_| list(operand) && operand.as_object().is_some_and(|fields| fields.len() == 2))
+        .ok_or("list.Sum requires a fixed list of integer literals")?;
+    // The package parser has already charged every element. Accumulate in
+    // i128 so a representable result can cross i64 bounds en route.
+    let mut sum = 0_i128;
+    for element in elements {
+        let n = element["value"]
+            .as_i64()
+            .filter(|_| element["kind"] == "integer")
+            .ok_or("list.Sum requires a fixed list of integer literals")?;
+        sum += i128::from(n);
+    }
+    let sum = i64::try_from(sum).map_err(|_| "list.Sum result exceeds signed 64 bits")?;
+    *tree = ast::integer("integer".into(), "value".into(), sum);
+    used[binding] = true;
+    Ok(())
+}
+
 fn link_provider_fields(
     tree: &mut Value,
     providers: &[BTreeMap<String, Definition>],
@@ -413,6 +421,14 @@ fn link_provider_fields(
             link_provider_fields(
                 value, providers, bindings, used, nodes, remaining, &shadowed,
             )?;
+        } else if value["kind"] == "packageListSum" {
+            if value["alias"]
+                .as_str()
+                .is_some_and(|alias| shadowed.contains(alias))
+            {
+                return Err("provider record field shadows import alias".into());
+            }
+            literal_list_sum(value, bindings, used)?;
         } else if let Some((reference, marked)) = preferred_parts(value)
             .map(|(marked, reference)| (reference, Some(marked)))
             .or_else(|| (value["kind"] == "importedDefinition").then_some((&*value, None)))
