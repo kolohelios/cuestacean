@@ -120,7 +120,8 @@ as `int`. A demanded tail requires that field to be supplied as an integer
 literal in the same candidate record. The linker resolves it separately for
 each meet. A bare outer definition can also declare one uppercase-initial
 binding of the form `let LastDay = nights + 1`, where `nights` is an unquoted
-outer field declared as `int`. The offset must be a signed 64-bit integer
+outer field constrained by `int` and optional literal integer bounds, such as
+`int & >=1 & <=21`. The offset must be a signed 64-bit integer
 literal. The binding must be used by a supported tail bound and does not
 appear in the output. The sum is checked for signed 64-bit overflow only when
 a tail position uses it. General `let` expressions, shadowing, and arbitrary

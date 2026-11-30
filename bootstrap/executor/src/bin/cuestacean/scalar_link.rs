@@ -430,11 +430,32 @@ impl BoundScope {
                     "int" | "string" | "bool" | "true" | "false" | "null" | "_"
                 )
             });
-            if is_quoted || shadows_builtin || !scope.fields.contains(&binding.field) {
-                return Err("let offset requires an unquoted outer field declared as int without builtin shadowing".into());
+            let integer_source = record_fields(tree)
+                .and_then(|fields| fields.get(binding.field.as_str()).copied())
+                .is_some_and(|value| integer_bound_chain(value) == Some(true));
+            if is_quoted || shadows_builtin || !integer_source {
+                return Err("let offset requires an unquoted outer field constrained by int and optional literal bounds, without builtin shadowing".into());
             }
         }
         Ok(scope)
+    }
+}
+
+// Track whether a conjunction contains an explicit int. Bounds alone can
+// admit non-integers; a supported source must also not contain peer types or
+// expressions that might supply a value without a candidate literal.
+fn integer_bound_chain(value: &Value) -> Option<bool> {
+    match value["kind"].as_str()? {
+        "intType" => Some(true),
+        "unify" => {
+            Some(integer_bound_chain(&value["left"])? | integer_bound_chain(&value["right"])?)
+        }
+        "lowerBound" | "upperBound" | "lowerExclusiveBound" | "upperExclusiveBound"
+            if scalar(value) == Some((1, false, true)) =>
+        {
+            Some(false)
+        }
+        _ => None,
     }
 }
 
