@@ -165,7 +165,13 @@ evaluating the definition on its own, and the generated evaluator checks each
 scalar conjunction. The shared budget charges the full definition and one new
 conjunction per matched scalar leaf. Bare imported record references, standalone open
 records, open candidate lists, untyped ellipses, list-valued tails, typed
-lists inside record tails, and record alternatives remain excluded.
+lists inside record tails remain excluded. An inline provider record may embed
+one unmarked pair of flat record alternatives. The branches must share exactly
+one field, holding distinct string literals, and must not overlap the enclosing
+record's fields. Both branches are admitted and charged. The candidate must
+supply the discriminator explicitly; ordinary record closure and scalar checks
+then apply to the chosen branch. This is not general disjunction solving or
+inference from a branch-specific field.
 
 General record solving, defaults, computed dependent bounds, comprehensions, and
 comprehension-fed sums remain separate. Entry-package fields, scalar provider

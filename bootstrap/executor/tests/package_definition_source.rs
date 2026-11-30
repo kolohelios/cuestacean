@@ -49,6 +49,27 @@ fn reject(source: &str) {
 }
 
 #[test]
+fn embedded_record_pair_preserves_both_branches_and_charges_the_choice() {
+    let source = "#D: {common: 3\n{mode: 1} |\n{mode: 2}}";
+    let pair = json!({"kind":"packageRecord", "fields":[
+        {"name":"common", "value":integer(3)}
+    ], "embeddedChoice":[
+        {"kind":"packageRecord", "fields":[{"name":"mode", "value":integer(1)}]},
+        {"kind":"packageRecord", "fields":[{"name":"mode", "value":integer(2)}]}
+    ]});
+    check(source, vec![("#D", pair)], 8);
+    for source in [
+        "#D: {{mode: 1}}",
+        "#D: {{mode: 1} || {mode: 2}}",
+        "#D: {{mode: 1} | 2}",
+        "#D: {{mode: 1} | {mode: 2} | {mode: 3}}",
+        "#D: {{mode: 1} | {mode: 2}, {mode: 3} | {mode: 4}}",
+    ] {
+        reject(source);
+    }
+}
+
+#[test]
 fn package_list_sum_requires_an_enabled_alias_and_charges_the_argument() {
     let source = "total: totals.Sum([9, 2])";
     let tree = json!({"formatVersion":1,"entry":record(vec![("total", json!({

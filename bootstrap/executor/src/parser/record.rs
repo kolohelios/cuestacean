@@ -30,6 +30,8 @@ pub(super) struct SourceRecordState {
     quoted: bool,
     quoted_fields: Vec<String>,
     child: Option<Value>,
+    embedded: Option<Value>,
+    embedding: bool,
 }
 
 impl Frame<'_, '_> {
@@ -110,6 +112,8 @@ impl Frame<'_, '_> {
             quoted: false,
             quoted_fields: Vec::new(),
             child: None,
+            embedded: None,
+            embedding: false,
         });
         match self.parser.record_engine.clone() {
             Engine::Compiled(driver) => driver(self)?,
@@ -196,7 +200,10 @@ impl Frame<'_, '_> {
 
     pub fn require_record_label(&mut self) -> Result<(), Error> {
         self.record_stage(Stage::Ready)?;
-        if !self.record_state_mut()?.bare || !self.ordinary_label_scan()?.flag {
+        let embedding = self.record_state_mut()?.bare
+            && self.parser.source.as_bytes().get(self.parser.offset) == Some(&b'{');
+        self.record_state_mut()?.embedding = embedding;
+        if !embedding && (!self.record_state_mut()?.bare || !self.ordinary_label_scan()?.flag) {
             let scan = crate::scanner::record_label(self.parser.source, self.parser.offset)?;
             if !scan.flag || scan.offset != self.parser.offset {
                 return Self::record_error();
@@ -208,6 +215,10 @@ impl Frame<'_, '_> {
 
     pub fn parse_record_label(&mut self) -> Result<(), Error> {
         self.record_stage(Stage::LabelReady)?;
+        if self.record_state_mut()?.embedding {
+            self.record_state_mut()?.stage = Stage::LabelParsed;
+            return Ok(());
+        }
         let start = self.parser.offset;
         let identifier = if self.record_state_mut()?.bare {
             Some(self.ordinary_label_scan()?).filter(|scan| scan.flag)
@@ -269,7 +280,9 @@ impl Frame<'_, '_> {
 
     pub fn record_colon(&mut self) -> Result<(), Error> {
         self.record_stage(Stage::LabelTrivia)?;
-        if self.record_state_mut()?.binding {
+        if self.record_state_mut()?.embedding {
+            // An embedded choice has no field label or colon.
+        } else if self.record_state_mut()?.binding {
             self.binding_token(b'=')?;
         } else {
             let scan = crate::scanner::record_colon(self.parser.source, self.parser.offset)?;
@@ -281,7 +294,24 @@ impl Frame<'_, '_> {
 
     pub fn parse_record_value(&mut self, minimum: u8) -> Result<(), Error> {
         self.record_stage(Stage::Colon)?;
-        let child = if self.record_state_mut()?.binding {
+        let child = if self.record_state_mut()?.embedding {
+            if self.record_state_mut()?.embedded.is_some() {
+                return self
+                    .parser
+                    .error("expected at most one embedded record choice");
+            }
+            let left = self.embedded_branch()?;
+            self.parser.whitespace()?;
+            let pipe = self.package_disjunction_scan()?;
+            if !pipe.flag {
+                return self.parser.error("expected pipe between embedded records");
+            }
+            self.advance_primary(pipe.offset)?;
+            self.parser.whitespace()?;
+            let right = self.embedded_branch()?;
+            self.parser.node()?;
+            Value::Array(vec![left, right])
+        } else if self.record_state_mut()?.binding {
             let field = self.binding_name()?;
             self.binding_token(b'+')?;
             self.horizontal();
@@ -307,6 +337,27 @@ impl Frame<'_, '_> {
         state.child = Some(child);
         state.stage = Stage::ValueParsed;
         Ok(())
+    }
+
+    fn embedded_branch(&mut self) -> Result<Value, Error> {
+        if self.parser.source.as_bytes().get(self.parser.offset) != Some(&b'{') {
+            return self
+                .parser
+                .error("expected inline record in embedded choice");
+        }
+        // Leave the choice separator to the enclosing record operation.
+        let branch = self.parser.expression_control(
+            u8::MAX,
+            self.depth + 1,
+            true,
+            self.parser.engine.clone(),
+        )?;
+        if branch["kind"] != "packageRecord" {
+            return self
+                .parser
+                .error("expected inline record in embedded choice");
+        }
+        Ok(branch)
     }
 
     // This package-only binding form has a deliberately fixed RHS shape.
@@ -340,6 +391,13 @@ impl Frame<'_, '_> {
     pub fn append_record_field(&mut self) -> Result<(), Error> {
         self.record_stage(Stage::ValueParsed)?;
         let state = self.record_state_mut()?;
+        if state.embedding {
+            state.embedded = Some(state.child.take().ok_or(Error::ControlState {
+                reason: "missing embedded record choice",
+            })?);
+            state.stage = Stage::Appended;
+            return Ok(());
+        }
         if state.fields.len() >= 64 {
             return self.parser.error("record exceeds 64 fields");
         }
@@ -421,6 +479,9 @@ impl Frame<'_, '_> {
         );
         if needs_label_provenance {
             node["quotedFields"] = serde_json::json!(state.quoted_fields);
+        }
+        if let Some(choice) = state.embedded {
+            node["embeddedChoice"] = choice;
         }
         self.left = Some(node);
         self.primary_state = Some(PrimaryState::Done);
@@ -509,6 +570,8 @@ mod tests {
                 quoted: false,
                 quoted_fields: Vec::new(),
                 child: None,
+                embedded: None,
+                embedding: false,
             });
             frame.left = Some(ast::atom("null".to_owned()));
             frame.primary_state = Some(PrimaryState::Done);

@@ -782,7 +782,17 @@ fn record_definition(tree: &Value) -> Option<usize> {
 fn definition_nodes(tree: &Value, typed_lists: bool) -> Option<usize> {
     let mut nodes = 1;
     if record(tree) {
-        for field in record_fields(tree)?.into_values() {
+        let fields = record_fields(tree)?;
+        if let Some(choice) = tree.get("embeddedChoice") {
+            let (_, branches) = tagged_branches(choice, &fields)?;
+            nodes += 3; // Choice plus both record roots.
+            for branch in branches {
+                for field in branch.into_values() {
+                    nodes += scalar_constraint(field)?;
+                }
+            }
+        }
+        for field in fields.into_values() {
             nodes += if excluded_string(field).is_some() {
                 3
             } else if let Some(choices) = field_string_choices(field) {
@@ -896,6 +906,9 @@ fn meet_record(
 
 fn admit_record_candidate(tree: &Value) -> Result<(), String> {
     if record(tree) {
+        if tree.get("embeddedChoice").is_some() {
+            return Err("embedded record choices are only supported in providers".into());
+        }
         for field in record_fields(tree)
             .ok_or("record candidate requires unique ASCII labels")?
             .into_values()
@@ -940,9 +953,25 @@ fn plan_record<'a>(
     path: &str,
     added: &mut Expansion<'a>,
 ) -> Result<RecordPlan<'a>, String> {
-    let required = record_fields(definition).ok_or("invalid admitted record definition")?;
-    let supplied = if let Some(candidate) = candidate {
-        let fields = record_fields(candidate).ok_or("invalid admitted record candidate")?;
+    let mut required = record_fields(definition).ok_or("invalid admitted record definition")?;
+    let supplied = candidate
+        .map(|tree| record_fields(tree).ok_or("invalid admitted record candidate"))
+        .transpose()?
+        .unwrap_or_default();
+    if let Some(choice) = definition.get("embeddedChoice") {
+        let (tag, branches) =
+            tagged_branches(choice, &required).ok_or("invalid admitted embedded record choice")?;
+        let Some(datum) = supplied.get(tag) else {
+            return Err(format!("incomplete embedded record choice: {path}{tag}"));
+        };
+        let branch = branches
+            .into_iter()
+            .find(|branch| branch[tag] == *datum)
+            .ok_or_else(|| format!("record conflict: no branch for {path}{tag}"))?;
+        required.extend(branch);
+    }
+    if let Some(candidate) = candidate {
+        let fields = &supplied;
         let closed = candidate["kind"] == "recordExpression";
         if let Some(name) = required
             .keys()
@@ -954,10 +983,7 @@ fn plan_record<'a>(
         {
             return Err(format!("record conflict: field not allowed: {path}{name}"));
         }
-        fields
-    } else {
-        BTreeMap::new()
-    };
+    }
     let mut fields = Vec::with_capacity(required.len());
     for (name, schema) in required {
         let datum = supplied.get(name).copied();
@@ -965,6 +991,44 @@ fn plan_record<'a>(
         fields.push((name, plan));
     }
     Ok(RecordPlan::Record(fields))
+}
+
+type Fields<'a> = BTreeMap<&'a str, &'a Value>;
+
+// One inferred discriminator, two distinct string literals, flat branch
+// constraints, and no field overlap with the enclosing record.
+fn tagged_branches<'a>(
+    choice: &'a Value,
+    outer: &Fields<'_>,
+) -> Option<(&'a str, [Fields<'a>; 2])> {
+    let [left, right] = choice.as_array()?.as_slice() else {
+        return None;
+    };
+    if [left, right]
+        .iter()
+        .any(|branch| branch["kind"] != "packageRecord" || branch.get("embeddedChoice").is_some())
+    {
+        return None;
+    }
+    let left = record_fields(left)?;
+    let right = record_fields(right)?;
+    if left
+        .keys()
+        .chain(right.keys())
+        .any(|key| outer.contains_key(key))
+    {
+        return None;
+    }
+    let mut shared = left.keys().copied().filter(|key| right.contains_key(key));
+    let tag = shared.next()?;
+    if shared.next().is_some()
+        || left[tag]["kind"] != "string"
+        || right[tag]["kind"] != "string"
+        || left[tag] == right[tag]
+    {
+        return None;
+    }
+    Some((tag, [left, right]))
 }
 
 fn plan_child<'a>(
