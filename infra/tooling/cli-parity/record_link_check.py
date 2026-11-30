@@ -498,6 +498,25 @@ def _check(rust, cue, *, native_controls):
                     else:
                         probe(label, {"x": {"trip": {"currency": expected}}})
 
+        for reverse in (False, True):
+            for options in ('"train" | "car" | "flight"', '"flight" | ("train" | "car")'):
+                definition = '#Room: {transport: {mode: ' + options + ', cents: int & >=0}}'
+                for mode in ("train", "car", "flight", "boat", 1, None):
+                    data = {"cents": 123}
+                    if mode is not None:
+                        data["mode"] = mode
+                    candidate = {"transport": data}
+                    install(fixture("x: " + meet(json.dumps(candidate), reverse), definition))
+                    label = ("literal modes", reverse, options, mode)
+                    if mode in ("train", "car", "flight"):
+                        probe(label, {"x": candidate})
+                    elif mode is None:
+                        probe(label, marker=(b"incomplete string alternatives", b"incomplete value"))
+                    elif mode == 1:
+                        probe(label, marker=(b"conflicting value types", b"mismatched types"))
+                    else:
+                        probe(label, marker=(b"conflicting string alternatives", b"conflicting values"))
+
         if native_controls:
             for count in (12, 13):
                 supplied = {f"v{i}": i for i in range(count)}
@@ -698,6 +717,12 @@ def _check(rust, cue, *, native_controls):
             exclusion("local tail alias chain", "x: " + meet("{slots: [{n: 2}]}"),
                       '#Room: {slots: [...#ZAlias]}\n#ZAlias: #Activity\n#Activity: {n: int}',
                       {"x": {"slots": [{"n": 2}]}}, b"must name an inline record definition")
+            for options in ('"train" | "train"', '"train" | "car" | "flight" | "boat"',
+                            '*"train" | "car"', '"train" | 1'):
+                exclusion(("out-of-profile string choices", options),
+                          'x: ' + meet('{mode: "train"}'),
+                          '#Room: {mode: ' + options + '}', {"x": {"mode": "train"}},
+                          b"unsupported record definition")
             exclusion("record disjunction", "x: p.#Scalar",
                       '#Scalar: 1\n#Room: close({"value": 1}) | close({"value": 2})',
                       {"x": 1}, b"unsupported scalar definition")
