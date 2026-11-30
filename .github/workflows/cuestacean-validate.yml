@@ -30,9 +30,9 @@ jobs:
         flakehub: true
     - uses: DeterminateSystems/flakehub-cache-action@v3
     - name: Colocate jj on the git checkout
-      run: nix develop './infra/tooling' --command jj git init --colocate
+      run: nix develop './infra/tooling#ci' --command jj git init --colocate
     - name: shaka commit lint
       if: github.event_name == 'pull_request'
-      run: nix develop './infra/tooling' --command shaka commit lint -r '${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}'
+      run: nix develop './infra/tooling#ci' --command shaka commit lint -r '${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}'
     - name: shaka preflight
-      run: nix develop './infra/tooling' --command shaka preflight
+      run: nix develop './infra/tooling#ci' --command shaka preflight

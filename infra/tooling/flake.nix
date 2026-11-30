@@ -8365,6 +8365,23 @@
       devShells = kolohelios-nix.lib.forEachSupportedSystem (
         { system, pkgs, ... }:
         {
+          # CI orchestrates validation; compilers and oracles used by the
+          # checks are explicit sandbox inputs, not developer-shell inputs.
+          ci = pkgs.mkShellNoCC {
+            packages = [
+              shaka.packages.${system}.default
+              pkgs.jujutsu
+              pkgs.git
+              pkgs.cue
+              pkgs.just
+              pkgs.typos
+              pkgs.actionlint
+              pkgs.shellcheck
+              pkgs.taplo
+              pkgs.bash
+              pkgs.findutils
+            ];
+          };
           default = pkgs.mkShell {
             CUESTACEAN_BOOTSTRAP_JSON = jsonExports pkgs;
             CUESTACEAN_DEMAND_POLICIES = nativeDemandPolicies pkgs;
