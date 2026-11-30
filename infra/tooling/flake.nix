@@ -5351,7 +5351,10 @@
             } \
             ${
               builtins.concatStringsSep " " (
-                map (key: toString (../../bootstrap + "/generated/${baseNameOf key}.rs")) prattMinimaFixtures
+                # closureInfo lists store roots, not paths inside the checkout.
+                # Copy each baseline as a file so its identity depends only on
+                # its bytes, not on the enclosing flake snapshot.
+                map (key: "${../../bootstrap + "/generated/${baseNameOf key}.rs"}") prattMinimaFixtures
               )
             }; do
             if grep -Fx "$forbidden" "$closure/store-paths"; then

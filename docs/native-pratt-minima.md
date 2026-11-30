@@ -21,7 +21,11 @@ uses the real compiler with the appropriate policy and stages fresh PROGRAM
 and Rust pairs in the normal driver slots to exercise both compiled and
 interpreted parsers without widening their interfaces. Separate source and
 closure checks and independent source mutations prove producer identity;
-identical zero payloads alone cannot do that.
+identical zero payloads alone cannot do that. The closure inventory lists store
+roots. For the committed Rust baselines, the exact-path exclusion uses standalone
+file store paths, not paths inside a hash of the entire checkout. The source
+inventory checks remain separate, and the committed baselines remain verification
+inputs only.
 
 Go CUE still exports and validates both full PROGRAMs. This cut neither
 moves their schema to native construction nor settles interacting defaults
