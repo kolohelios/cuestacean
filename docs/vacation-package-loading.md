@@ -130,7 +130,8 @@ positionally. A provider list may instead end in a typed tail such as
 `[1, ...int & >=2]` or `[...{day: int & >=1}]`. A supplied fixed list must
 cover the prefix, and each extra item meets the tail independently. Record
 tails reject undeclared fields and may contain nested records and fixed lists.
-A direct tail reference such as `[...#Activity]` may name an inline record
+A direct field such as `lodging: #Lodging`, or a tail such as
+`[...#Activity]`, may name an inline record
 definition in the same provider package, including a later or sibling file.
 A tail can also meet that name with an open record containing one literal
 integer bound, for example `[...(#Activity & {day: <=5})]`, in either order.

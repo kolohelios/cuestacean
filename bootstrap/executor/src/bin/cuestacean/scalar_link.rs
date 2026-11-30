@@ -577,36 +577,18 @@ fn expand_named_tails(
             .as_array_mut()
             .ok_or("missing record fields")?
         {
-            expand_named_tails(&mut field["value"], raw, nodes, bytes, scope, depth + 1)?;
+            let value = &mut field["value"];
+            if value["kind"] == "localDefinition" {
+                *value = charged_local_record(value, raw, nodes, bytes, "field")?.clone();
+            } else {
+                expand_named_tails(value, raw, nodes, bytes, scope, depth + 1)?;
+            }
         }
     } else if list(tree) || typed_list(tree) {
         if typed_list(tree)
             && let Some((reference, refinement)) = named_tail(&tree["tail"])
         {
-            let name = reference["name"]
-                .as_str()
-                .ok_or("missing definition name")?;
-            let (target, _) = raw
-                .get(name)
-                .ok_or_else(|| format!("undefined local definition {name}"))?;
-            let count = record(target)
-                .then(|| definition_nodes(target, false))
-                .flatten()
-                .ok_or_else(|| {
-                    format!("local tail {name} must name an inline record definition")
-                })?;
-            *nodes += count - 1;
-            if *nodes > 64 {
-                return Err(
-                    "provider exceeds 64 expression nodes after local tail expansion".into(),
-                );
-            }
-            let size = serde_json::to_vec(target)
-                .map_err(|error| error.to_string())?
-                .len();
-            *bytes = bytes
-                .checked_sub(size)
-                .ok_or("local tail staging exceeds 1 MiB")?;
+            let target = charged_local_record(reference, raw, nodes, bytes, "tail")?;
             tree["tail"] = match refinement {
                 Some((overlay, definition_first)) => refine_tail_bound(
                     target,
@@ -625,6 +607,40 @@ fn expand_named_tails(
         }
     }
     Ok(())
+}
+
+// Resolve against the original definitions, never previously expanded ones.
+// This makes named record fields and tails one-hop and independent of order.
+fn charged_local_record<'a>(
+    reference: &Value,
+    raw: &'a BTreeMap<String, (Value, String)>,
+    nodes: &mut usize,
+    bytes: &mut usize,
+    context: &str,
+) -> Result<&'a Value, String> {
+    let name = reference["name"]
+        .as_str()
+        .ok_or("missing definition name")?;
+    let (target, _) = raw
+        .get(name)
+        .ok_or_else(|| format!("undefined local definition {name}"))?;
+    let count = record(target)
+        .then(|| definition_nodes(target, false))
+        .flatten()
+        .ok_or_else(|| format!("local {context} {name} must name an inline record definition"))?;
+    *nodes += count - 1;
+    if *nodes > 64 {
+        return Err(format!(
+            "provider exceeds 64 expression nodes after local {context} expansion"
+        ));
+    }
+    let size = serde_json::to_vec(target)
+        .map_err(|error| error.to_string())?
+        .len();
+    *bytes = bytes
+        .checked_sub(size)
+        .ok_or_else(|| format!("local {context} staging exceeds 1 MiB"))?;
+    Ok(target)
 }
 
 // The source meet already pays for the single bound and conjunction. The

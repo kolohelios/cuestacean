@@ -530,7 +530,44 @@ def _check(rust, cue, *, native_controls):
                     install(fixture("x: " + meet(json.dumps({"lodging": fields}), reverse), definition))
                     probe(("string exclusion", reverse, constraint, name), expected, marker=marker)
 
+        # Resolve a same-package record declared later in a sibling file.
+        # Its integer leaf flows through the actual platform provider.
+        named_lodging = {
+            "policy/z.cue": (f'package policy\nimport limits "{MODULE}/platform"\n'
+                             '#Lodging: {nightlyCents: limits.#NightlyRate, kind: "hotel"}\n'),
+            "platform/policy.cue": platform,
+        }
+        for reverse in (False, True):
+            for candidate, expected, marker in (
+                ('{lodging: {nightlyCents: 240}}',
+                 {"x": {"lodging": {"nightlyCents": 240, "kind": "hotel"}}}, None),
+                ('{lodging: {nightlyCents: 40001}}', None,
+                 (b"conflicting integer bounds", b"out of bound")),
+                ('{lodging: {nightlyCents: 240, extra: true}}', None, b"field not allowed"),
+                ('{}', None, (b"requires a concrete scalar", b"incomplete value")),
+            ):
+                install(fixture("x: " + meet(candidate, reverse),
+                                '#Room: {lodging: #Lodging}', named_lodging))
+                probe(("local record field", reverse, candidate), expected, marker=marker)
+        install(fixture("x: " + meet("{}"), '#Room: {lodging: #Missing}'))
+        probe("unknown local record field target",
+              marker=(b"undefined local definition #Missing", b'reference "#Missing" not found'))
+
         if native_controls:
+            # Provider root, two definition roots, and original reference,
+            # plus the target leaves and their one-hop copies: 4 + 2*N.
+            for count in (30, 31):
+                lodging = {f"v{i}": i for i in range(count)}
+                install(fixture("x: " + meet("{}"),
+                                '#Room: {lodging: #Lodging}\n#Lodging: ' + json.dumps(lodging)))
+                expected = {"x": {"lodging": lodging}}
+                probe(("local field provider cap upstream", count), expected, tools=(cue,))
+                if count == 30:
+                    probe("local field provider cap inclusive", expected, tools=(rust,))
+                else:
+                    probe("local field provider cap exceeded", tools=(rust,),
+                          marker=b"after local field expansion")
+
             for count in (12, 13):
                 supplied = {f"v{i}": i for i in range(count)}
                 fields = ", ".join(f"{name}: limits.#NightlyRate" for name in supplied)
@@ -727,6 +764,9 @@ def _check(rust, cue, *, native_controls):
                       '#Room: {nights: int, slots: [...(#Activity & {day: <=(nights + 1)})]}\n'
                       '#Activity: {day: int}', {"x": {"nights": 3, "slots": [{"day": 4}]}},
                       b"unknown atom")
+            exclusion("local field alias chain", "x: " + meet("{}"),
+                      '#Room: {lodging: #ZAlias}\n#ZAlias: #Lodging\n#Lodging: {n: 1}',
+                      {"x": {"lodging": {"n": 1}}}, b"must name an inline record definition")
             exclusion("local tail alias chain", "x: " + meet("{slots: [{n: 2}]}"),
                       '#Room: {slots: [...#ZAlias]}\n#ZAlias: #Activity\n#Activity: {n: int}',
                       {"x": {"slots": [{"n": 2}]}}, b"must name an inline record definition")
