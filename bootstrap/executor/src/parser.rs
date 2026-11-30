@@ -12,8 +12,8 @@ mod file;
 pub use file::parse_vet_fields_file_high_minimum;
 pub use file::{
     parse_counted_fields_file, parse_fields_file, parse_file, parse_file_interpreted,
-    parse_package_fields_file, parse_package_fields_file_interpreted, parse_vet_fields_file,
-    parse_vet_fields_file_interpreted,
+    parse_package_fields_file, parse_package_fields_file_interpreted,
+    parse_package_fields_with_list, parse_vet_fields_file, parse_vet_fields_file_interpreted,
 };
 #[cfg(test)]
 mod conjunction_tests;
@@ -1217,7 +1217,14 @@ impl Frame<'_, '_> {
             let operand = self.left.take().ok_or(Error::ControlState {
                 reason: "missing unary group operand",
             })?;
-            self.left = Some(ast::unary(kind, field, operand));
+            let mut value = ast::unary(kind, field, operand);
+            if let Some(PrimaryState::CallGroupParsed(index)) = self.primary_state {
+                let call = &self.parser.grammar.calls[index];
+                if call.kind == "packageListSum" && self.parser.grammar.package_fields {
+                    value["alias"] = Value::String(call.token.trim_end_matches(".Sum").into());
+                }
+            }
+            self.left = Some(value);
         }
         self.primary_state = Some(PrimaryState::Done);
         Ok(())
@@ -1641,6 +1648,23 @@ impl Frame<'_, '_> {
             )
         ) {
             return self.primary_state_error();
+        }
+        if self.parser.grammar.package_fields {
+            let suffix = &self.parser.source[self.parser.offset..];
+            if let Some(call) = self.parser.grammar.calls.iter().find(|call| {
+                call.kind == "packageListSum"
+                    && suffix.strip_prefix(&call.token).is_some_and(|rest| {
+                        matches!(
+                            rest.as_bytes().first(),
+                            None | Some(b'(' | b' ' | b'\t' | b'\n' | b'\r')
+                        )
+                    })
+            }) {
+                self.primary_state = Some(PrimaryState::IdentifierScanned(Some(
+                    self.parser.offset + call.token.len(),
+                )));
+                return Ok(());
+            }
         }
         let package = if self.parser.grammar.package_fields {
             Some(

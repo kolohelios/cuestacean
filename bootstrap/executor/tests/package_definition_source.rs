@@ -49,6 +49,24 @@ fn reject(source: &str) {
 }
 
 #[test]
+fn package_list_sum_requires_an_enabled_alias_and_charges_the_argument() {
+    let source = "total: totals.Sum([9, 2])";
+    let tree = json!({"formatVersion":1,"entry":record(vec![("total", json!({
+        "kind":"packageListSum", "alias":"totals", "operand":{
+            "kind":"listExpression", "elements":[integer(9), integer(2)]
+        }
+    }))])});
+    for interpreted in [false, true] {
+        let parse = |text, aliases: &[&str]| {
+            parser::parse_package_fields_with_list(text, VET, aliases, interpreted)
+        };
+        assert_eq!(parse(source, &["totals"]).expect(source), (tree.clone(), 5));
+        assert!(parse(source, &[]).is_err());
+        assert!(parse("x: totals.SumExtra([1])", &["totals"]).is_err());
+    }
+}
+
+#[test]
 fn bounded_let_binding_retains_name_offset_and_label_provenance() {
     check(
         "#Trip: {let End = nights + 1, \"nights\": int}",

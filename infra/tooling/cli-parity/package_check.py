@@ -51,13 +51,40 @@ def check(rust, cue):
                     proc = run(tool, root, *args)
                     require(proc.returncode == 1 and not proc.stdout and b"conflict" in proc.stderr, proc)
         for source, marker in (
-            ('package trip\nimport "list"\nnights: 2\n', b"does not support imports"),
+            ('package trip\nimport "list"\nnights: 2\n', b"unused import list"),
             ('package trip\nnights: 1+1\n', b"requires scalar literals"),
             ('package wrong\nnights: 2\n', b"expected package wrong, found trip"),
         ):
             (package / "a.cue").write_text(source, encoding="utf-8")
             proc = run(rust, root, "export", "./trip")
             require(proc.returncode == 1 and not proc.stdout and marker in proc.stderr, proc)
+
+        (package / "b.cue").write_text("package trip\n", encoding="utf-8")
+        for alias, declaration in (("list", '"list"'), ("mathlist", 'mathlist "list"')):
+            (package / "a.cue").write_text(
+                f'package trip\nimport {declaration}\n'
+                f'zero: {alias}.Sum([])\nnet: {alias}.Sum([9, -4, 2])\n'
+                f'edge: {alias}.Sum([9223372036854775807, 1, -1])\n', encoding="utf-8")
+            for tool in (rust, cue):
+                proc = run(tool, root, "export", "./trip", "--out", "json")
+                require(proc.returncode == 0 and not proc.stderr, proc)
+                require(json.loads(proc.stdout) == {"zero": 0, "net": 7, "edge": 9223372036854775807}, proc)
+                proc = run(tool, root, "vet", "-c", "./trip")
+                require((proc.returncode, proc.stdout, proc.stderr) == (0, b"", b""), proc)
+        for expression, marker in (
+            ('list.Sum([1, "2"])', b"integer literals"),
+            ('list.Sum([9223372036854775807, 1])', b"signed 64 bits"),
+            ('list.Sum([1 + 2])', b"integer literals"),
+        ):
+            (package / "a.cue").write_text(f'package trip\nimport "list"\na: {expression}\n', encoding="utf-8")
+            for args in (("export", "./trip"), ("vet", "-c", "./trip")):
+                proc = run(rust, root, *args)
+                require(proc.returncode != 0 and not proc.stdout and marker in proc.stderr, proc)
+        (package / "b.cue").write_text("package trip\nother: list.Sum([1])\n", encoding="utf-8")
+        (package / "a.cue").write_text('package trip\nimport "list"\na: list.Sum([2])\n', encoding="utf-8")
+        for tool in (rust, cue):
+            proc = run(tool, root, "export", "./trip")
+            require(proc.returncode != 0 and not proc.stdout, proc)
 
         # Sibling ASTs fit independently but the combined program must not get
         # a fresh decoder budget for each file.

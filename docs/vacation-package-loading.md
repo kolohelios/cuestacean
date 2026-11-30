@@ -168,5 +168,10 @@ records, open candidate lists, untyped ellipses, list-valued tails, typed
 lists inside record tails, and record alternatives remain excluded.
 
 General record solving, defaults, computed dependent bounds, comprehensions, and
-`list.Sum` remain separate. Enable native vacation parity only when the unmodified module
+comprehension-fed sums remain separate. Entry-package fields can call `list.Sum`
+with a fixed list of signed 64-bit integer literals, including an empty list.
+The import and alias are file-local. The parser charges the call and all
+argument nodes before linking; the result must fit signed 64 bits. This does
+not admit provider calls, general calls, or computed list elements.
+Enable native vacation parity only when the unmodified module
 actually runs; time only successful native and upstream package commands.

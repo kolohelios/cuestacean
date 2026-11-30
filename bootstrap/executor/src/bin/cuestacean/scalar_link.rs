@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bootstrap_executor::{
+    ast,
     package_graph::{Binding, Graph, Target},
     parser,
 };
@@ -24,10 +25,11 @@ impl Linker {
         if graph
             .packages
             .iter()
+            .skip(1)
             .flat_map(|package| package.imports.iter().flatten())
             .any(|binding| binding.target == Target::List)
         {
-            return Err("package evaluation does not support imports of list yet".into());
+            return Err("package providers do not support imports of list yet".into());
         }
         let mut providers: Vec<_> = (0..graph.packages.len()).map(|_| BTreeMap::new()).collect();
         let mut staging_bytes = 1024 * 1024;
@@ -150,6 +152,36 @@ impl Linker {
         used: &mut [bool],
         nodes: &mut usize,
     ) -> Result<(), String> {
+        if tree["kind"] == "packageListSum" {
+            let alias = tree["alias"].as_str().ok_or("missing list alias")?;
+            let binding = bindings
+                .iter()
+                .position(|binding| binding.alias == alias && binding.target == Target::List)
+                .ok_or("Sum requires a file-local list import")?;
+            let elements = tree["operand"]["elements"]
+                .as_array()
+                .filter(|_| {
+                    tree["operand"]["kind"] == "listExpression"
+                        && tree["operand"]
+                            .as_object()
+                            .is_some_and(|fields| fields.len() == 2)
+                })
+                .ok_or("list.Sum requires a fixed list of integer literals")?;
+            // The package parser has already charged every element. Accumulate
+            // in i128 so a representable result can cross i64 bounds en route.
+            let mut sum = 0_i128;
+            for element in elements {
+                let n = element["value"]
+                    .as_i64()
+                    .filter(|_| element["kind"] == "integer")
+                    .ok_or("list.Sum requires a fixed list of integer literals")?;
+                sum += i128::from(n);
+            }
+            let sum = i64::try_from(sum).map_err(|_| "list.Sum result exceeds signed 64 bits")?;
+            *tree = ast::integer("integer".into(), "value".into(), sum);
+            used[binding] = true;
+            return Ok(());
+        }
         self.link_expression(tree, bindings, used, nodes, true)
     }
 
