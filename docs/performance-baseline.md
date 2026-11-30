@@ -179,6 +179,53 @@ validation. Retire workers/panes/workspaces before PR. Complete focused reviews 
 full local preflight, enable protected exact-head CI-gated rebase auto-merge, watch
 required CI through confirmed merge, verify the merged tree and fetch clean main.
 
+## Flake evaluation: shared spec exporter
+
+[PR #361](https://github.com/kolohelios/cuestacean/pull/361) shares the
+spec exporter once per system. Compare `8b02c38c` with its successor
+`c1e1a92f` using Nix 2.34.9 on x86_64 Linux. The store and OS caches were
+warm; each evaluation ran in a fresh process, with the persistent evaluation
+cache and import-from-derivation disabled. This measures evaluation, not
+substitution, sandbox execution, or end-to-end CI.
+
+| All-system evaluation | Before | After |
+| --- | ---: | ---: |
+| Unchanged source, two runs | 236.290 / 227.980 s | 142.086 / 139.234 s |
+| Same comment added to `bootstrap/spec-export/src/lib.rs` | 235.337 s | 142.992 s |
+
+To reproduce, export both revisions into identically laid-out tracked-only
+snapshots. Run the following from outside each snapshot, setting `snapshot`
+to its absolute path (without spaces):
+
+```sh
+nix --option allow-import-from-derivation false --option eval-cache false \
+  eval --json --no-write-lock-file --impure \
+  --expr "builtins.getFlake \"path:$snapshot?dir=infra/tooling\"" \
+  --apply 'f: let
+    map = builtins.mapAttrs;
+    drv = d: {
+      inherit (d) drvPath;
+      outputs = builtins.listToAttrs (mapOutput d);
+    };
+    mapOutput = d: builtins.map (name: { inherit name; value = d.${name}.outPath; }) d.outputs;
+  in {
+    outputNames = builtins.attrNames f;
+    packages = map (_: map (_: drv)) f.packages;
+    checks = map (_: map (_: drv)) f.checks;
+    devShells = map (_: map (_: drv)) f.devShells;
+    formatter = map (_: drv) f.formatter;
+    inherit (f) apps;
+  }'
+```
+
+Compare parsed JSON rather than timing logs. All derivation and output paths,
+app programs, and app metadata matched across the two revisions in both
+source states. The edit changed the exporter's identity on all three systems,
+so the comparison also tested invalidation, not just reuse of a warm value.
+The [profiling investigation](https://github.com/kolohelios/cuestacean/issues/337)
+found repeated constructor work in instruction and Pratt verification; these
+results do not imply those remaining output families are cheap to evaluate.
+
 ## Actual first run
 
 Source/fixture/tool hashes were frozen before sampling. Both focused functional
