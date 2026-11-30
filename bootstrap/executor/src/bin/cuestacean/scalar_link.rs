@@ -381,15 +381,18 @@ fn link_provider_fields(
             link_provider_fields(
                 value, providers, bindings, used, nodes, remaining, &shadowed,
             )?;
-        } else if value["kind"] == "importedDefinition" {
-            if value["alias"]
+        } else if let Some((reference, marked)) = preferred_parts(value)
+            .map(|(marked, reference)| (reference, Some(marked)))
+            .or_else(|| (value["kind"] == "importedDefinition").then_some((&*value, None)))
+        {
+            if reference["alias"]
                 .as_str()
                 .is_some_and(|alias| shadowed.contains(alias))
             {
                 return Err("provider record field shadows import alias".into());
             }
-            let (target, index) = lookup(providers, value, bindings)?;
-            if integer_bound_chain(&target.tree) != Some(true) {
+            let (target, index) = lookup(providers, reference, bindings)?;
+            if marked.is_none() && integer_bound_chain(&target.tree) != Some(true) {
                 return Err("provider record fields can import only integer constraints".into());
             }
             *nodes += target.nodes - 1;
@@ -401,7 +404,26 @@ fn link_provider_fields(
             *remaining = remaining
                 .checked_sub(target.bytes)
                 .ok_or("provider staging exceeds 1 MiB")?;
-            *value = target.tree.clone();
+            *value = if let Some(marked) = marked {
+                let (a, b) = alternatives(&target.tree)
+                    .ok_or("preferred string requires an imported two-string definition")?;
+                let other = if marked == a {
+                    b
+                } else if marked == b {
+                    a
+                } else {
+                    return Err("preferred string must belong to the imported alternatives".into());
+                };
+                bootstrap_executor::ast::binary(
+                    "linkedPreferredString".into(),
+                    "preferred".into(),
+                    "other".into(),
+                    marked.into(),
+                    other.into(),
+                )
+            } else {
+                target.tree.clone()
+            };
             used[index] = true;
         }
     }
@@ -727,6 +749,9 @@ fn typed_list(tree: &Value) -> bool {
 }
 
 fn scalar_constraint(tree: &Value) -> Option<usize> {
+    if tree["kind"] == "linkedPreferredString" {
+        return Some(5); // Marked literal, choice, and full imported definition.
+    }
     let (count, has_int, has_bound) = scalar(tree)?;
     (!has_bound || has_int).then_some(count)
 }
@@ -781,6 +806,7 @@ enum RecordPlan<'a> {
     Record(Vec<(&'a str, Self)>),
     List(Vec<Self>),
     Leaf(&'a Value, Option<&'a Value>),
+    PreferredString(&'a str),
     DependentLeaf {
         schema: &'a Value,
         threshold: i64,
@@ -893,6 +919,25 @@ fn plan_child<'a>(
         return Ok(RecordPlan::List(plans));
     }
     added.nodes += usize::from(datum.is_some());
+    if schema["kind"] == "linkedPreferredString" {
+        let preferred = schema["preferred"]
+            .as_str()
+            .ok_or("missing preferred string")?;
+        let other = schema["other"].as_str().ok_or("missing other string")?;
+        let selected = if let Some(datum) = datum {
+            let text = datum["value"]
+                .as_str()
+                .filter(|_| datum["kind"] == "string")
+                .ok_or_else(|| format!("conflicting value types: {path}"))?;
+            if text != preferred && text != other {
+                return Err(format!("conflicting string alternatives: {path}"));
+            }
+            text
+        } else {
+            preferred
+        };
+        return Ok(RecordPlan::PreferredString(selected));
+    }
     if schema["kind"] == "unify" {
         for (bound, other, bound_first) in [("left", "right", true), ("right", "left", false)] {
             if schema[bound]["kind"] == "linkedFieldBound" {
@@ -948,6 +993,9 @@ impl RecordPlan<'_> {
                         .collect(),
                 ),
             ),
+            Self::PreferredString(value) => {
+                ast::text("string".into(), "value".into(), value.into())
+            }
             Self::DependentLeaf {
                 schema,
                 threshold,

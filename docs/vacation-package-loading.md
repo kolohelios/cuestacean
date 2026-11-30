@@ -95,8 +95,13 @@ reversed form) selects the marked string if it already belongs to the imported
 two-string definition. A single direct meet with a string literal may select
 the other member instead, in either operand order. The linker charges the
 imported definition before selection; the existing evaluator receives a
-concrete string. This does not admit a marked string outside the provider's
-alternatives, nested preferences, or refinement across sibling declarations.
+concrete string. In an imported record definition, a field may use the same
+marked-string form against a two-string definition imported by that provider.
+An open candidate that omits the field inherits the marked string; an explicit
+literal must match one of the two members. A closed candidate cannot omit the
+field. The linker retains the choice until the record meet and charges the full
+imported definition. General nested disjunctions, other marked forms, and
+refinement across sibling declarations are not supported.
 
 ### Imported closed-record meets
 
