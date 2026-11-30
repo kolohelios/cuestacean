@@ -719,7 +719,11 @@ fn definition_nodes(tree: &Value, typed_lists: bool) -> Option<usize> {
     let mut nodes = 1;
     if record(tree) {
         for field in record_fields(tree)?.into_values() {
-            nodes += definition_nodes(field, typed_lists)?;
+            nodes += if let Some(choices) = field_string_choices(field) {
+                2 * choices.len() - 1
+            } else {
+                definition_nodes(field, typed_lists)?
+            };
         }
     } else if list(tree) || (typed_lists && typed_list(tree)) {
         for item in elements(tree)? {
@@ -746,6 +750,34 @@ fn tail_nodes(tree: &Value) -> Option<usize> {
 
 fn typed_list(tree: &Value) -> bool {
     tree["kind"] == "typedListExpression"
+}
+
+// Admit two or three distinct decoded strings. This is membership in a
+// literal set, not evaluation of nested or marked disjunctions.
+fn field_string_choices(tree: &Value) -> Option<Vec<&str>> {
+    fn collect<'a>(tree: &'a Value, choices: &mut Vec<&'a str>) -> Option<()> {
+        match tree["kind"].as_str()? {
+            "packageDisjunction" if choices.len() < 2 => {
+                collect(&tree["left"], choices)?;
+                collect(&tree["right"], choices)
+            }
+            "string" if choices.len() < 3 => {
+                let value = tree["value"].as_str()?;
+                if choices.contains(&value) {
+                    return None;
+                }
+                choices.push(value);
+                Some(())
+            }
+            _ => None,
+        }
+    }
+    if tree["kind"] != "packageDisjunction" {
+        return None;
+    }
+    let mut choices = Vec::new();
+    collect(tree, &mut choices)?;
+    Some(choices)
 }
 
 fn scalar_constraint(tree: &Value) -> Option<usize> {
@@ -806,7 +838,7 @@ enum RecordPlan<'a> {
     Record(Vec<(&'a str, Self)>),
     List(Vec<Self>),
     Leaf(&'a Value, Option<&'a Value>),
-    PreferredString(&'a str),
+    SelectedString(&'a str),
     DependentLeaf {
         schema: &'a Value,
         threshold: i64,
@@ -919,6 +951,17 @@ fn plan_child<'a>(
         return Ok(RecordPlan::List(plans));
     }
     added.nodes += usize::from(datum.is_some());
+    if let Some(choices) = field_string_choices(schema) {
+        let datum = datum.ok_or_else(|| format!("incomplete string alternatives: {path}"))?;
+        let text = datum["value"]
+            .as_str()
+            .filter(|_| datum["kind"] == "string")
+            .ok_or_else(|| format!("conflicting value types: {path}"))?;
+        if !choices.contains(&text) {
+            return Err(format!("conflicting string alternatives: {path}"));
+        }
+        return Ok(RecordPlan::SelectedString(text));
+    }
     if schema["kind"] == "linkedPreferredString" {
         let preferred = schema["preferred"]
             .as_str()
@@ -936,7 +979,7 @@ fn plan_child<'a>(
         } else {
             preferred
         };
-        return Ok(RecordPlan::PreferredString(selected));
+        return Ok(RecordPlan::SelectedString(selected));
     }
     if schema["kind"] == "unify" {
         for (bound, other, bound_first) in [("left", "right", true), ("right", "left", false)] {
@@ -993,9 +1036,7 @@ impl RecordPlan<'_> {
                         .collect(),
                 ),
             ),
-            Self::PreferredString(value) => {
-                ast::text("string".into(), "value".into(), value.into())
-            }
+            Self::SelectedString(value) => ast::text("string".into(), "value".into(), value.into()),
             Self::DependentLeaf {
                 schema,
                 threshold,

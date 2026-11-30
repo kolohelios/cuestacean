@@ -105,6 +105,11 @@ refinement across sibling declarations are not supported.
 
 ### Imported closed-record meets
 
+A record field may constrain a concrete string to two or three distinct
+literal choices, for example `mode: "train" | "car" | "flight"`. Without a
+supplied member the field is incomplete; a wrong value or type conflicts.
+These unmarked choices do not provide defaults or support general disjunctions.
+
 A record definition may use a direct `alias.#Name` reference as a field
 constraint, including in a nested record. The imported definition must be an
 explicit `int` with optional literal integer bounds. Providers are linked after
