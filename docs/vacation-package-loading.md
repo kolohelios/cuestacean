@@ -109,6 +109,9 @@ A record field may constrain a concrete string to two or three distinct
 literal choices, for example `mode: "train" | "car" | "flight"`. Without a
 supplied member the field is incomplete; a wrong value or type conflicts.
 These unmarked choices do not provide defaults or support general disjunctions.
+A record field may also exclude one decoded string using `string & !=""` (or
+reversed operands). The field remains incomplete without a supplied string.
+Unqualified exclusions and chains of exclusions are outside this profile.
 
 A record definition may use a direct `alias.#Name` reference as a field
 constraint, including in a nested record. The imported definition must be an

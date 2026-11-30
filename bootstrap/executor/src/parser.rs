@@ -849,6 +849,8 @@ enum PrimaryState {
     GroupParsed,
     NotScanned(Option<usize>),
     NotAdvanced,
+    StringExclusionAdvanced,
+    StringExclusionParsed,
     NotParsed,
     NegationScanned(Option<usize>),
     NegationAdvanced,
@@ -1225,8 +1227,11 @@ impl Frame<'_, '_> {
             return self.primary_state_error();
         }
         let scan = crate::scanner::not_prefix(self.parser.source, self.parser.offset)?;
-        let candidate =
-            (scan.flag && self.parser.grammar.logical_not.is_some()).then_some(scan.offset);
+        let candidate = if let Some(end) = self.package_not_equal()? {
+            Some(end)
+        } else {
+            (scan.flag && self.parser.grammar.logical_not.is_some()).then_some(scan.offset)
+        };
         self.primary_state = Some(PrimaryState::NotScanned(candidate));
         Ok(())
     }
@@ -1240,11 +1245,54 @@ impl Frame<'_, '_> {
         let Some(PrimaryState::NotScanned(Some(end))) = self.primary_state else {
             return self.primary_state_error();
         };
+        let exclusion = self.package_not_equal()? == Some(end);
         self.advance_primary(end)?;
-        self.primary_state = Some(PrimaryState::NotAdvanced);
+        self.primary_state = Some(if exclusion {
+            PrimaryState::StringExclusionAdvanced
+        } else {
+            PrimaryState::NotAdvanced
+        });
         Ok(())
     }
+    fn package_not_equal(&self) -> Result<Option<usize>, Error> {
+        let start = self.parser.offset;
+        if !self.parser.grammar.package_fields
+            || self.parser.source.as_bytes().get(start) != Some(&b'!')
+        {
+            return Ok(None);
+        }
+        let scan = crate::scanner::infix(self.parser.source, start)?;
+        Ok(
+            (scan.flag && self.parser.source.get(start..scan.offset) == Some("!="))
+                .then_some(scan.offset),
+        )
+    }
     pub fn parse_not(&mut self, minimum: u8) -> Result<(), Error> {
+        if matches!(
+            self.primary_state,
+            Some(PrimaryState::StringExclusionAdvanced)
+        ) {
+            self.parser.whitespace()?;
+            let start = self.parser.offset;
+            let scan = crate::scanner::string_literal(self.parser.source, start)?;
+            let value = self
+                .parser
+                .source
+                .get(start..scan.offset)
+                .and_then(decode_string_literal)
+                .ok_or_else(|| Error::Source {
+                    offset: start,
+                    reason: "expected literal string exclusion".into(),
+                })?;
+            self.advance_primary(scan.offset)?;
+            self.left = Some(ast::text(
+                "packageStringExclusion".into(),
+                "value".into(),
+                value,
+            ));
+            self.primary_state = Some(PrimaryState::StringExclusionParsed);
+            return Ok(());
+        }
         if !matches!(self.primary_state, Some(PrimaryState::NotAdvanced)) {
             return self.primary_state_error();
         }
@@ -1258,6 +1306,14 @@ impl Frame<'_, '_> {
         Ok(())
     }
     pub fn build_not(&mut self) -> Result<(), Error> {
+        if matches!(
+            self.primary_state,
+            Some(PrimaryState::StringExclusionParsed)
+        ) {
+            self.parser.node()?;
+            self.primary_state = Some(PrimaryState::Done);
+            return Ok(());
+        }
         if !matches!(self.primary_state, Some(PrimaryState::NotParsed)) {
             return self.primary_state_error();
         }
