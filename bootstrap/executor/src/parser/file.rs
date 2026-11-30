@@ -82,7 +82,31 @@ pub fn parse_package_fields_with_list(
     aliases: &[&str],
     reference: bool,
 ) -> Result<(Value, usize), Error> {
-    parse_counted_profile(source, grammar, reference, true, None, Some(aliases))
+    parse_counted_profile(
+        source,
+        grammar,
+        reference,
+        true,
+        None,
+        Some((aliases, false)),
+    )
+}
+
+/// Parse a provider body with the provider-only source allowance.
+pub fn parse_provider_fields(
+    source: &str,
+    grammar: &str,
+    aliases: &[&str],
+    reference: bool,
+) -> Result<(Value, usize), Error> {
+    parse_counted_profile(
+        source,
+        grammar,
+        reference,
+        true,
+        None,
+        Some((aliases, true)),
+    )
 }
 
 /// Parse vet declarations with the explicitly selected typed-tail primary.
@@ -165,13 +189,15 @@ fn parse_counted_profile(
     reference: bool,
     fields_only: bool,
     selected_primary: Option<(Driver, &str)>,
-    package_aliases: Option<&[&str]>,
+    package: Option<(&[&str], bool)>,
 ) -> Result<(Value, usize), Error> {
     let mut grammar: Grammar = serde_json::from_str(grammar).context(JsonSnafu)?;
     grammar.validate()?;
-    let package_fields = package_aliases.is_some();
+    let package_fields = package.is_some();
     grammar.package_fields = package_fields;
-    for alias in package_aliases.into_iter().flatten() {
+    let (aliases, provider) = package.unwrap_or_default();
+    grammar.provider_fields = provider;
+    for alias in aliases {
         grammar.calls.push(super::UnaryCall {
             token: format!("{alias}.Sum"),
             kind: "packageListSum".into(),

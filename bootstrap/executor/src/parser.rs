@@ -13,7 +13,8 @@ pub use file::parse_vet_fields_file_high_minimum;
 pub use file::{
     parse_counted_fields_file, parse_fields_file, parse_file, parse_file_interpreted,
     parse_package_fields_file, parse_package_fields_file_interpreted,
-    parse_package_fields_with_list, parse_vet_fields_file, parse_vet_fields_file_interpreted,
+    parse_package_fields_with_list, parse_provider_fields, parse_vet_fields_file,
+    parse_vet_fields_file_interpreted,
 };
 #[cfg(test)]
 mod conjunction_tests;
@@ -35,6 +36,9 @@ mod slice_tests;
 mod typed_list;
 use record::SourceRecordState;
 use selector::SelectorState;
+
+/// Provider syntax and expansion share this cap; executable ASTs keep their own cap.
+pub const PROVIDER_NODE_LIMIT: usize = 128;
 
 const PRIMARY_PROGRAM: &str =
     include_str!(concat!(env!("CUESTACEAN_BOOTSTRAP_JSON"), "/primary.json"));
@@ -94,6 +98,8 @@ struct Grammar {
     // Entry-selected capability; grammar JSON cannot enable package syntax.
     #[serde(skip)]
     package_fields: bool,
+    #[serde(skip)]
+    provider_fields: bool,
     format_version: u32,
     integer: Integer,
     #[serde(default)]
@@ -666,7 +672,11 @@ impl Parser<'_> {
 
     fn node(&mut self) -> Result<(), Error> {
         self.nodes += 1;
-        if self.nodes > 64 {
+        if self.grammar.provider_fields {
+            if self.nodes > PROVIDER_NODE_LIMIT {
+                return self.error("provider expression exceeds 128 nodes");
+            }
+        } else if self.nodes > 64 {
             return self.error("expression exceeds 64 nodes");
         }
         Ok(())

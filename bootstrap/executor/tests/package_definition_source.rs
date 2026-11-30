@@ -49,6 +49,38 @@ fn reject(source: &str) {
 }
 
 #[test]
+fn provider_source_allowance_does_not_change_entry_allowance() {
+    let fields = |count| {
+        (0..count)
+            .map(|i| format!("v{i}: {i}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    for reference in [false, true] {
+        for count in [62, 63] {
+            let source = format!("#A: {{{}}}\n#B: {{{}}}", fields(63), fields(count));
+            let provider = parser::parse_provider_fields(&source, VET, &[], reference);
+            if count == 62 {
+                assert_eq!(provider.expect("exact provider limit").1, 128);
+            } else {
+                assert!(
+                    provider
+                        .expect_err("provider overflow")
+                        .to_string()
+                        .contains("128 nodes")
+                );
+            }
+            assert!(
+                parser::parse_package_fields_with_list(&source, VET, &[], reference)
+                    .expect_err("entry keeps its limit")
+                    .to_string()
+                    .contains("64 nodes")
+            );
+        }
+    }
+}
+
+#[test]
 fn embedded_record_pair_preserves_both_branches_and_charges_the_choice() {
     let source = "#D: {common: 3\n{mode: 1} |\n{mode: 2}}";
     let pair = json!({"kind":"packageRecord", "fields":[

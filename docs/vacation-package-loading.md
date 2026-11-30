@@ -85,7 +85,7 @@ reduces the resulting AST to one node.
 The existing 64-node package allowance charges each expanded definition's nodes
 in place of its reference node, and one MiB of compact definition AST bytes may
 be copied cumulatively across all use sites. Each provider also has a shared
-64-node allowance across its sibling files. Unknown aliases, unknown definitions,
+128-node allowance across its sibling files, including definition expansion. Unknown aliases, unknown definitions,
 and unused imports fail before evaluation.
 
 ### Preferred currency fields
@@ -149,7 +149,7 @@ appear in the output. The sum is checked for signed 64-bit overflow only when
 a tail position uses it. General `let` expressions, shadowing, and arbitrary
 computed bounds remain outside this profile.
 Alias chains, references
-inside the target, and local references in other contexts are not supported. The provider-wide 64-node limit includes the resolved
+inside the target, and local references in other contexts are not supported. The provider-wide 128-node limit includes the resolved
 copies, and at most 1 MiB of compact AST bytes may be copied during provider
 linking across the graph. Omitted and prefix-only lists do not evaluate the tail. The existing 64-node and 1 MiB ledgers charge additional
 tail copies before the linker emits them. At each level a `close({...})`

@@ -137,7 +137,7 @@ These are separate budgets, not interchangeable measures or comprehensive harden
 - Explicit CLI JSON: 1 MiB, 64 container levels, unique decoded keys and canonical
   i64 numbers. Vet tail work has a separate shared 16,777,216-unit allowance.
 - Package graph: at most 32 packages, 1,024 imports and 16 MiB retained source.
-  Providers have shared 64-node allowances; expanded use sites also charge package
+  Providers have shared 128-node allowances; expanded use sites also charge package
   nodes and cumulative AST-copy bytes. See the loader contract for the separate
   1 MiB staging/copy ledgers and demanded-tail rules; omitted tails do not justify
   skipping admission of unsupported source.
