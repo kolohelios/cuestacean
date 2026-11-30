@@ -473,6 +473,31 @@ def _check(rust, cue, *, native_controls):
                 else:
                     probe(label, {"floor": 0, "x": {"lodging": {"nightlyCents": rate}}})
 
+        for reverse in (False, True):
+            for marked_first in (False, True):
+                choice = '*"USD" | limits.#Currency' if marked_first else 'limits.#Currency | *"USD"'
+                files = {
+                    "policy/a.cue": (f'package policy\nimport limits "{MODULE}/platform"\n'
+                                     f'#Room: {{trip: {{currency: {choice}}}}}\n'),
+                    "platform/policy.cue": platform,
+                }
+                for candidate, expected, marker in (
+                    ('{trip: {}}', 'USD', None),
+                    ('{}', 'USD', None),
+                    ('{trip: {currency: "EUR"}}', 'EUR', None),
+                    ('{trip: {currency: "GBP"}}', None,
+                     (b"conflicting string alternatives", b"conflicting values")),
+                    ('{trip: {currency: 1}}', None,
+                     (b"conflicting value types", b"mismatched types")),
+                    ('{trip: close({})}', None, b"field not allowed"),
+                ):
+                    install(fixture('x: ' + meet(candidate, reverse), '', files))
+                    label = ("preferred record field", reverse, marked_first, candidate)
+                    if marker:
+                        probe(label, marker=marker)
+                    else:
+                        probe(label, {"x": {"trip": {"currency": expected}}})
+
         if native_controls:
             for count in (12, 13):
                 supplied = {f"v{i}": i for i in range(count)}
