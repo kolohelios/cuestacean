@@ -68,8 +68,8 @@ entry packages and their providers, leaving the import-free route unchanged.
 Each use resolves through the importing file's alias to a local provider. The
 linker substitutes the scalar constraint AST before evaluation; it does not
 export a provider to JSON or cache a selected value. The entry package exports
-ordinary fields only and cannot declare definitions. Providers must be
-import-free and contain only unique definitions of scalar literals, `int`,
+ordinary fields only and cannot declare definitions. Scalar providers contain
+only unique definitions of scalar literals, `int`,
 `bool`, `string`, and scalar conjunctions. Literal integer bounds require an
 explicit `int` in the same definition and cannot be exclusive at an empty i64
 endpoint. Whole provider bodies must be admitted, even unused definitions;
@@ -99,6 +99,14 @@ concrete string. This does not admit a marked string outside the provider's
 alternatives, nested preferences, or refinement across sibling declarations.
 
 ### Imported closed-record meets
+
+A record definition may use a direct `alias.#Name` reference as a field
+constraint, including in a nested record. The imported definition must be an
+explicit `int` with optional literal integer bounds. Providers are linked after
+their dependencies; each reference uses the aliases of its own file. References
+through a shadowed alias, imports not used in the file, and imports within list
+elements or other expressions are excluded from this provider profile. The
+provider node limit and graph-wide staging byte limit charge the expanded AST.
 
 A definition may also be a record of scalar constraints, nested records, and
 fixed-length lists, written as `{...}` or `close({...})`. The imported definition

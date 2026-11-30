@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bootstrap_executor::{
     package_graph::{Binding, Graph, Target},
@@ -29,18 +29,19 @@ impl Linker {
         {
             return Err("package evaluation does not support imports of list yet".into());
         }
-        let mut providers = vec![BTreeMap::new()];
+        let mut providers: Vec<_> = (0..graph.packages.len()).map(|_| BTreeMap::new()).collect();
         let mut staging_bytes = 1024 * 1024;
-        for package in graph.packages.iter().skip(1) {
-            if package.imports.iter().any(|row| !row.is_empty()) {
-                return Err("scalar definition providers must not import packages".into());
-            }
+        let mut order = Vec::new();
+        provider_order(graph, 0, &mut BTreeSet::new(), &mut order);
+        for id in order.into_iter().filter(|id| *id != 0) {
+            let package = &graph.packages[id];
             let mut raw = BTreeMap::new();
             let mut nodes = 1;
-            for file in &package.prepared.files {
+            for (file, bindings) in package.prepared.files.iter().zip(&package.imports) {
+                let mut used = vec![false; bindings.len()];
                 let location = file.source.path.display();
                 let body = &file.source.text[file.header.body_offset..];
-                if body.is_empty() {
+                if body.is_empty() && bindings.is_empty() {
                     continue;
                 }
                 let (mut tree, charge) = parser::parse_package_fields_file(body, PACKAGE_GRAMMAR)
@@ -69,13 +70,28 @@ impl Linker {
                             "{location}: provider requires definition-only fields"
                         ));
                     }
-                    let tree = std::mem::take(&mut entry["value"]);
+                    let mut tree = std::mem::take(&mut entry["value"]);
+                    if record(&tree) {
+                        link_provider_fields(
+                            &mut tree,
+                            &providers,
+                            bindings,
+                            &mut used,
+                            &mut nodes,
+                            &mut staging_bytes,
+                            &BTreeSet::new(),
+                        )
+                        .map_err(|error| format!("{location}: definition {name}: {error}"))?;
+                    }
                     if raw
                         .insert(name.clone(), (tree, location.to_string()))
                         .is_some()
                     {
                         return Err(format!("{location}: duplicate definition {name}"));
                     }
+                }
+                if let Some((binding, _)) = bindings.iter().zip(&used).find(|(_, used)| !**used) {
+                    return Err(format!("{location}: unused import {}", binding.alias));
                 }
             }
             let mut definitions = BTreeMap::new();
@@ -119,7 +135,7 @@ impl Linker {
                     .len();
                 definitions.insert(name.clone(), Definition { tree, nodes, bytes });
             }
-            providers.push(definitions);
+            providers[id] = definitions;
         }
         Ok(Self {
             providers,
@@ -322,6 +338,73 @@ fn charge(remaining: &mut usize, nodes: &mut usize, definition: &Definition) -> 
     *remaining = remaining
         .checked_sub(definition.bytes)
         .ok_or("package definition expansion exceeds 1 MiB")?;
+    Ok(())
+}
+
+// The resolver has already rejected cycles. Discovery IDs are not a
+// topological order when separate providers share a dependency.
+fn provider_order(graph: &Graph, id: usize, seen: &mut BTreeSet<usize>, order: &mut Vec<usize>) {
+    if seen.insert(id) {
+        for binding in graph.packages[id].imports.iter().flatten() {
+            if let Target::Local(target) = binding.target {
+                provider_order(graph, target, seen, order);
+            }
+        }
+        order.push(id);
+    }
+}
+
+fn link_provider_fields(
+    tree: &mut Value,
+    providers: &[BTreeMap<String, Definition>],
+    bindings: &[Binding],
+    used: &mut [bool],
+    nodes: &mut usize,
+    remaining: &mut usize,
+    enclosing: &BTreeSet<String>,
+) -> Result<(), String> {
+    let mut shadowed = enclosing.clone();
+    let fields = tree["fields"]
+        .as_array_mut()
+        .ok_or("missing record fields")?;
+    for binding in bindings {
+        if fields
+            .iter()
+            .any(|field| field["name"] == binding.alias.as_str())
+        {
+            shadowed.insert(binding.alias.clone());
+        }
+    }
+    for field in fields {
+        let value = &mut field["value"];
+        if record(value) {
+            link_provider_fields(
+                value, providers, bindings, used, nodes, remaining, &shadowed,
+            )?;
+        } else if value["kind"] == "importedDefinition" {
+            if value["alias"]
+                .as_str()
+                .is_some_and(|alias| shadowed.contains(alias))
+            {
+                return Err("provider record field shadows import alias".into());
+            }
+            let (target, index) = lookup(providers, value, bindings)?;
+            if integer_bound_chain(&target.tree) != Some(true) {
+                return Err("provider record fields can import only integer constraints".into());
+            }
+            *nodes += target.nodes - 1;
+            if *nodes > 64 {
+                return Err(
+                    "provider exceeds 64 expression nodes after imported field expansion".into(),
+                );
+            }
+            *remaining = remaining
+                .checked_sub(target.bytes)
+                .ok_or("provider staging exceeds 1 MiB")?;
+            *value = target.tree.clone();
+            used[index] = true;
+        }
+    }
     Ok(())
 }
 

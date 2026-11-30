@@ -449,7 +449,49 @@ def _check(rust, cue, *, native_controls):
         probe("quoted label is not a lexical binding",
               marker=(b"requires an unquoted outer field", b'reference "nights" not found'))
 
+        # Discover platform before policy to exercise a shared dependency
+        # whose discovery ID precedes the importing provider's ID.
+        platform = (Path(__file__).resolve().parent / "vacation/platform/policy.cue").read_text(
+            encoding="utf-8")
+        for reverse in (False, True):
+            for rate, marker in ((0, None), (40000, None), (40001, (b"conflicting integer bounds", b"out of bound"))):
+                candidate = f'{{lodging: {{nightlyCents: {rate}}}}}'
+                body = ('import (\n'
+                        f'  base "{MODULE}/platform"\n  p "{MODULE}/policy"\n)\n'
+                        'floor: base.#NightlyRate & 0\n'
+                        'x: ' + meet(candidate, reverse) + '\n')
+                install(fixture("", "", {
+                    "client/a.cue": "package client\n" + body,
+                    "policy/a.cue": "package policy\n",
+                    "policy/z.cue": (f'package policy\nimport limits "{MODULE}/platform"\n'
+                                     '#Room: {lodging: {nightlyCents: limits.#NightlyRate}}\n'),
+                    "platform/policy.cue": platform,
+                }))
+                label = ("transitive platform constraint", reverse, rate)
+                if marker:
+                    probe(label, marker=marker)
+                else:
+                    probe(label, {"floor": 0, "x": {"lodging": {"nightlyCents": rate}}})
+
         if native_controls:
+            for count in (12, 13):
+                supplied = {f"v{i}": i for i in range(count)}
+                fields = ", ".join(f"{name}: limits.#NightlyRate" for name in supplied)
+                install(fixture("x: " + meet(json.dumps(supplied)), "", {
+                    "policy/a.cue": (f'package policy\nimport limits "{MODULE}/platform"\n'
+                                     + '#Room: {' + fields + '}\n'),
+                    "platform/policy.cue": platform,
+                }))
+                probe(("provider leaf expansion upstream", count), {"x": supplied}, tools=(cue,))
+                if count == 12:
+                    # Provider admission fits, but importing and refining the
+                    # full record is a separate entry-side expansion limit.
+                    probe("provider leaf expansion fits", tools=(rust,),
+                          marker=b"after definition expansion")
+                else:
+                    probe("provider leaf expansion over cap", tools=(rust,),
+                          marker=b"after imported field expansion")
+
             # Provider-wide charge: 1 root + 2*(1+N) + 2 record/list nodes.
             # The raw provider fits in both cases; the copied tail pushes N=30 over.
             for count in (29, 30):
@@ -634,9 +676,9 @@ def _check(rust, cue, *, native_controls):
             exclusion("record disjunction", "x: p.#Scalar",
                       '#Scalar: 1\n#Room: close({"value": 1}) | close({"value": 2})',
                       {"x": 1}, b"unsupported scalar definition")
-            exclusion("provider imports", 'x: p.#Room & close({"value": 2})',
+            exclusion("provider imports a concrete scalar", 'x: p.#Room & close({"value": 2})',
                       '#Room: close({"value": 2})', {"x": {"value": 2}},
-                      b"scalar definition providers must not import packages", {
+                      b"provider record fields can import only integer constraints", {
                           "policy/a.cue": f'package policy\nimport q "{MODULE}/other"\n'
                                           '#Room: close({"value": q.#Scalar})\n',
                           "other/a.cue": "package other\n#Scalar: 2\n",
