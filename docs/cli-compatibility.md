@@ -30,7 +30,7 @@ printf '40 + 2\n' | cuestacean export --out json -
 | --- | --- |
 | `export` with one explicit UTF-8 `.cue` file (case-sensitive suffix) or `-` for stdin | One supported expression or [ordinary fields with expression values](ordinary-file-fields.md). |
 | `export cue: FILE` or `export cue: -` | Parse one explicit file or stdin as CUE, regardless of file extension. This does not load packages. |
-| `export` with one explicit `.json` file or `json: -` for stdin | One [bounded JSON value](#explicit-json-input). Bare `-` still selects CUE. |
+| `export` with one `.json` file, `json: FILE`, or `json: -` | One [bounded JSON value](#explicit-json-input). The marker overrides the file extension; bare `-` still selects CUE. |
 | `export ./package`, `export` from a package directory, `vet -c ./package`, or bare `vet` | One [bounded local package](#local-packages) inside a CUE module. |
 | JSON on stdout | Default, or `--out json` / `--out=json`. `-o -`, `--outfile -`, and `--outfile=-` explicitly select stdout. |
 | Argument order | Supported options may precede or follow the input. Use `--` to end option parsing. Duplicate options and multiple inputs are rejected. |
@@ -72,8 +72,9 @@ incomplete or conflicting field prevents selection.
 
 ## Explicit JSON input
 
-Use `cuestacean export data.json` or pipe an export directly into
-`cuestacean export json: -`, without converting it to CUE. Input must be one
+Use `cuestacean export data.json`, use `cuestacean export json: FILE` to select
+JSON regardless of the file extension, or pipe an export directly into
+`cuestacean export json: -`. Input must be one
 UTF-8 JSON value, at most 1 MiB including whitespace, with at most 64 nested
 arrays and objects (the outermost container counts as one). Strings, booleans,
 null, arrays, and objects with unique decoded member names are supported.

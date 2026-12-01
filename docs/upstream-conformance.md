@@ -44,7 +44,7 @@ record the revision and original paths, and mark modifications.
 | `subsystem-fixture` | 60 / 964 | Parser, formatter, module loading, encodings, standard library, tooling and other test trees. Fixture formats include txtar, CUE, JSON, protobuf, WASM and assorted inputs. Adapt only where the harness and expected result are understood. | Some need module/registry fixtures, generators, native tooling, embedded WASM, or Go-specific APIs. |
 | `upstream-infrastructure` | 2 / 8 | `internal/_e2e/testdata` and upstream workflow definitions. Infrastructure evidence, not standalone Cuestacean tests. | External repositories or registries, credentials, Docker, and upstream CI infrastructure. Do not run as part of the offline runner. |
 
-## Current runner (adapter v5)
+## Current runner (adapter v6)
 
 ```sh
 nix build --no-link --print-out-paths ./infra/tooling#checks.x86_64-linux.upstream-conformance
@@ -62,12 +62,20 @@ stdin. Each invocation has a five-second timeout and 1 MiB per output file.
   command supplies state to the selected assertions. Check the original JSON
   golden and negative diagnostic category, including empty stdout on failure.
   The malformed input must fail specifically for a trailing top-level value.
+  Also run the original `export json: input-none.none` negative assertion with
+  unchanged argv and the intact archive. Earlier export blocks only read these
+  members; the later `import` and `rm` commands have not run. This must reject
+  trailing top-level JSON, not the filename suffix or an unknown filetype.
 - `cmd_filetypes.txtar`: run the four original relative file and package export
   assertions with the entire archive staged. Package variants preserve the
   unversioned module declaration and exercise implicit `@v0`. Three `cue:`
   assertions also run, including the two relative extensionless paths after
-  reproducing the upstream file copy. Absolute-path expansion and the other
-  blocks are not adapted.
+  reproducing the upstream file copy. Run the original negative
+  `export json: somefile.cue` and `export json: somefile` assertions too: the
+  latter stages exactly `cp somefile.cue somefile` before execution. Both reject
+  the CUE field as malformed JSON at line 1 column 1 with empty stdout, not as
+  unsupported syntax or a setup failure. No path or argv normalization is used.
+  Absolute-path expansion and the other blocks are not adapted.
 - `vet_trailing.txtar`: execute the two original `vet schema.cue data.json`
   forms with their unchanged arguments and archive members. Both must fail
   for trailing input in ordinary JSON, not for a schema conflict. JSONL and
@@ -83,11 +91,18 @@ stdin. Each invocation has a five-second timeout and 1 MiB per output file.
   and vet forms.
 
 Every inventoried file gets a row, with explicit subcase rows and a remainder
-rows for partially adapted scripts. The current result is 16 passes, 2 known
+row for partially adapted scripts. The v6 baseline requires 19 passes, 2 known
 unsupported cases and 2,001 harness-incompatible rows. Unadapted files have not
 been expanded into individual Go subtests or script blocks. These are accounting
-counts, not an upstream coverage percentage. Native mismatch, unexpected oracle
-results, setup errors and timeouts make the check fail.
+counts, not an upstream coverage percentage. For diagnostic characterization,
+unchanged member bytes were separately staged under a `.json` control path to
+reach the existing native strict-JSON decoder: `a: 5` gives `expected value at
+line 1 column 1`, while the multi-value input gives `trailing characters at
+line 2 column 1`. Those renamed paths are probes only, never runner inputs or
+conformance credit. Pinned CUE was probed with the original explicit `json:`
+arguments and produced the corresponding invalid-JSON categories.
+Native mismatch, unexpected oracle results, setup errors and timeouts make the
+check fail.
 
 ## Required baseline gate
 

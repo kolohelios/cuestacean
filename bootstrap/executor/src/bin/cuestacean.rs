@@ -10,7 +10,7 @@ mod package;
 #[path = "cuestacean/vet.rs"]
 mod vet;
 
-const USAGE: &str = "usage: cuestacean export [-e path] [--out json] [-o -] [input.cue|input.json|cue: FILE|json: -|-|./package]";
+const USAGE: &str = "usage: cuestacean export [-e path] [--out json] [-o -] [input.cue|input.json|cue: FILE|json: FILE|-|./package]";
 
 struct ExportArgs {
     input: OsString,
@@ -155,21 +155,24 @@ fn export_arguments(mut args: impl Iterator<Item = OsString>) -> Result<ExportAr
             }
         }
         // A format marker consumes its input immediately, even after `--`.
-        let arg = if arg == "json:" {
-            if args.next().as_deref() != Some(OsStr::new("-")) {
-                return Err("json: must be followed immediately by -".into());
-            }
-            format = InputFormat::Json;
-            OsString::from("-")
-        } else if arg == "cue:" {
-            format = InputFormat::Cue;
+        let arg = if arg == "json:" || arg == "cue:" {
+            format = if arg == "json:" {
+                InputFormat::Json
+            } else {
+                InputFormat::Cue
+            };
             args.next()
                 .filter(|operand| {
                     !operand.is_empty()
                         && (operand == "-" || !operand.as_encoded_bytes().starts_with(b"-"))
                         && !operand.as_encoded_bytes().ends_with(b":")
                 })
-                .ok_or("cue: must be followed immediately by a file path or -")?
+                .ok_or_else(|| {
+                    format!(
+                        "{} must be followed immediately by a file path or -",
+                        arg.to_string_lossy()
+                    )
+                })?
         } else {
             arg
         };
@@ -462,6 +465,40 @@ mod tests {
                 Some("answer")
             );
         }
+        for marker in ["json:", "cue:"] {
+            for input in [
+                "-",
+                "data.json",
+                "data.cue",
+                "data",
+                "data.JSON",
+                "./data",
+                "./package",
+            ] {
+                for args in [
+                    vec!["export", marker, input, "--out=json"],
+                    vec!["export", "--out=json", marker, input],
+                    vec!["export", "--", marker, input],
+                ] {
+                    let parsed = arguments(&args).expect("explicit format overrides inference");
+                    assert_eq!(parsed.input, OsStr::new(input));
+                    assert_eq!(
+                        parsed.format,
+                        if marker == "json:" {
+                            InputFormat::Json
+                        } else {
+                            InputFormat::Cue
+                        }
+                    );
+                }
+            }
+            for operand in ["", "--out=json", "-e", "--", "json:", "cue:", "yaml:"] {
+                assert!(arguments(&["export", marker, operand]).is_err());
+                assert!(arguments(&["export", "--", marker, operand]).is_err());
+            }
+            assert!(arguments(&["export", marker, "data", "other.json"]).is_err());
+            assert!(arguments(&["export", marker, "data", "json:", "-"]).is_err());
+        }
         for input in ["-", "file.cue"] {
             assert_eq!(
                 arguments(&["export", input])
@@ -473,7 +510,6 @@ mod tests {
         for args in [
             vec!["export", "json:"],
             vec!["export", "json:", "--out=json", "-"],
-            vec!["export", "json:", "data.json"],
             vec!["export", "json:", "-", "other.json"],
             vec!["export", "data.JSON"],
         ] {

@@ -61,10 +61,15 @@ def expect_failure(result, diagnostic, label):
 
 
 def json_inputs(data):
-    Path("input.json").write_bytes(data)
+    names = ("input.json", "typed-json", "typed-json.cue", "typed-json.JSON")
+    for name in names:
+        Path(name).write_bytes(data)
     # A valid, unrelated stdin value makes wrong-channel reads observable for
     # both successful file exports and malformed/profile-excluded file cases.
-    return ((["input.json"], b'{"stdin_only":true}'), (["json:", "-"], data))
+    sentinel = b'{"stdin_only":true}'
+    return ((["input.json"], sentinel), (["json:", "-"], data),
+            *((["json:", name], sentinel) for name in names),
+            (["json:", "./typed-json"], sentinel))
 
 
 def json_success(tool, data, expected, label, options=()):
@@ -210,8 +215,21 @@ def json_profile(rust, cue):
             expect_failure(run(rust, ["export", "-e", "answer", *args], data=stdin),
                            category, "whole JSON document before selector")
     require(not Path("missing.json").exists(), "missing-file fixture unexpectedly exists")
-    expect_failure(run(rust, ["export", "missing.json"], data=b'{"answer":42}'),
-                   b'cannot read missing.json', "missing JSON file cannot retry valid stdin")
+    for args in (["missing.json"], ["json:", "missing.json"], ["json:", "missing.cue"]):
+        expect_failure(run(rust, ["export", *args], data=b'{"answer":42}'),
+                       b'cannot read missing.', "missing JSON file cannot retry valid stdin")
+    Path("json-directory").mkdir(exist_ok=True)
+    Path("json-directory/value.cue").write_bytes(b'answer:42')
+    for operand in ("./json-directory", "."):
+        expect_failure(run(rust, ["export", "json:", operand], data=b'{"answer":42}'),
+                       b'cuestacean:', "explicit JSON directory cannot load package or stdin")
+    data = b'{"answer":42}'
+    Path("typed-json.cue").write_bytes(data)
+    for tool in (rust, cue):
+        for args in (["json:", "typed-json.cue", "-e", "answer", "--out=json"],
+                     ["--out=json", "-e", "answer", "json:", "typed-json.cue"],
+                     ["-e", "answer", "--", "json:", "typed-json.cue"]):
+            export(tool, args, canonical(b'42'), "explicit JSON option order", data=b'0')
     for selector in ('', 'true', 'false', 'null', 'a..b', '"a"', '_a', '#A', 'é', '1a'):
         expect_failure(run(rust, ["export", f"--expression={selector}", "json:", "-"],
                            data=b'{}'), b'--expression requires an ASCII field path',
@@ -222,10 +240,16 @@ def json_profile(rust, cue):
             expect_failure(run(rust, ["export", *args], data=stdin), b'invalid JSON:',
                            "no JSON-to-CUE fallback")
     for args in (["json:"], ["json:", "-", "input.json"],
+                 ["json:", "typed-json.cue", "input.json"],
+                 ["json:", "typed-json", "cue:", "-"],
+                 ["json:", "json:", "-"], ["json:", "cue:", "-"],
+                 ["json:", "--out=json", "typed-json"],
+                 ["--", "json:", "--out=json"],
+                 ["json:", "--", "typed-json"], ["json:", ""],
                  ["input.json", "input.cue"], ["yaml:", "-"], ["JSON:", "-"],
                  ["json:-"], ["input.JSON"]):
         expect_failure(run(rust, ["export", *args], data=b'0'),
-                       b'cuestacean:', "only one explicit .json or literal json: -")
+                       b'cuestacean:', "explicit JSON requires one immediate file operand or -")
     Path("typed-cue.json").write_bytes(b'answer: 42\n')
     for tool in (cue, rust):
         for args in (["cue:", "typed-cue.json"], ["cue:", "-"]):

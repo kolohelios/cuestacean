@@ -18,7 +18,7 @@ import tempfile
 CLI = "cmd/cue/cmd/testdata/script/"
 LANG = "cue/testdata/export/"
 LIMIT = 1 << 20
-ADAPTER_VERSION = 5
+ADAPTER_VERSION = 6
 UNADAPTED = {"file": "harness-incompatible"}
 
 
@@ -111,8 +111,12 @@ def compare(result, expected, contract, role):
         return "timeout", f"{role} timed out"
     if status < 0 or status > 1:
         return "error", f"{role} abnormal exit ({status})"
-    if contract in ("trailing-json", "vet-trailing-json", "type-conflict"):
+    if contract in ("invalid-json-file", "trailing-json", "vet-trailing-json", "type-conflict"):
         patterns = {
+            "invalid-json-file": (
+                rb"invalid JSON for file .*invalid character 'a' looking for beginning of value",
+                rb"\Acuestacean: invalid JSON: expected value at line 1 column 1\n\Z",
+            ),
             "trailing-json": (
                 rb"invalid JSON .* after top-level value",
                 rb"\Acuestacean: invalid JSON: trailing characters at line 2 column 1\n\Z",
@@ -159,18 +163,24 @@ def cases(path, full_path, native, oracle):
     if path == CLI + "encoding_jsonl.txtar":
         specs = [
             ("export-input-one", b"exec cue export input-one.json\ncmp stdout export-one.stdout\n",
-             "input-one.json", "export-one.stdout"),
+             ["input-one.json"], "export-one.stdout"),
             ("reject-input-many", b"! exec cue export input-many.json\nstderr 'invalid JSON .* after top-level value'\n",
-             "input-many.json", None),
+             ["input-many.json"], None),
+            ("reject-json-input-none", b"! exec cue export json: input-none.none\nstderr 'invalid JSON .* after top-level value'\n",
+             ["json:", "input-none.none"], None),
         ]
         for case, directive, operand, golden in specs:
             try:
                 script, members = archive(full_path)
-                if (b"\n" + script).count(b"\n" + directive) != 1:
+                if len(re.findall(rb"(?=" + re.escape(b"\n" + directive) + rb")", b"\n" + script)) != 1:
                     raise ValueError("expected script assertion not found")
                 expected = exact_json(members[golden]) if golden else None
-                result = execute(native, oracle, ["export", operand],
-                                 {operand: members[operand]}, expected, "json" if golden else "trailing-json")
+                # Earlier blocks only read archive members; later import/rm blocks
+                # have not run. Keep the full archive and the original argv.
+                if operand[-1] not in members:
+                    raise ValueError("missing staged operand")
+                result = execute(native, oracle, ["export", *operand],
+                                 members, expected, "json" if golden else "trailing-json")
             except (OSError, KeyError, ValueError, ArithmeticError, RecursionError):
                 result = "error", "upstream fixture or golden could not be loaded"
             yield case, "upstream-assertion+live-oracle", result
@@ -184,26 +194,33 @@ def cases(path, full_path, native, oracle):
             ("cue-file", ["cue:", "somefile.cue"], False),
             ("cue-extensionless", ["cue:", "somefile"], True),
             ("cue-dot-extensionless", ["cue:", "./somefile"], True),
+            ("json-file", ["json:", "somefile.cue"], False),
+            ("json-extensionless", ["json:", "somefile"], True),
         ):
             try:
                 script, members = archive(full_path)
                 command = " ".join(operands)
-                directive = f"exec cue export {command}\ncmp stdout export.golden\n".encode()
+                negative = label.startswith("json-")
+                directive = (f"! exec cue export {command}\nstderr 'invalid JSON for file'\n" if negative
+                             else f"exec cue export {command}\ncmp stdout export.golden\n").encode()
                 blocks = (b"\n" + script).split(b"\n" + directive)
                 if len(blocks) != 2:
                     raise ValueError("expected script assertion not found")
                 # Only this upstream copy changes fixture state before these blocks.
-                copy = b"\ncp somefile.cue somefile\n"
-                if (blocks[0].count(copy) != int(copied)
+                copy = b"cp somefile.cue somefile"
+                if (blocks[0].splitlines().count(copy) != int(copied)
                         or "somefile" in members):
                     raise ValueError("unexpected filetype fixture setup")
                 if copied:
                     members["somefile"] = members["somefile.cue"]
-                expected = exact_json(members["export.golden"])
-                result = execute(native, oracle, ["export", *operands], members, expected)
+                if negative and operands[-1] not in members:
+                    raise ValueError("missing staged operand")
+                expected = None if negative else exact_json(members["export.golden"])
+                result = execute(native, oracle, ["export", *operands], members, expected,
+                                 "invalid-json-file" if negative else "json")
             except (OSError, KeyError, ValueError, ArithmeticError, RecursionError):
                 result = "error", "upstream filetype fixture or golden could not be loaded"
-            yield f"export-{label}", "upstream-assertion+live-oracle", result
+            yield f"{'reject' if label.startswith('json-') else 'export'}-{label}", "upstream-assertion+live-oracle", result
         yield "remaining-script", None, ("harness-incompatible", "remaining script blocks are not adapted")
     elif path == CLI + "vet_trailing.txtar":
         for label in ("garbage", "mismatch"):
