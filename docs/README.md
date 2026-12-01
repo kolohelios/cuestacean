@@ -15,6 +15,8 @@
 
 ## Research and historical evidence
 
+- [Bootstrap research inventory](../bootstrap/spikes/README.md): experiment status, live callers, oracle dependencies, and focused tests.
+
 - [Default admission](native-default-admission-design.md) and [contextual preference](contextual-preference-spike.md): unresolved default semantics, not a supported profile.
 - [Solver experiment](solver-spike.md) and [recursive scheduling](recursive-default-scheduling.md): test-only evidence, not runtime fallbacks.
 - [Instruction compiler split](instruction-compiler-boundary.md), [operand-case split](instruction-operand-cases-boundary.md), and [binary-runtime split](instruction-binary-runtime-boundary.md): historical source cuts that precede current native instruction compiler construction.
