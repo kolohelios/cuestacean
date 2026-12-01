@@ -200,14 +200,9 @@ fn unversioned_domain_module_defaults_to_v0() {
             "module: \"{module}\"\nlanguage: version: \"v0.9.0\""
         ))
     };
-    assert_eq!(
-        parse("mod.test/example").unwrap(),
-        parse("mod.test/example@v0").unwrap()
-    );
-    assert_ne!(
-        parse("mod.test/example").unwrap(),
-        parse("mod.test/example@v1").unwrap()
-    );
+    let implicit = parse("mod.test/example").expect("implicit major");
+    assert_eq!(implicit, parse("mod.test/example@v0").expect("explicit v0"));
+    assert_ne!(implicit, parse("mod.test/example@v1").expect("explicit v1"));
     for path in [
         "plain/example",
         "mod.test/../example",
