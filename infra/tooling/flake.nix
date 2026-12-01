@@ -8441,7 +8441,8 @@
             "$python" -I -B ${./conformance/test_runner.py} ${./conformance/run.py}
             "$python" -I -B ${./conformance/run.py} ${pkgs.cue.src} \
               ${./conformance/upstream-v0.16.1.json} ${./conformance/inventory.py} \
-              ${cli pkgs}/bin/cuestacean ${pkgs.cue}/bin/cue "$out"
+              ${cli pkgs}/bin/cuestacean ${pkgs.cue}/bin/cue "$out" \
+              --baseline ${./conformance/baseline.json}
           '';
           cuestacean-cli = pkgs.runCommand "cuestacean-cli-verification" { } ''
             ${pkgs.bash}/bin/bash ${./test-cli.sh} ${cli pkgs}/bin/cuestacean ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq

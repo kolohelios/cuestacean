@@ -54,6 +54,20 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(runner.compare((0, b"", b""), None, "type-conflict", "native")[0], "mismatch")
         self.assertEqual(runner.compare((1, b"", b"syntax error"), None, "type-conflict", "native")[0], "mismatch")
 
+    def test_baseline_guards(self):
+        def changes(rows, expected):
+            return list(runner.baseline_diff("fixture", rows, expected))
+
+        passing = ("export", "golden", ("pass", "matched"))
+        expected = {"export": "pass"}
+        self.assertEqual(changes([passing], expected), [])
+        self.assertIn("observed missing", changes([], expected)[0])
+        self.assertIn("duplicate case", changes([passing, passing], expected)[0])
+        self.assertIn("observed unsupported", changes([
+            ("export", None, ("unsupported", "known gap")),
+        ], expected)[0])
+        self.assertIn("expected missing", changes([passing], runner.UNADAPTED)[0])
+
     def test_json_and_archive_guards(self):
         self.assertNotEqual(runner.exact_json(b"true"), runner.exact_json(b"1"))
         with self.assertRaises(ValueError):

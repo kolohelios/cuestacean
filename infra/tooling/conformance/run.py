@@ -18,6 +18,8 @@ import tempfile
 CLI = "cmd/cue/cmd/testdata/script/"
 LANG = "cue/testdata/export/"
 LIMIT = 1 << 20
+ADAPTER_VERSION = 3
+UNADAPTED = {"file": "harness-incompatible"}
 
 
 def load_inventory(path):
@@ -227,6 +229,17 @@ def concrete_vet(path, native, oracle, conflict):
         return "error", "upstream evaluator source could not be loaded"
 
 
+def baseline_diff(path, rows, expected):
+    observed = {case: outcome for case, _, (outcome, _) in rows}
+    if len(observed) != len(rows):
+        yield f"{path}: duplicate case result"
+    for case in sorted(observed.keys() | expected.keys()):
+        before = expected.get(case, "missing")
+        after = observed.get(case, "missing")
+        if before != after:
+            yield f"{path}::{case}: expected {before}, observed {after}"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
@@ -235,27 +248,44 @@ def main():
     parser.add_argument("native", type=Path)
     parser.add_argument("oracle", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--baseline", type=Path, required=True)
     args = parser.parse_args()
     inv = load_inventory(args.inventory_script)
     groups = inv.grouped_files(args.source)
     if inv.inventory(args.source, groups) != json.loads(args.manifest.read_text(encoding="utf-8")):
         parser.error("upstream corpus does not match the committed inventory")
+    baseline = json.loads(args.baseline.read_text(encoding="utf-8"), object_pairs_hook=object_pairs)
+    if baseline["revision"] != inv.PIN["revision"] or baseline["adapterVersion"] != ADAPTER_VERSION:
+        parser.error("baseline revision or adapter version differs")
+    overrides = baseline["cases"]
+    if any(not cases or any(outcome not in {"pass", "unsupported", "harness-incompatible"}
+                            for outcome in cases.values()) for cases in overrides.values()):
+        parser.error("baseline contains an empty case map or a non-baselinable outcome")
     args.output.mkdir()
     counts = Counter()
+    differences = []
+    visited = set()
     with (args.output / "results.jsonl").open("w", encoding="utf-8") as output:
         for family, files in sorted(groups.items()):
             for path, full_path in files:
-                for case, evidence, (outcome, reason) in cases(path.as_posix(), full_path,
-                                                                args.native.resolve(), args.oracle.resolve()):
+                key = path.as_posix()
+                visited.add(key)
+                rows = list(cases(key, full_path, args.native.resolve(), args.oracle.resolve()))
+                differences.extend(baseline_diff(key, rows, overrides.get(key, UNADAPTED)))
+                for case, evidence, (outcome, reason) in rows:
                     counts[outcome] += 1
-                    record = dict(formatVersion=1, revision=inv.PIN["revision"], adapterVersion=3,
+                    record = dict(formatVersion=1, revision=inv.PIN["revision"], adapterVersion=ADAPTER_VERSION,
                                   family=family, path=path.as_posix(), case=case, evidence=evidence,
                                   outcome=outcome, reason=reason)
                     print(json.dumps(record, sort_keys=True), file=output)
     summary = json.dumps(dict(sorted(counts.items())), sort_keys=True)
     (args.output / "summary.json").write_text(summary + "\n", encoding="utf-8")
     print(summary)
-    return int(any(counts[key] for key in ("error", "timeout", "mismatch")))
+    for key in sorted(overrides.keys() - visited):
+        differences.append(f"{key}: baseline path missing from inventory")
+    for difference in differences:
+        print(f"conformance baseline: {difference}")
+    return int(bool(differences) or any(counts[key] for key in ("error", "timeout", "mismatch")))
 
 
 if __name__ == "__main__":
