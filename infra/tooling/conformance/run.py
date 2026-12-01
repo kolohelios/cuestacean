@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Run explicitly adapted cases from the verified upstream source inventory."""
+
+import argparse
+from collections import Counter
+from decimal import Decimal
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import resource
+import signal
+import subprocess
+import tempfile
+
+
+CLI = "cmd/cue/cmd/testdata/script/"
+LANG = "cue/testdata/export/"
+LIMIT = 1 << 20
+
+
+def load_inventory(path):
+    spec = importlib.util.spec_from_file_location("inventory", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def archive(path):
+    data = path.read_bytes()
+    if len(data) > LIMIT:
+        raise ValueError("archive exceeds adapter limit")
+    parts = re.split(rb"(?m)^-- ([^\r\n]+) --\r?\n", data)
+    members = {}
+    for raw, content in zip(parts[1::2], parts[2::2], strict=True):
+        name = raw.decode("utf-8")
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*", name):
+            raise ValueError("invalid archive member name")
+        if name in members or any(part in (".", "..") for part in name.split("/")):
+            raise ValueError("duplicate or escaping archive member")
+        members[name] = content
+    return parts[0], members
+
+
+def object_pairs(pairs):
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return out
+
+
+def bad_constant(_):
+    raise ValueError("nonfinite JSON number")
+
+
+def typed(value):
+    if isinstance(value, dict):
+        return {key: typed(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [typed(item) for item in value]
+    return (type(value), value)
+
+
+def exact_json(data):
+    return typed(json.loads(data.decode("utf-8"), parse_int=Decimal, parse_float=Decimal,
+                            parse_constant=bad_constant, object_pairs_hook=object_pairs))
+
+
+def limits():
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (LIMIT, LIMIT))
+
+
+def invoke(binary, operands, files, timeout=5):
+    with tempfile.TemporaryDirectory(prefix="conformance-") as temporary:
+        root = Path(temporary)
+        work = root / "work"
+        work.mkdir()
+        home = root / "home"
+        home.mkdir()
+        for name, content in files.items():
+            dest = work / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(content)
+        env = {"HOME": str(home), "PATH": "", "LANG": "C", "CUE_REGISTRY": "none",
+               "TMPDIR": str(root), "XDG_CACHE_HOME": str(home / "cache"),
+               "XDG_CONFIG_HOME": str(home / "config")}
+        with tempfile.TemporaryFile(dir=root) as out, tempfile.TemporaryFile(dir=root) as err:
+            with subprocess.Popen([binary, *operands], cwd=work, env=env,
+                                  stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                  start_new_session=True, preexec_fn=limits) as process:
+                try:
+                    status = process.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    return None, b"", b""
+            out.seek(0)
+            err.seek(0)
+            return status, out.read(LIMIT), err.read(LIMIT)
+
+
+def compare(result, expected, negative, role):
+    status, out, err = result
+    if status is None:
+        return "timeout", f"{role} timed out"
+    if status < 0 or status > 1:
+        return "error", f"{role} abnormal exit ({status})"
+    if negative:
+        diagnostic = (rb"invalid JSON .* after top-level value" if role == "oracle"
+                      else rb"^cuestacean: invalid JSON: trailing characters at line 2 column 1\n$")
+        if status != 1 or out or not re.search(diagnostic, err):
+            return "mismatch", f"{role} did not reject the trailing JSON value as expected"
+    else:
+        if status or err:
+            return "mismatch", f"{role} did not export successfully with empty stderr"
+        try:
+            if exact_json(out) != expected:
+                return "mismatch", f"{role} JSON differs from independent expectation"
+        except (ValueError, ArithmeticError, RecursionError):
+            return "mismatch", f"{role} output is not strict JSON"
+    return "pass", "matched exit, stdout and stderr contract"
+
+
+def execute(native, oracle, operands, files, expected=None, negative=False, timeout=5):
+    try:
+        result = compare(invoke(oracle, operands, files, timeout), expected, negative, "oracle")
+        if result[0] != "pass":
+            return ("error", result[1]) if result[0] == "mismatch" else result
+        return compare(invoke(native, operands, files, timeout), expected, negative, "native")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "error", "fixture setup or execution failed"
+
+
+def cases(path, full_path, native, oracle):
+    if path == CLI + "encoding_jsonl.txtar":
+        specs = [
+            ("export-input-one", b"exec cue export input-one.json\ncmp stdout export-one.stdout\n",
+             "input-one.json", "export-one.stdout"),
+            ("reject-input-many", b"! exec cue export input-many.json\nstderr 'invalid JSON .* after top-level value'\n",
+             "input-many.json", None),
+        ]
+        for case, directive, operand, golden in specs:
+            try:
+                script, members = archive(full_path)
+                if (b"\n" + script).count(b"\n" + directive) != 1:
+                    raise ValueError("expected script assertion not found")
+                expected = exact_json(members[golden]) if golden else None
+                result = execute(native, oracle, ["export", operand],
+                                 {operand: members[operand]}, expected, golden is None)
+            except (OSError, KeyError, ValueError, ArithmeticError, RecursionError):
+                result = "error", "upstream fixture or golden could not be loaded"
+            yield case, "upstream-assertion+live-oracle", result
+        yield "remaining-script", None, ("harness-incompatible", "remaining script blocks are not adapted")
+    elif path in (LANG + "000.txtar", LANG + "003.txtar"):
+        try:
+            preamble, members = archive(full_path)
+            if preamble.strip() or {name for name in members if name.endswith(".cue")} != {"in.cue"}:
+                raise ValueError("unexpected evaluator setup")
+            # Authored against the quoted source, not evaluator debug dumps.
+            expected = typed("hello" if path.endswith("000.txtar") else "hello\nworld")
+            result = execute(native, oracle, ["export", "in.cue"], {"in.cue": members["in.cue"]}, expected)
+        except (OSError, KeyError, ValueError):
+            result = "error", "upstream evaluator source could not be loaded"
+        yield "in.cue:export", "literal-expectation+live-oracle", result
+    elif path == CLI + "dotfile.txtar":
+        yield "archive", None, ("unsupported", "directory export requires an enclosing cue.mod in Cuestacean")
+    elif path == CLI + "issue425.txtar":
+        yield "archive", None, ("unsupported", "vet without -c and a top-level list schema are out of profile")
+    else:
+        yield "file", None, ("harness-incompatible", "no adapter for this inventory file")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("manifest", type=Path)
+    parser.add_argument("inventory_script", type=Path)
+    parser.add_argument("native", type=Path)
+    parser.add_argument("oracle", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    inv = load_inventory(args.inventory_script)
+    groups = inv.grouped_files(args.source)
+    if inv.inventory(args.source, groups) != json.loads(args.manifest.read_text(encoding="utf-8")):
+        parser.error("upstream corpus does not match the committed inventory")
+    args.output.mkdir()
+    counts = Counter()
+    with (args.output / "results.jsonl").open("w", encoding="utf-8") as output:
+        for family, files in sorted(groups.items()):
+            for path, full_path in files:
+                for case, evidence, (outcome, reason) in cases(path.as_posix(), full_path,
+                                                                args.native.resolve(), args.oracle.resolve()):
+                    counts[outcome] += 1
+                    record = dict(formatVersion=1, revision=inv.PIN["revision"], adapterVersion=1,
+                                  family=family, path=path.as_posix(), case=case, evidence=evidence,
+                                  outcome=outcome, reason=reason)
+                    print(json.dumps(record, sort_keys=True), file=output)
+    summary = json.dumps(dict(sorted(counts.items())), sort_keys=True)
+    (args.output / "summary.json").write_text(summary + "\n", encoding="utf-8")
+    print(summary)
+    return int(any(counts[key] for key in ("error", "timeout", "mismatch")))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

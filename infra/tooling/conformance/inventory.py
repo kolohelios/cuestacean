@@ -48,7 +48,7 @@ def disposition(name):
     return "subsystem-fixture"
 
 
-def inventory(root):
+def grouped_files(root):
     groups = defaultdict(list)
     for file in sorted(root.rglob("*")):
         path = file.relative_to(root)
@@ -57,6 +57,12 @@ def inventory(root):
             groups[name].append((path, file))
     if not groups or not (root / "LICENSE").is_file():
         raise ValueError("expected the complete upstream source tree")
+    return groups
+
+
+def inventory(root, groups=None):
+    if groups is None:
+        groups = grouped_files(root)
     rows = []
     for name, files in sorted(groups.items()):
         digest = hashlib.sha256()
