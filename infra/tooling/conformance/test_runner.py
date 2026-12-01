@@ -120,6 +120,21 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(rows[-2][2][0], "error")
                 execute.assert_not_called()
 
+    def test_absolute_work_operands(self):
+        tool = self.binary("absolute", """
+import sys
+from pathlib import Path
+assert sys.argv[1:3] == ['export', 'cue:']
+operand = Path(sys.argv[3])
+assert operand.is_absolute() and operand.parent == Path.cwd()
+assert operand.name == 'somefile' and operand.read_bytes() == b'a: 5\\n'
+assert sys.argv[4] == '${WORK}${/}not-allowlisted'
+""")
+        args = ["export", "cue:", "${WORK}${/}somefile", "${WORK}${/}not-allowlisted"]
+        self.assertEqual(runner.invoke(tool, args, {"somefile": b"a: 5\n"}), (0, b"", b""))
+        with self.assertRaisesRegex(ValueError, "staged file"):
+            runner.invoke(tool, args, {})
+
     def test_concrete_vet_contracts(self):
         for result in ((0, b"{}", b""), (0, b"", b"warning"), (1, b"", b"missing file")):
             self.assertEqual(runner.compare(result, None, "silent", "native")[0], "mismatch")
