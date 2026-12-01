@@ -9,6 +9,10 @@ use serde_json::Value;
 
 use super::{PACKAGE_GRAMMAR, literal};
 
+// Linked providers can hold bounded copies in addition to source nodes.
+// Neither this allowance nor the staging byte limit extends entry execution.
+const LINKED_PROVIDER_NODE_LIMIT: usize = 192;
+
 struct Definition {
     tree: Value,
     nodes: usize,
@@ -30,6 +34,7 @@ impl Linker {
             let package = &graph.packages[id];
             let mut raw = BTreeMap::new();
             let mut nodes = 1;
+            let mut source_nodes = 1;
             for (file, bindings) in package.prepared.files.iter().zip(&package.imports) {
                 let mut used = vec![false; bindings.len()];
                 let location = file.source.path.display();
@@ -44,11 +49,18 @@ impl Linker {
                             file.header.body_offset
                         )
                     })?;
-                nodes += charge
+                let charge = charge
                     .checked_sub(1)
                     .ok_or("missing provider root charge")?;
-                if nodes > parser::PROVIDER_NODE_LIMIT {
+                source_nodes += charge;
+                if source_nodes > parser::PROVIDER_NODE_LIMIT {
                     return Err(format!("{location}: provider exceeds 128 expression nodes"));
+                }
+                nodes += charge;
+                if nodes > LINKED_PROVIDER_NODE_LIMIT {
+                    return Err(format!(
+                        "{location}: provider exceeds 192 linked expression nodes"
+                    ));
                 }
                 let entries = tree["entry"]["fields"]
                     .as_array_mut()
@@ -94,9 +106,9 @@ impl Linker {
             for (name, (tree, location)) in &raw {
                 let mut tree = tree.clone();
                 nodes += merge_computed_bounds(&mut tree);
-                if nodes > parser::PROVIDER_NODE_LIMIT {
+                if nodes > LINKED_PROVIDER_NODE_LIMIT {
                     return Err(format!(
-                        "{location}: provider exceeds 128 expression nodes after computed bound merge"
+                        "{location}: provider exceeds 192 expression nodes after computed bound merge"
                     ));
                 }
                 let mut scope = BoundScope::collect(&mut tree)
@@ -489,9 +501,9 @@ fn link_provider_fields(
                 return Err("provider record fields can import only integer constraints".into());
             }
             *nodes += target.nodes - 1;
-            if *nodes > parser::PROVIDER_NODE_LIMIT {
+            if *nodes > LINKED_PROVIDER_NODE_LIMIT {
                 return Err(
-                    "provider exceeds 128 expression nodes after imported field expansion".into(),
+                    "provider exceeds 192 expression nodes after imported field expansion".into(),
                 );
             }
             *remaining = remaining
@@ -771,9 +783,9 @@ fn charged_local_record<'a>(
         .flatten()
         .ok_or_else(|| format!("local {context} {name} must name an inline record definition"))?;
     *nodes += count - 1;
-    if *nodes > parser::PROVIDER_NODE_LIMIT {
+    if *nodes > LINKED_PROVIDER_NODE_LIMIT {
         return Err(format!(
-            "provider exceeds 128 expression nodes after local {context} expansion"
+            "provider exceeds 192 expression nodes after local {context} expansion"
         ));
     }
     let size = serde_json::to_vec(target)
