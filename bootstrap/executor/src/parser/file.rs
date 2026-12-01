@@ -463,9 +463,32 @@ impl Frame<'_, '_> {
     }
     pub fn parse_file_value(&mut self) -> Result<(), Error> {
         self.file_stage(Stage::Colon)?;
-        let child =
+        let original = self.parser.offset;
+        let mut start = original;
+        let shorthand =
+            if self.parser.grammar.package_fields && !self.parser.grammar.provider_fields {
+                self.parser.whitespace()?;
+                start = self.parser.offset;
+                let label = self.ordinary_label_scan()?;
+                if label.flag {
+                    let colon = self.file_scan(Scanner::Colon, label.offset)?;
+                    colon.flag.then_some((label.offset, colon.offset))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+        let depth = self.depth + 1 + usize::from(shorthand.is_some());
+        self.parser.offset = shorthand.map_or(original, |(_, end)| end);
+        let mut child =
             self.parser
-                .expression_control(0, self.depth + 1, true, self.parser.engine.clone())?;
+                .expression_control(0, depth, true, self.parser.engine.clone())?;
+        if let Some((end, _)) = shorthand {
+            self.parser.node()?;
+            child = serde_json::json!({"kind": "packageSiblingField",
+                "field": ast::record_field(self.parser.source[start..end].into(), child)});
+        }
         self.file_state()?.child = Some(child);
         self.file_state()?.stage = Stage::Value;
         Ok(())

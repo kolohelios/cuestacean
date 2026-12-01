@@ -27,6 +27,7 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
     let mut nodes = 1;
     let mut declarations = 0;
     let mut fields: BTreeMap<String, (bool, Value)> = BTreeMap::new();
+    let mut staged = Vec::new();
     for (file, bindings) in package.prepared.files.iter().zip(&package.imports) {
         let body = &file.source.text[file.header.body_offset..];
         if body.is_empty() && bindings.is_empty() {
@@ -64,8 +65,32 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
         if nodes > 64 {
             return Err("package exceeds 64 expression nodes".into());
         }
+        staged.push((file, bindings, std::mem::take(entries)));
+    }
+    let mut fragments = BTreeMap::new();
+    for (_, _, entries) in &mut staged {
+        for field in entries.iter_mut() {
+            if field["value"]["kind"] == "packageSiblingField" {
+                let name = field["name"]
+                    .as_str()
+                    .ok_or("missing fragment field name")?
+                    .to_owned();
+                let fragment = std::mem::take(&mut field["value"]["field"]);
+                scalar_link::admit_record_candidate(&fragment["value"])?;
+                if fragments.insert(name.clone(), fragment).is_some() {
+                    return Err(format!(
+                        "multiple sibling fragments for package field {name}"
+                    ));
+                }
+            }
+        }
+    }
+    for (file, bindings, entries) in &mut staged {
         let mut used = vec![false; bindings.len()];
         for field in entries {
+            if field["value"]["kind"] == "packageSiblingField" {
+                continue;
+            }
             let name = field["name"]
                 .as_str()
                 .ok_or("missing parsed package field name")?;
@@ -77,6 +102,11 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
             }
             let name = name.to_owned();
             let value = &mut field["value"];
+            if let Some(fragment) = fragments.remove(&name) {
+                merge_sibling_fragment(value, fragment).map_err(|error| {
+                    format!("{}: field {name}: {error}", file.source.path.display())
+                })?;
+            }
             let is_literal = literal(value);
             linker
                 .link(value, bindings, &mut used, &mut nodes)
@@ -116,6 +146,11 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
             ));
         }
     }
+    if let Some(name) = fragments.keys().next() {
+        return Err(format!(
+            "sibling fragment requires an imported record meet: {name}"
+        ));
+    }
     let fields = fields
         .into_iter()
         .map(|(name, (_, value))| ast::record_field(name, value))
@@ -128,6 +163,26 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
     let wire = serde_json::to_string(&program)
         .map_err(|error| format!("cannot serialize package program: {error}"))?;
     generated::execute_json(&wire).map_err(|error| format!("package evaluation: {error}"))
+}
+
+fn merge_sibling_fragment(value: &mut Value, fragment: Value) -> Result<(), String> {
+    if value["kind"] == "unify" {
+        for (reference, candidate) in [("left", "right"), ("right", "left")] {
+            if value[reference]["kind"] == "importedDefinition"
+                && value[candidate]["kind"] == "packageRecord"
+            {
+                let fields = value[candidate]["fields"]
+                    .as_array_mut()
+                    .ok_or("missing candidate fields")?;
+                if fields.iter().any(|field| field["name"] == fragment["name"]) {
+                    return Err("sibling fragment overlaps an existing candidate field".into());
+                }
+                fields.push(fragment);
+                return Ok(());
+            }
+        }
+    }
+    Err("sibling fragment requires an imported record meet".into())
 }
 
 fn literal(value: &Value) -> bool {

@@ -49,6 +49,29 @@ fn reject(source: &str) {
 }
 
 #[test]
+fn sibling_shorthand_retains_one_field_and_charges_its_record() {
+    let source = "outer: inner: [1]";
+    check(
+        source,
+        vec![(
+            "outer",
+            json!({
+                "kind": "packageSiblingField",
+                "field": {"name": "inner", "value": {
+                    "kind": "listExpression", "elements": [integer(1)]
+                }}
+            }),
+        )],
+        4,
+    );
+    for reference in [false, true] {
+        assert!(parser::parse_provider_fields(source, VET, &[], reference).is_err());
+    }
+    assert!(parser::parse_counted_fields_file(source, NORMAL).is_err());
+    reject("outer: inner: third: 1");
+}
+
+#[test]
 fn provider_sum_projection_keeps_scope_and_source_charge() {
     let source = "total: nums.Sum([for row in items {row.cost}])";
     let expected = json!({"formatVersion":1,"entry":record(vec![("total", json!({
