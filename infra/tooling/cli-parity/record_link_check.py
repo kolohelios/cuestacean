@@ -670,23 +670,23 @@ def _check(rust, cue, *, native_controls):
               marker=(b"undefined local definition #Missing", b'reference "#Missing" not found'))
 
         if native_controls:
-            # Provider root, two definition roots, and original reference,
-            # plus the target leaves and their one-hop copies: 4 + 2*N.
+            # Provider root, four definitions, and three references: 8 + 4*N
+            # after charging the target leaves and each one-hop copy.
             # Use a separate small export to isolate provider accounting from
             # the entry-side allowance, which cannot copy this large record.
-            for count in (61, 62):
+            for count in (46, 47):
                 lodging = {f"v{i}": i for i in range(count)}
                 install(fixture("x: p.#Small",
-                                '#Small: 7\n#Other: 8\n#Room: {lodging: #Lodging}\n#Lodging: ' + json.dumps(lodging)))
+                                '#Small: 7\n#Other: 8\n#Room: {a: #Lodging, b: #Lodging, c: #Lodging}\n#Lodging: ' + json.dumps(lodging)))
                 expected = {"x": 7}
                 probe(("local field provider cap upstream", count), expected, tools=(cue,))
-                if count == 61:
+                if count == 46:
                     probe("local field provider cap inclusive", expected, tools=(rust,))
                 else:
                     probe("local field provider cap exceeded", tools=(rust,),
                           marker=b"after local field expansion")
 
-            for count in (25, 26):
+            for count in (38, 39):
                 supplied = {f"v{i}": i for i in range(count)}
                 fields = ", ".join(f"{name}: limits.#NightlyRate" for name in supplied)
                 install(fixture("x: " + meet(json.dumps(supplied)), "", {
@@ -695,7 +695,7 @@ def _check(rust, cue, *, native_controls):
                     "platform/policy.cue": platform,
                 }))
                 probe(("provider leaf expansion upstream", count), {"x": supplied}, tools=(cue,))
-                if count == 25:
+                if count == 38:
                     # Provider admission fits, but importing and refining the
                     # full record is a separate entry-side expansion limit.
                     probe("provider leaf expansion fits", tools=(rust,),
@@ -704,14 +704,27 @@ def _check(rust, cue, *, native_controls):
                     probe("provider leaf expansion over cap", tools=(rust,),
                           marker=b"after imported field expansion")
 
-            # Provider-wide charge: 1 root + 2*(1+N) + 2 record/list nodes.
-            # The raw provider fits in both cases; the copied tail pushes N=62 over.
-            for count in (61, 62):
+            # Linked work from an earlier file must not consume the raw
+            # allowance of a later sibling (and reversing files changes neither).
+            imported = (f'package policy\nimport limits "{MODULE}/platform"\n'
+                        + '#Room: {' + ', '.join(f'v{i}: limits.#NightlyRate' for i in range(25)) + '}\n')
+            small = 'package policy\n#Small: 7\n#Other: 8\n'
+            for first, second in ((imported, small), (small, imported)):
+                install(fixture('x: p.#Small', '', {
+                    'policy/a.cue': first, 'policy/b.cue': second,
+                    'platform/policy.cue': platform,
+                }))
+                probe('source ledger independent of earlier links', {'x': 7})
+
+            # Three tail copies and three scalar definitions give 12 + 4*N.
+            for count in (45, 46):
                 record = json.dumps({f"v{i}": i for i in range(count)})
                 install(fixture("x: " + meet("{}"),
-                                '#Activity: ' + record + '\n#Room: {slots: [...#Activity]}'))
-                probe(("local tail provider cap upstream", count), {"x": {"slots": []}}, tools=(cue,))
-                if count == 61:
+                                '#A: 0\n#B: 0\n#C: 0\n#Activity: ' + record +
+                                '\n#Room: {slots: [...#Activity], extra: [...#Activity], other: [...#Activity]}'))
+                probe(("local tail provider cap upstream", count),
+                      {"x": {"slots": [], "extra": [], "other": []}}, tools=(cue,))
+                if count == 45:
                     # Even a dormant tail pays the entry's definition-copy charge.
                     probe("local tail fits provider but not entry", tools=(rust,),
                           marker=b"after definition expansion")
