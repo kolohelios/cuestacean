@@ -126,7 +126,7 @@ def compare(result, expected, contract, role):
     elif contract == "silent":
         if status or out or err:
             return "mismatch", f"{role} did not vet successfully and silently"
-    elif contract == "json": 
+    elif contract == "json":
         if status or err:
             return "mismatch", f"{role} did not export successfully with empty stderr"
         try:
