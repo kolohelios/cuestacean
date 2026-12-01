@@ -407,6 +407,38 @@ fn literal_list_sum(
     Ok(())
 }
 
+fn link_sum_terms(
+    value: &mut Value,
+    bindings: &[Binding],
+    used: &mut [bool],
+    shadowed: &BTreeSet<String>,
+    depth: usize,
+    standalone: bool,
+) -> Result<(), String> {
+    if value["kind"] == "add" && depth > 0 {
+        for side in ["left", "right"] {
+            link_sum_terms(&mut value[side], bindings, used, shadowed, depth - 1, false)?;
+        }
+    } else if value["kind"] == "packageListSum" {
+        let alias = value["alias"].as_str().ok_or("missing list alias")?;
+        if shadowed.contains(alias) {
+            return Err("provider record field shadows import alias".into());
+        }
+        if value["operand"]["kind"] == "packageProjection" {
+            let index = bindings
+                .iter()
+                .position(|binding| binding.alias == alias && binding.target == Target::List)
+                .ok_or("Sum requires a file-local list import")?;
+            *value = std::mem::take(&mut value["operand"]);
+            value["kind"] = "linkedProjectionSum".into();
+            used[index] = true;
+        } else if standalone {
+            literal_list_sum(value, bindings, used)?;
+        }
+    }
+    Ok(())
+}
+
 fn link_provider_fields(
     tree: &mut Value,
     providers: &[BTreeMap<String, Definition>],
@@ -434,25 +466,8 @@ fn link_provider_fields(
             link_provider_fields(
                 value, providers, bindings, used, nodes, remaining, &shadowed,
             )?;
-        } else if value["kind"] == "packageListSum" {
-            if value["alias"]
-                .as_str()
-                .is_some_and(|alias| shadowed.contains(alias))
-            {
-                return Err("provider record field shadows import alias".into());
-            }
-            if value["operand"]["kind"] == "packageProjection" {
-                let alias = value["alias"].as_str().ok_or("missing list alias")?;
-                let index = bindings
-                    .iter()
-                    .position(|binding| binding.alias == alias && binding.target == Target::List)
-                    .ok_or("Sum requires a file-local list import")?;
-                *value = std::mem::take(&mut value["operand"]);
-                value["kind"] = "linkedProjectionSum".into();
-                used[index] = true;
-            } else {
-                literal_list_sum(value, bindings, used)?;
-            }
+        } else if matches!(value["kind"].as_str(), Some("add" | "packageListSum")) {
+            link_sum_terms(value, bindings, used, &shadowed, 2, true)?;
         } else if let Some((reference, marked)) = preferred_parts(value)
             .map(|(marked, reference)| (reference, Some(marked)))
             .or_else(|| (value["kind"] == "importedDefinition").then_some((&*value, None)))
@@ -843,6 +858,8 @@ fn definition_nodes(tree: &Value, typed_lists: bool) -> Option<usize> {
                     return None;
                 }
                 4 // Product, selector, and two field references.
+            } else if field["kind"] == "add" {
+                addition_nodes(field, &fields, 2)?
             } else if excluded_string(field).is_some() {
                 3
             } else if let Some(choices) = field_string_choices(field) {
@@ -984,6 +1001,7 @@ enum RecordPlan<'a> {
     SelectedString(&'a str),
     Product(&'a Value, &'a Value, Option<&'a Value>),
     ProjectionSum(i64, Option<&'a Value>),
+    Computed(Value, Option<&'a Value>),
     DependentLeaf {
         schema: &'a Value,
         threshold: i64,
@@ -1041,30 +1059,8 @@ fn plan_record<'a>(
         let datum = supplied.get(name).copied();
         let field_path = format!("{path}{name}");
         let plan = if let Some((source, member)) = projection_sum(schema) {
-            let missing = || {
-                format!("projection sum requires a supplied list of integer members: {field_path}")
-            };
-            let items = supplied
-                .get(source)
-                .filter(|value| list(value))
-                .and_then(|value| elements(value))
-                .ok_or_else(missing)?;
-            added.nodes += items.len() + usize::from(datum.is_some());
-            if added.nodes > 64 {
-                return Err("package exceeds 64 expression nodes after record refinement".into());
-            }
-            let mut sum = 0_i128;
-            for item in items {
-                let value = record(item)
-                    .then(|| record_fields(item))
-                    .flatten()
-                    .and_then(|fields| fields.get(member).copied())
-                    .filter(|field| field["kind"] == "integer")
-                    .and_then(|field| field["value"].as_i64())
-                    .ok_or_else(missing)?;
-                sum += i128::from(value);
-            }
-            let sum = i64::try_from(sum).map_err(|_| "list.Sum result exceeds signed 64 bits")?;
+            added.nodes += usize::from(datum.is_some());
+            let sum = supplied_projection(source, member, &supplied, &field_path, added)?;
             RecordPlan::ProjectionSum(sum, datum)
         } else if let Some((object, member, sibling, selector_first)) = field_product(schema) {
             let missing = || format!("computed product requires supplied integers: {field_path}");
@@ -1086,12 +1082,143 @@ fn plan_record<'a>(
             } else {
                 RecordPlan::Product(sibling, selected, datum)
             }
+        } else if schema["kind"] == "add" {
+            added.nodes += usize::from(datum.is_some());
+            RecordPlan::Computed(
+                plan_addition(schema, &supplied, &field_path, added, 2)?,
+                datum,
+            )
         } else {
             plan_child(schema, datum, &field_path, added)?
         };
         fields.push((name, plan));
     }
     Ok(RecordPlan::Record(fields))
+}
+
+fn supplied_projection(
+    source: &str,
+    member: &str,
+    supplied: &Fields<'_>,
+    path: &str,
+    added: &mut Expansion<'_>,
+) -> Result<i64, String> {
+    let missing = || format!("projection sum requires a supplied list of integer members: {path}");
+    let items = supplied
+        .get(source)
+        .filter(|value| list(value))
+        .and_then(|value| elements(value))
+        .ok_or_else(missing)?;
+    added.nodes += items.len();
+    if added.nodes > 64 {
+        return Err("package exceeds 64 expression nodes after record refinement".into());
+    }
+    let mut sum = 0_i128;
+    for item in items {
+        let value = record(item)
+            .then(|| record_fields(item))
+            .flatten()
+            .and_then(|fields| fields.get(member).copied())
+            .filter(|field| field["kind"] == "integer")
+            .and_then(|field| field["value"].as_i64())
+            .ok_or_else(missing)?;
+        sum += i128::from(value);
+    }
+    i64::try_from(sum).map_err(|_| "list.Sum result exceeds signed 64 bits".into())
+}
+
+fn member_selector(tree: &Value) -> Option<(&str, &str)> {
+    if tree["kind"] != "select" || tree["operand"]["kind"] != "packageFieldReference" {
+        return None;
+    }
+    Some((tree["operand"]["name"].as_str()?, tree["label"].as_str()?))
+}
+
+fn addition_nodes(tree: &Value, fields: &Fields<'_>, depth: usize) -> Option<usize> {
+    if tree["kind"] == "add" {
+        let depth = depth.checked_sub(1)?;
+        return Some(
+            1 + addition_nodes(&tree["left"], fields, depth)?
+                + addition_nodes(&tree["right"], fields, depth)?,
+        );
+    }
+    if let Some((source, member)) = projection_sum(tree) {
+        let container = fields.get(source)?;
+        if !(list(container) || typed_list(container)) {
+            return None;
+        }
+        let tail = typed_list(container).then(|| &container["tail"]);
+        for item in elements(container)?.iter().chain(tail) {
+            if !record(item) || integer_bound_chain(record_fields(item)?.get(member)?) != Some(true)
+            {
+                return None;
+            }
+        }
+        return Some(5);
+    }
+    let selected = |object, member| {
+        let object = fields.get(object)?;
+        (record(object) && integer_bound_chain(record_fields(object)?.get(member)?) == Some(true))
+            .then_some(())
+    };
+    if let Some((object, member, sibling, _)) = field_product(tree) {
+        selected(object, member)?;
+        return (integer_bound_chain(fields.get(sibling)?) == Some(true)).then_some(4);
+    }
+    let (object, member) = member_selector(tree)?;
+    selected(object, member)?;
+    Some(2)
+}
+
+fn plan_addition(
+    tree: &Value,
+    supplied: &Fields<'_>,
+    path: &str,
+    added: &mut Expansion<'_>,
+    depth: usize,
+) -> Result<Value, String> {
+    let binary = |kind: &str, left, right| {
+        ast::binary(kind.into(), "left".into(), "right".into(), left, right)
+    };
+    if tree["kind"] == "add" {
+        let depth = depth
+            .checked_sub(1)
+            .ok_or("computed addition exceeds two levels")?;
+        return Ok(binary(
+            "add",
+            plan_addition(&tree["left"], supplied, path, added, depth)?,
+            plan_addition(&tree["right"], supplied, path, added, depth)?,
+        ));
+    }
+    let missing = || format!("computed addition requires supplied integer members: {path}");
+    let selected = |object, member| {
+        supplied
+            .get(object)
+            .filter(|value| record(value))
+            .and_then(|value| record_fields(value))
+            .and_then(|fields| fields.get(member).copied())
+            .filter(|value| value["kind"] == "integer")
+            .cloned()
+            .ok_or_else(missing)
+    };
+    if let Some((object, member, sibling, selector_first)) = field_product(tree) {
+        let selected = selected(object, member)?;
+        let sibling = supplied
+            .get(sibling)
+            .filter(|value| value["kind"] == "integer")
+            .ok_or_else(missing)?;
+        return Ok(if selector_first {
+            binary("multiply", selected, (*sibling).clone())
+        } else {
+            binary("multiply", (*sibling).clone(), selected)
+        });
+    }
+    if let Some((source, member)) = projection_sum(tree) {
+        let sum = supplied_projection(source, member, supplied, path, added)?;
+        return Ok(ast::integer("integer".into(), "value".into(), sum));
+    }
+    let (object, member) = member_selector(tree).ok_or("invalid admitted addition term")?;
+    selected(object, member)
 }
 
 fn projection_sum(tree: &Value) -> Option<(&str, &str)> {
@@ -1330,6 +1457,7 @@ impl RecordPlan<'_> {
                         .collect(),
                 ),
             ),
+            Self::Computed(value, datum) => emit_computed(value, datum, definition_first),
             Self::ProjectionSum(sum, datum) => {
                 let sum = ast::integer("integer".into(), "value".into(), sum);
                 emit_computed(sum, datum, definition_first)
