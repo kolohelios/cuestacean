@@ -49,6 +49,23 @@ fn reject(source: &str) {
 }
 
 #[test]
+fn provider_sum_projection_keeps_scope_and_source_charge() {
+    let source = "total: nums.Sum([for row in items {row.cost}])";
+    let expected = json!({"formatVersion":1,"entry":record(vec![("total", json!({
+        "kind":"packageListSum", "alias":"nums", "operand":{
+            "kind":"packageProjection", "source":"items", "member":"cost"
+        }
+    }))])});
+    for reference in [false, true] {
+        let parse = |text| parser::parse_provider_fields(text, VET, &["nums"], reference);
+        assert_eq!(parse(source).expect(source), (expected.clone(), 6));
+        assert!(parse("total: nums.Sum([for row in items {other.cost}])").is_err());
+        assert!(parse("total: [for row in items {row.cost}]").is_err());
+        assert!(parser::parse_package_fields_with_list(source, VET, &["nums"], reference).is_err());
+    }
+}
+
+#[test]
 fn provider_field_references_are_not_entry_atoms() {
     let source = "total: rate.cents * units";
     let reference = |name| json!({"kind":"packageFieldReference", "name":name});
