@@ -8436,6 +8436,13 @@
                 ${pkgs.cue.src} --check ${manifest}
               touch "$out"
             '';
+          upstream-conformance = pkgs.runCommand "cuestacean-upstream-conformance" { } ''
+            python=${pkgs.python3}/bin/python3
+            "$python" -I -B ${./conformance/test_runner.py} ${./conformance/run.py}
+            "$python" -I -B ${./conformance/run.py} ${pkgs.cue.src} \
+              ${./conformance/upstream-v0.16.1.json} ${./conformance/inventory.py} \
+              ${cli pkgs}/bin/cuestacean ${pkgs.cue}/bin/cue "$out"
+          '';
           cuestacean-cli = pkgs.runCommand "cuestacean-cli-verification" { } ''
             ${pkgs.bash}/bin/bash ${./test-cli.sh} ${cli pkgs}/bin/cuestacean ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq
             mkdir cli-parity
