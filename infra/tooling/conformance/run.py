@@ -18,7 +18,7 @@ import tempfile
 CLI = "cmd/cue/cmd/testdata/script/"
 LANG = "cue/testdata/export/"
 LIMIT = 1 << 20
-ADAPTER_VERSION = 4
+ADAPTER_VERSION = 5
 UNADAPTED = {"file": "harness-incompatible"}
 
 
@@ -176,20 +176,31 @@ def cases(path, full_path, native, oracle):
             yield case, "upstream-assertion+live-oracle", result
         yield "remaining-script", None, ("harness-incompatible", "remaining script blocks are not adapted")
     elif path == CLI + "cmd_filetypes.txtar":
-        for label, operand in (
-            ("file", "somefile.cue"),
-            ("dot-file", "./somefile.cue"),
-            ("package", "./somepkg"),
-            ("package-slash", "./somepkg/"),
+        for label, operands, copied in (
+            ("file", ["somefile.cue"], False),
+            ("dot-file", ["./somefile.cue"], False),
+            ("package", ["./somepkg"], False),
+            ("package-slash", ["./somepkg/"], False),
+            ("cue-file", ["cue:", "somefile.cue"], False),
+            ("cue-extensionless", ["cue:", "somefile"], True),
+            ("cue-dot-extensionless", ["cue:", "./somefile"], True),
         ):
             try:
                 script, members = archive(full_path)
-                directive = f"exec cue export {operand}\ncmp stdout export.golden\n".encode()
-                if (b"\n" + script).count(b"\n" + directive) != 1:
+                command = " ".join(operands)
+                directive = f"exec cue export {command}\ncmp stdout export.golden\n".encode()
+                blocks = (b"\n" + script).split(b"\n" + directive)
+                if len(blocks) != 2:
                     raise ValueError("expected script assertion not found")
-                # The selected blocks precede the first state-changing command.
+                # Only this upstream copy changes fixture state before these blocks.
+                copy = b"\ncp somefile.cue somefile\n"
+                if (blocks[0].count(copy) != int(copied)
+                        or "somefile" in members):
+                    raise ValueError("unexpected filetype fixture setup")
+                if copied:
+                    members["somefile"] = members["somefile.cue"]
                 expected = exact_json(members["export.golden"])
-                result = execute(native, oracle, ["export", operand], members, expected)
+                result = execute(native, oracle, ["export", *operands], members, expected)
             except (OSError, KeyError, ValueError, ArithmeticError, RecursionError):
                 result = "error", "upstream filetype fixture or golden could not be loaded"
             yield f"export-{label}", "upstream-assertion+live-oracle", result

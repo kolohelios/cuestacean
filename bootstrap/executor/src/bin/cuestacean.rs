@@ -10,12 +10,19 @@ mod package;
 #[path = "cuestacean/vet.rs"]
 mod vet;
 
-const USAGE: &str = "usage: cuestacean export [-e path] [--out json] [-o -] [input.cue|input.json|json: -|-|./package]";
+const USAGE: &str = "usage: cuestacean export [-e path] [--out json] [-o -] [input.cue|input.json|cue: FILE|json: -|-|./package]";
 
 struct ExportArgs {
     input: OsString,
     field: Option<SelectorPath>,
-    json: bool,
+    format: InputFormat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InputFormat {
+    Inferred,
+    Cue,
+    Json,
 }
 
 #[derive(Debug, PartialEq)]
@@ -92,6 +99,7 @@ fn export_arguments(mut args: impl Iterator<Item = OsString>) -> Result<ExportAr
         return Err(format!("only the export command is supported\n{USAGE}"));
     }
     let mut input = None;
+    let mut format = InputFormat::Inferred;
     let mut field = None;
     let mut out_seen = false;
     let mut outfile_seen = false;
@@ -151,7 +159,17 @@ fn export_arguments(mut args: impl Iterator<Item = OsString>) -> Result<ExportAr
             if args.next().as_deref() != Some(OsStr::new("-")) {
                 return Err("json: must be followed immediately by -".into());
             }
-            OsString::from("json:")
+            format = InputFormat::Json;
+            OsString::from("-")
+        } else if arg == "cue:" {
+            format = InputFormat::Cue;
+            args.next()
+                .filter(|operand| {
+                    !operand.is_empty()
+                        && (operand == "-" || !operand.as_encoded_bytes().starts_with(b"-"))
+                        && !operand.as_encoded_bytes().ends_with(b":")
+                })
+                .ok_or("cue: must be followed immediately by a file path or -")?
         } else {
             arg
         };
@@ -160,16 +178,22 @@ fn export_arguments(mut args: impl Iterator<Item = OsString>) -> Result<ExportAr
         }
     }
     let input = input.unwrap_or_else(|| ".".into());
-    let json = input == "json:" || Path::new(&input).extension() == Some(OsStr::new("json"));
-    if !json
+    if format == InputFormat::Inferred && Path::new(&input).extension() == Some(OsStr::new("json"))
+    {
+        format = InputFormat::Json;
+    }
+    if format == InputFormat::Inferred
         && input != "-"
         && !package_path(&input)
         && Path::new(&input).extension() != Some(OsStr::new("cue"))
     {
         return Err("input must be an explicit .cue/.json file or - for stdin".into());
     }
-    let input = if input == "json:" { "-".into() } else { input };
-    Ok(ExportArgs { input, field, json })
+    Ok(ExportArgs {
+        input,
+        field,
+        format,
+    })
 }
 
 fn package_path(input: &OsStr) -> bool {
@@ -201,8 +225,12 @@ fn run() -> Result<(), String> {
             _ => return vet::run(values.into_iter()).map_err(|error| error.to_string()),
         }
     }
-    let ExportArgs { input, field, json } = export_arguments(args)?;
-    let value = if json {
+    let ExportArgs {
+        input,
+        field,
+        format,
+    } = export_arguments(args)?;
+    let value = if format == InputFormat::Json {
         if input == "-" {
             json::read(io::stdin().lock())?
         } else {
@@ -210,7 +238,7 @@ fn run() -> Result<(), String> {
                 .map_err(|error| format!("cannot read {}: {error}", Path::new(&input).display()))?;
             json::read(file)?
         }
-    } else if package_path(&input) {
+    } else if format == InputFormat::Inferred && package_path(&input) {
         package::value(Path::new(&input))?
     } else {
         cue_value(&input)?
@@ -428,7 +456,7 @@ mod tests {
             vec!["export", "-e", "answer", "--", "json:", "-"],
         ] {
             let parsed = arguments(&args).expect("supported explicit input and options");
-            assert!(parsed.json);
+            assert_eq!(parsed.format, InputFormat::Json);
             assert_eq!(
                 parsed.field.as_ref().map(|path| path.text.as_str()),
                 Some("answer")
@@ -438,7 +466,8 @@ mod tests {
             assert!(
                 !arguments(&["export", input])
                     .expect("existing CUE route")
-                    .json
+                    .format
+                    == InputFormat::Json
             );
         }
         for args in [

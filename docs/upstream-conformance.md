@@ -44,7 +44,7 @@ record the revision and original paths, and mark modifications.
 | `subsystem-fixture` | 60 / 964 | Parser, formatter, module loading, encodings, standard library, tooling and other test trees. Fixture formats include txtar, CUE, JSON, protobuf, WASM and assorted inputs. Adapt only where the harness and expected result are understood. | Some need module/registry fixtures, generators, native tooling, embedded WASM, or Go-specific APIs. |
 | `upstream-infrastructure` | 2 / 8 | `internal/_e2e/testdata` and upstream workflow definitions. Infrastructure evidence, not standalone Cuestacean tests. | External repositories or registries, credentials, Docker, and upstream CI infrastructure. Do not run as part of the offline runner. |
 
-## Current runner (adapter v4)
+## Current runner (adapter v5)
 
 ```sh
 nix build --no-link --print-out-paths ./infra/tooling#checks.x86_64-linux.upstream-conformance
@@ -64,8 +64,10 @@ stdin. Each invocation has a five-second timeout and 1 MiB per output file.
   The malformed input must fail specifically for a trailing top-level value.
 - `cmd_filetypes.txtar`: run the four original relative file and package export
   assertions with the entire archive staged. Package variants preserve the
-  unversioned module declaration and exercise implicit `@v0`. The explicit
-  type prefixes, absolute-path expansion and remaining blocks are not adapted.
+  unversioned module declaration and exercise implicit `@v0`. Three `cue:`
+  assertions also run, including the two relative extensionless paths after
+  reproducing the upstream file copy. Absolute-path expansion and the other
+  blocks are not adapted.
 - `vet_trailing.txtar`: execute the two original `vet schema.cue data.json`
   forms with their unchanged arguments and archive members. Both must fail
   for trailing input in ordinary JSON, not for a schema conflict. JSONL and
@@ -81,7 +83,7 @@ stdin. Each invocation has a five-second timeout and 1 MiB per output file.
   and vet forms.
 
 Every inventoried file gets a row, with explicit subcase rows and a remainder
-rows for partially adapted scripts. The current result is 13 passes, 2 known
+rows for partially adapted scripts. The current result is 16 passes, 2 known
 unsupported cases and 2,001 harness-incompatible rows. Unadapted files have not
 been expanded into individual Go subtests or script blocks. These are accounting
 counts, not an upstream coverage percentage. Native mismatch, unexpected oracle
