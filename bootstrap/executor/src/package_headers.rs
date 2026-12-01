@@ -214,7 +214,8 @@ fn valid_language(value: &str) -> bool {
 }
 
 /// Admit exactly module and language metadata, in either order. Decimal
-/// components must be canonical u32s; language is `vX.Y.Z`. Language may use
+/// components must be canonical u32s; a domain-qualified path without a major
+/// is v0. Language is `vX.Y.Z` and may use
 /// `language: version: "..."` or `language: {version: "..."}`. Fields require
 /// LF or comma separators. No additional fields or outer braces are admitted.
 /// The entire source, including trivia, is limited to MAX_HEADER_BYTES.
@@ -232,10 +233,16 @@ pub fn parse_module(source: &str) -> Result<Module, Error> {
         match field {
             "module" if module.is_none() => {
                 let value = c.quoted()?;
-                let Some((path, major)) = value.rsplit_once("@v") else {
-                    return Err(c.error("expected module path with @vMAJOR"));
+                let (path, major) = if let Some((path, major)) = value.rsplit_once("@v") {
+                    let major = decimal(major).ok_or_else(|| c.error("invalid module major"))?;
+                    (path, major)
+                } else {
+                    let domain = value.split('/').next().unwrap_or_default();
+                    if !domain.contains('.') {
+                        return Err(c.error("unversioned module requires a domain-qualified path"));
+                    }
+                    (value, 0)
                 };
-                let major = decimal(major).ok_or_else(|| c.error("invalid module major"))?;
                 if !valid_path(path) {
                     return Err(c.error("invalid canonical module path"));
                 }
