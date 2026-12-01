@@ -44,7 +44,7 @@ record the revision and original paths, and mark modifications.
 | `subsystem-fixture` | 60 / 964 | Parser, formatter, module loading, encodings, standard library, tooling and other test trees. Fixture formats include txtar, CUE, JSON, protobuf, WASM and assorted inputs. Adapt only where the harness and expected result are understood. | Some need module/registry fixtures, generators, native tooling, embedded WASM, or Go-specific APIs. |
 | `upstream-infrastructure` | 2 / 8 | `internal/_e2e/testdata` and upstream workflow definitions. Infrastructure evidence, not standalone Cuestacean tests. | External repositories or registries, credentials, Docker, and upstream CI infrastructure. Do not run as part of the offline runner. |
 
-## Current runner (adapter v7)
+## Current runner (adapter v8)
 
 ```sh
 nix build --no-link --print-out-paths ./infra/tooling#checks.x86_64-linux.upstream-conformance
@@ -78,7 +78,9 @@ stdin. Each invocation has a five-second timeout and 1 MiB per output file.
   Two absolute-file exports also run. The adapter expands only the exact
   `${WORK}${/}` file operands in those assertions, separately inside each
   tool's staged fixture directory. It does not invoke a shell. Absolute
-  directory assertions and the other blocks remain unadapted.
+  directory assertions and the untyped extensionless operands remain unadapted.
+  The empty argument and unknown filetype assertions now verify distinct
+  argument diagnostics and empty stdout.
 - `vet_trailing.txtar`: execute the two original `vet schema.cue data.json`
   forms with their unchanged arguments and archive members. Both must fail
   for trailing input in ordinary JSON, not for a schema conflict. JSONL and
@@ -94,7 +96,7 @@ stdin. Each invocation has a five-second timeout and 1 MiB per output file.
   and vet forms.
 
 Every inventoried file gets a row, with explicit subcase rows and a remainder
-row for partially adapted scripts. The v7 baseline requires 21 passes, 2 known
+row for partially adapted scripts. The v8 baseline requires 23 passes, 2 known
 unsupported cases and 2,001 harness-incompatible rows. Unadapted files have not
 been expanded into individual Go subtests or script blocks. These are accounting
 counts, not an upstream coverage percentage. For diagnostic characterization,

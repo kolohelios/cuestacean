@@ -120,6 +120,15 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(rows[-2][2][0], "error")
                 execute.assert_not_called()
 
+    def test_file_operand_rejections(self):
+        for contract, diagnostic in (
+            ("empty-file-name", b"cuestacean: empty file name\n"),
+            ("unknown-filetype", b"cuestacean: unsupported input filetype: cue+date\n"),
+        ):
+            self.assertEqual(runner.compare((1, b"", diagnostic), None, contract, "native")[0], "pass")
+            for result in ((1, b"", b"export requires exactly one input\n"), (1, b"{}", diagnostic)):
+                self.assertEqual(runner.compare(result, None, contract, "native")[0], "mismatch")
+
     def test_absolute_work_operands(self):
         tool = self.binary("absolute", """
 import sys

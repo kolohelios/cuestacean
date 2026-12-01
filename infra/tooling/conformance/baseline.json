@@ -1,6 +1,6 @@
 {
   "revision": "6d609d768f1686f9a3a2a20197cacdbb70e5c79d",
-  "adapterVersion": 7,
+  "adapterVersion": 8,
   "cases": {
     "cmd/cue/cmd/testdata/script/cmd_filetypes.txtar": {
       "export-absolute-file": "pass",
@@ -12,8 +12,10 @@
       "export-file": "pass",
       "export-package": "pass",
       "export-package-slash": "pass",
+      "reject-empty-file-name": "pass",
       "reject-json-extensionless": "pass",
       "reject-json-file": "pass",
+      "reject-unknown-filetype": "pass",
       "remaining-script": "harness-incompatible"
     },
     "cmd/cue/cmd/testdata/script/dotfile.txtar": {"archive": "unsupported"},

@@ -40,7 +40,8 @@ printf '40 + 2\n' | cuestacean export --out json -
 | `vet [-c] schema.cue data.json` | Validate one JSON object against a [scalar, closed-record, and list schema](#vet-schemas). |
 | Other commands | Unsupported: `cmd`, `completion`, `def`, `eval`, `fix`, `fmt`, `get`, `help`, `import`, `login`, `mod`, `trim`, `version`. |
 
-There is no glob expansion or general imported package evaluation. In the single-file
+An empty export operand or an unsupported input filetype marker is rejected
+before reading input. There is no glob expansion or general imported package evaluation. In the single-file
 profile, `value: 42` exports `{"value":42}`, but references between fields and
 within-file duplicate declarations are unsupported. See the
 [source frontend](../bootstrap/source/README.md)

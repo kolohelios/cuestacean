@@ -174,6 +174,17 @@ fn export_arguments(mut args: impl Iterator<Item = OsString>) -> Result<ExportAr
                     )
                 })?
         } else {
+            if arg.is_empty() {
+                return Err("empty file name".into());
+            }
+            if let Some(marker) = arg.to_str().and_then(|text| text.strip_suffix(':'))
+                && !marker.is_empty()
+                && marker
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'+')
+            {
+                return Err(format!("unsupported input filetype: {marker}"));
+            }
             arg
         };
         if input.replace(arg).is_some() {
