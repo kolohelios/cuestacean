@@ -4,6 +4,9 @@ Cuestacean is an experimental implementation of [CUE](https://github.com/cue-lan
 It aims to describe the implementation in a CUE-hosted executable DSL and
 compile it to Rust. Full self-hosting is the goal, not the current state.
 
+See the [documentation index](docs/README.md) for current contracts, runbooks,
+and historical evidence.
+
 ## Try it
 
 From the repository root, with Nix:

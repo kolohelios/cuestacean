@@ -1,5 +1,10 @@
 # Instruction compiler/runtime source boundary
 
+> **Historical delivery record.** The source split shipped in
+> [PR #259](https://github.com/kolohelios/cuestacean/pull/259). The plans, gates,
+> and receipts below describe that slice. See the [current instruction compiler
+> construction contract](native-instruction-codegen.md) for production routing.
+
 ## Selected dependency after #256 (#258)
 
 The remaining `bootstrap-codegen` compiler builds the full executor because its

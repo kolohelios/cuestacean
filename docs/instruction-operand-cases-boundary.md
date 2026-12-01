@@ -1,5 +1,10 @@
 # Instruction operand-case source/consumer boundary
 
+> **Historical delivery record.** The operand-case split shipped in
+> [PR #265](https://github.com/kolohelios/cuestacean/pull/265). Pauses and
+> release gates below applied to that slice. See the [current constructor
+> contract](native-instruction-codegen.md) and [policy contract](native-instruction-lowering-policy.md).
+
 ## Resumed #264 — user-approved same-boundary repairs
 
 Read [R staging](native-instruction-right-operand.md), [Core118](native-instruction-core-cases.md),

@@ -1,5 +1,10 @@
 # Instruction binary-runtime source/consumer boundary (#270)
 
+> **Historical delivery record.** The binary-runtime split shipped in
+> [PR #271](https://github.com/kolohelios/cuestacean/pull/271). Pending gates
+> below describe earlier revisions. See the [current constructor
+> contract](native-instruction-codegen.md) and [policy contract](native-instruction-lowering-policy.md).
+
 ## Reviewed contract / historical scoped~1800 approval
 
 Baseline merged main `a4ec2227ee8a86900c0ae8a42534b0b1679922be` (#269).

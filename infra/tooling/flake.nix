@@ -8424,6 +8424,23 @@
         { pkgs, ... }:
         {
           bootstrap-executor = executor pkgs;
+          markdown-links =
+            let
+              root = ../..;
+              markdown = pkgs.lib.fileset.toSource {
+                inherit root;
+                fileset = pkgs.lib.fileset.fileFilter (file: file.hasExt "md") root;
+              };
+              paths = pkgs.writeText "markdown-target-paths.json" (
+                builtins.toJSON (
+                  map (path: pkgs.lib.removePrefix "${toString root}/" (toString path)) (pkgs.lib.fileset.toList root)
+                )
+              );
+            in
+            pkgs.runCommand "cuestacean-markdown-links" { } ''
+              ${pkgs.python3}/bin/python3 -I -B ${./check-markdown-links.py} ${markdown} ${paths}
+              touch "$out"
+            '';
           upstream-corpus-inventory =
             let
               manifest = ./conformance/upstream-v0.16.1.json;
