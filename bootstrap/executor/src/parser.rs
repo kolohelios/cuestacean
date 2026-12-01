@@ -1208,10 +1208,91 @@ impl Frame<'_, '_> {
             Some(PrimaryState::CallGroupAdvanced(index)) => PrimaryState::CallGroupParsed(index),
             _ => return self.primary_state_error(),
         };
-        self.left = Some(self.parser.expression(minimum, self.depth + 1)?);
+        let projection = if let PrimaryState::CallGroupParsed(index) = next
+            && self.parser.grammar.provider_fields
+            && self.parser.grammar.calls[index].kind == "packageListSum"
+        {
+            self.sum_projection()?
+        } else {
+            None
+        };
+        self.left = Some(match projection {
+            Some(projection) => projection,
+            None => self.parser.expression(minimum, self.depth + 1)?,
+        });
         self.primary_state = Some(next);
         Ok(())
     }
+
+    // One projection, only as the entire provider Sum operand. No filters,
+    // nested clauses, computed sources or arbitrary loop bodies.
+    fn sum_projection(&mut self) -> Result<Option<Value>, Error> {
+        let start = self.parser.offset;
+        if !self.parser.source[start..].starts_with('[') {
+            return Ok(None);
+        }
+        self.parser.offset += 1;
+        self.parser.whitespace()?;
+        let after_list = self.parser.offset;
+        if !self.parser.source[after_list..]
+            .strip_prefix("for")
+            .is_some_and(|rest| rest.starts_with([' ', '\t', '\n', '\r']))
+        {
+            self.parser.offset = start;
+            return Ok(None);
+        }
+        self.parser.offset += 3;
+        let binding = self.projection_identifier()?;
+        if self.projection_identifier()? != "in" {
+            return self.parser.error("expected in after projection binding");
+        }
+        let source = self.projection_identifier()?;
+        self.projection_punctuation(b'{')?;
+        if self.projection_identifier()? != binding {
+            return self
+                .parser
+                .error("projection must select from its loop binding");
+        }
+        self.projection_punctuation(b'.')?;
+        let member = self.projection_identifier()?;
+        self.projection_punctuation(b'}')?;
+        self.projection_punctuation(b']')?;
+        if self.depth >= 30 {
+            return self.parser.error("expression exceeds 32 parsing levels");
+        }
+        // Projection, source reference, loop binding and body selector.
+        for _ in 0..4 {
+            self.parser.node()?;
+        }
+        Ok(Some(ast::binary(
+            "packageProjection".into(),
+            "source".into(),
+            "member".into(),
+            source.into(),
+            member.into(),
+        )))
+    }
+
+    fn projection_identifier(&mut self) -> Result<String, Error> {
+        self.parser.whitespace()?;
+        let start = self.parser.offset;
+        let scan = self.ordinary_label_scan()?;
+        if !scan.flag || scan.offset <= start || scan.offset - start > 64 {
+            return self.parser.error("expected projection identifier");
+        }
+        self.parser.offset = scan.offset;
+        Ok(self.parser.source[start..scan.offset].to_owned())
+    }
+
+    fn projection_punctuation(&mut self, token: u8) -> Result<(), Error> {
+        self.parser.whitespace()?;
+        if self.parser.source.as_bytes().get(self.parser.offset) != Some(&token) {
+            return self.parser.error("invalid list projection syntax");
+        }
+        self.parser.offset += 1;
+        Ok(())
+    }
+
     pub fn close_group(&mut self) -> Result<(), Error> {
         let constructor = match self.primary_state {
             Some(PrimaryState::GroupParsed) => None,

@@ -180,8 +180,13 @@ The generated evaluator checks the product and any supplied value of the
 computed field. Missing inputs, chained selectors, and computed inputs are
 outside this profile.
 
-General record solving, defaults, computed dependent bounds, comprehensions, and
-comprehension-fed sums remain separate. Entry-package fields, scalar provider
+A provider record field may also use `list.Sum([for row in items {row.cost}])`
+with any file-local alias for `list`. The source must be a supplied sibling
+list of records; the provider must declare the projected member as an integer
+constraint. Each supplied position charges the entry refinement budget. Empty
+lists sum to zero, and the exact sum must fit signed 64 bits. The sum must be the
+entire field expression; filters, general comprehensions, combined arithmetic,
+and computed dependent bounds remain outside this profile. Entry-package fields, scalar provider
 definitions, and fields of inline provider records can call `list.Sum` with a
 fixed list of signed 64-bit integer literals, including an empty list. The
 import and alias are file-local. A provider record field that shadows the alias

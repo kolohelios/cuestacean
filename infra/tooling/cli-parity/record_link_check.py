@@ -122,6 +122,32 @@ def _check(rust, cue, *, native_controls):
             ref = "p.#" + name
             return f"{candidate} & {ref}" if reverse else f"{ref} & {candidate}"
 
+        projection = ('import numbers "list"\n'
+                      '#Room: {items: [...{cost: int}], '
+                      'total: numbers.Sum([for row in items {row.cost}])}')
+        for reverse in (False, True):
+            for items, total in (([], 0), ([{"cost": 12}, {"cost": -5}], 7)):
+                for extra in ({}, {"total": total}):
+                    value = dict(items=items, **extra)
+                    install(fixture('x: ' + meet(json.dumps(value), reverse), projection))
+                    probe(("projection sum", reverse, value), {"x": {"items": items, "total": total}})
+            install(fixture('x: ' + meet('{items: [{cost: 2}], total: 3}', reverse), projection))
+            probe("supplied total conflicts", marker=(b"conflicting integer values", b"conflicting values"))
+        for value, marker in (
+            ('{}', b"requires a supplied list"),
+            ('{items: [{}]}', b"requires a supplied list"),
+            ('{items: [{cost: 9223372036854775807}, {cost: 1}]}', b"signed 64 bits"),
+        ):
+            install(fixture('x: ' + meet(value), projection))
+            probe("projection admission boundary", tools=(rust,), marker=marker)
+        for altered, marker in (
+            (projection.replace('row.cost', 'another.cost'), b"loop binding"),
+            (projection.replace('row.cost', 'row.missing'), b"unsupported record definition"),
+            (projection.replace('row.cost', 'row.cost + 1'), b"invalid list projection syntax"),
+        ):
+            install(fixture('x: ' + meet('{items: []}'), altered))
+            probe("unsupported projection", tools=(rust,), marker=marker)
+
         for product in ("rate.cents * units", "units * rate.cents"):
             provider = '#Room: {rate: {cents: int}, units: int, subtotal: ' + product + '}'
             for reverse in (False, True):

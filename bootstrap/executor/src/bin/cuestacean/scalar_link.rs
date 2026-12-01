@@ -441,7 +441,18 @@ fn link_provider_fields(
             {
                 return Err("provider record field shadows import alias".into());
             }
-            literal_list_sum(value, bindings, used)?;
+            if value["operand"]["kind"] == "packageProjection" {
+                let alias = value["alias"].as_str().ok_or("missing list alias")?;
+                let index = bindings
+                    .iter()
+                    .position(|binding| binding.alias == alias && binding.target == Target::List)
+                    .ok_or("Sum requires a file-local list import")?;
+                *value = std::mem::take(&mut value["operand"]);
+                value["kind"] = "linkedProjectionSum".into();
+                used[index] = true;
+            } else {
+                literal_list_sum(value, bindings, used)?;
+            }
         } else if let Some((reference, marked)) = preferred_parts(value)
             .map(|(marked, reference)| (reference, Some(marked)))
             .or_else(|| (value["kind"] == "importedDefinition").then_some((&*value, None)))
@@ -806,7 +817,21 @@ fn definition_nodes(tree: &Value, typed_lists: bool) -> Option<usize> {
             }
         }
         for (name, field) in &fields {
-            nodes += if let Some(product) = field_product(field) {
+            nodes += if let Some((source, member)) = projection_sum(field) {
+                let container = fields.get(source)?;
+                if !(list(container) || typed_list(container)) {
+                    return None;
+                }
+                let tail = typed_list(container).then(|| &container["tail"]);
+                for item in elements(container)?.iter().chain(tail) {
+                    if !record(item)
+                        || integer_bound_chain(record_fields(item)?.get(member)?) != Some(true)
+                    {
+                        return None;
+                    }
+                }
+                5 // Sum plus projection syntax.
+            } else if let Some(product) = field_product(field) {
                 let (object, member, sibling, _) = product;
                 if name == &sibling || integer_bound_chain(fields.get(sibling)?) != Some(true) {
                     return None;
@@ -958,6 +983,7 @@ enum RecordPlan<'a> {
     Leaf(&'a Value, Option<&'a Value>),
     SelectedString(&'a str),
     Product(&'a Value, &'a Value, Option<&'a Value>),
+    ProjectionSum(i64, Option<&'a Value>),
     DependentLeaf {
         schema: &'a Value,
         threshold: i64,
@@ -1014,7 +1040,33 @@ fn plan_record<'a>(
     for (name, schema) in required {
         let datum = supplied.get(name).copied();
         let field_path = format!("{path}{name}");
-        let plan = if let Some((object, member, sibling, selector_first)) = field_product(schema) {
+        let plan = if let Some((source, member)) = projection_sum(schema) {
+            let missing = || {
+                format!("projection sum requires a supplied list of integer members: {field_path}")
+            };
+            let items = supplied
+                .get(source)
+                .filter(|value| list(value))
+                .and_then(|value| elements(value))
+                .ok_or_else(missing)?;
+            added.nodes += items.len() + usize::from(datum.is_some());
+            if added.nodes > 64 {
+                return Err("package exceeds 64 expression nodes after record refinement".into());
+            }
+            let mut sum = 0_i128;
+            for item in items {
+                let value = record(item)
+                    .then(|| record_fields(item))
+                    .flatten()
+                    .and_then(|fields| fields.get(member).copied())
+                    .filter(|field| field["kind"] == "integer")
+                    .and_then(|field| field["value"].as_i64())
+                    .ok_or_else(missing)?;
+                sum += i128::from(value);
+            }
+            let sum = i64::try_from(sum).map_err(|_| "list.Sum result exceeds signed 64 bits")?;
+            RecordPlan::ProjectionSum(sum, datum)
+        } else if let Some((object, member, sibling, selector_first)) = field_product(schema) {
             let missing = || format!("computed product requires supplied integers: {field_path}");
             let selected = supplied
                 .get(object)
@@ -1040,6 +1092,11 @@ fn plan_record<'a>(
         fields.push((name, plan));
     }
     Ok(RecordPlan::Record(fields))
+}
+
+fn projection_sum(tree: &Value) -> Option<(&str, &str)> {
+    (tree["kind"] == "linkedProjectionSum").then_some(())?;
+    Some((tree["source"].as_str()?, tree["member"].as_str()?))
 }
 
 // One selector over an inline sibling record and one plain sibling field.
@@ -1237,6 +1294,16 @@ fn plan_child<'a>(
     Ok(RecordPlan::Leaf(schema, datum))
 }
 
+fn emit_computed(value: Value, datum: Option<&Value>, definition_first: bool) -> Value {
+    let Some(datum) = datum else { return value };
+    let (left, right) = if definition_first {
+        (value, datum.clone())
+    } else {
+        (datum.clone(), value)
+    };
+    ast::binary("unify".into(), "left".into(), "right".into(), left, right)
+}
+
 impl RecordPlan<'_> {
     fn emit(self, definition_first: bool) -> Value {
         use bootstrap_executor::ast;
@@ -1263,6 +1330,10 @@ impl RecordPlan<'_> {
                         .collect(),
                 ),
             ),
+            Self::ProjectionSum(sum, datum) => {
+                let sum = ast::integer("integer".into(), "value".into(), sum);
+                emit_computed(sum, datum, definition_first)
+            }
             Self::Product(left, right, datum) => {
                 let product = ast::binary(
                     "multiply".into(),
@@ -1271,13 +1342,7 @@ impl RecordPlan<'_> {
                     left.clone(),
                     right.clone(),
                 );
-                let Some(datum) = datum else { return product };
-                let (left, right) = if definition_first {
-                    (product, datum.clone())
-                } else {
-                    (datum.clone(), product)
-                };
-                ast::binary("unify".into(), "left".into(), "right".into(), left, right)
+                emit_computed(product, datum, definition_first)
             }
             Self::SelectedString(value) => ast::text("string".into(), "value".into(), value.into()),
             Self::DependentLeaf {
