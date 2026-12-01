@@ -58,6 +58,12 @@ and lockfile pin the build inputs separately.
 
 ## Default research oracles
 
+[`nix/default-oracles.nix`](nix/default-oracles.nix) defines the two test-only
+oracle packages and their verification check. The flake supplies the oracle
+source paths and the seed constructor. Only the verification check uses that
+constructor, to check that neither oracle enters its build closure. The flake
+still owns public outputs and chooses which test consumers receive the oracles.
+
 `default-observer` and `default-trace` provide independent upstream evidence for
 [public observations](../../docs/default-observer.md) and
 [batch transitions](../../docs/default-lifetime-trace.md). The developer shell
