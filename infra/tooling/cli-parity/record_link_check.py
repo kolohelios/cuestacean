@@ -148,6 +148,21 @@ def _check(rust, cue, *, native_controls):
             install(fixture('x: ' + meet('{items: []}'), altered))
             probe("unsupported projection", tools=(rust,), marker=marker)
 
+        combined = ('import sums "list"\n#Room: {base: {cost: int}, multiplier: int, '
+                    'extra: {cost: int}, items: [...{cost: int}], '
+                    'result: base.cost * multiplier + extra.cost + sums.Sum([for row in items {row.cost}])}')
+        data = {"base": {"cost": 6}, "multiplier": 3, "extra": {"cost": 4},
+                "items": [{"cost": -1}, {"cost": 2}]}
+        for reverse in (False, True):
+            for candidate in (data, dict(data, result=23)):
+                install(fixture('x: ' + meet(json.dumps(candidate), reverse), combined))
+                probe(("combined arithmetic", reverse), {"x": dict(data, result=23)})
+            install(fixture('x: ' + meet(json.dumps(dict(data, result=24)), reverse), combined))
+            probe("combined result conflicts", marker=(b"conflicting integer values", b"conflicting values"))
+        for replaced in ('extra.missing', 'extra.cost * multiplier + extra.cost'):
+            install(fixture('x: ' + meet(json.dumps(data)), combined.replace(' + extra.cost +', ' + ' + replaced + ' +')))
+            probe("unsupported combined arithmetic", tools=(rust,), marker=b"unsupported record definition")
+
         for product in ("rate.cents * units", "units * rate.cents"):
             provider = '#Room: {rate: {cents: int}, units: int, subtotal: ' + product + '}'
             for reverse in (False, True):
