@@ -115,10 +115,10 @@ and [addition](../bootstrap/sum.md) contracts for the exact interfaces.
 
 ## What still lives where?
 
-- **Go CUE** evaluates the other specification closures and remains a separate
-  test oracle. The [complete AST builder family](native-builder-family.md) now has
-  an independently native export path used by the production JSON bundle.
-  Export inputs do not depend on compiler seeds or committed artifacts.
+- **Build inputs** include six independently native canonical compiler-policy
+  DATA inputs and the [native AST builder family](native-builder-family.md).
+  Go CUE still evaluates remaining PROGRAM and schema inputs and remains a
+  separate test oracle. Native DATA production is not full Go-free construction.
 - **Shared lowering machinery** interprets CUE-authored policies in fresh seeds;
   default production generators use compiled policy drivers. The AST, scanner,
   Pratt, unification and meta backends share checked rendering machinery. The
@@ -129,8 +129,9 @@ and [addition](../bootstrap/sum.md) contracts for the exact interfaces.
   sequencing; native glue is substantial, not an OS shim or full self-hosting.
 - **Generated artifacts** are rebuilt by the graph in
   [`infra/tooling/flake.nix`](../infra/tooling/flake.nix). `clearArtifacts` removes
-  staged JSON/Rust before regeneration. `codegenSeed` joins compiler binaries that
-  do not use committed generated artifacts as inputs. Standalone constructors use
+  staged JSON/Rust before regeneration. `makeCodegenSeed` joins six compiler
+  binaries from five isolated constructors. Their construction does not use
+  committed generated artifacts as inputs. The constructors use
   narrower policy inputs; see the [checkpoint](bootstrap-status.md) for the current
   split between standalone and bundle-backed construction. In particular, scanner
   source-feature verification still uses Go-exported PROGRAM data; that is separate
@@ -139,12 +140,15 @@ and [addition](../bootstrap/sum.md) contracts for the exact interfaces.
 
 ## Current boundary and where to read next
 
-Production supports abstract scalars such as `_`, `int`, `bool`, `string` and
-integer bounds in intermediate unification, alongside bounded concrete values
-and closed collections. Arithmetic is eager and requires concrete operands;
-output must be concrete. General references, open-struct constraints, defaults
-and cycle solving are **not production capabilities**. The [solver spike](solver-spike.md)
-is an isolated test-only graph experiment, not a hidden production fallback.
+The [expression profile](../bootstrap/source/README.md) supports abstract
+scalars and integer bounds in intermediate unification, alongside bounded
+concrete values and closed collections. Arithmetic is eager and requires
+concrete operands; output must be concrete. The [public CLI](cli-compatibility.md)
+also loads ordinary files and bounded local packages. Its [provider linker](vacation-package-loading.md)
+admits specific imported references, record constraints, typed list tails,
+preferred strings and computed fields. Those admissions do not provide general
+references, open-struct solving, defaults or cycle solving. The
+[solver spike](solver-spike.md) is test-only, not a production fallback.
 Full bootstrap closure remains unproven. The [performance baseline](performance-baseline.md)
 measures only supported CLI cases and selected build targets.
 
@@ -170,7 +174,5 @@ nix develop "path:$PWD?dir=infra/tooling" --command cargo test \
   --test parser --test codegen --test sum_control --test output_control
 ```
 
-On x86_64-linux, these runs printed `42` and passed all 26 focused tests. The
-complete Rust suite, strict Clippy and pinned preflight passed (13/13, 7 inapplicable
-checks skipped); the declared Nix checks were exercised in actual sandboxes. Other
-architectures were not validated. See the [checkpoint runbook](bootstrap-status.md#build-and-validation-runbook).
+The first command prints `42`. For the complete validation gate and the
+scope of its receipts, see the [checkpoint runbook](bootstrap-status.md#build-and-validation-runbook).
