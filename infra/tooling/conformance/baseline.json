@@ -1,6 +1,6 @@
 {
   "revision": "6d609d768f1686f9a3a2a20197cacdbb70e5c79d",
-  "adapterVersion": 8,
+  "adapterVersion": 9,
   "cases": {
     "cmd/cue/cmd/testdata/script/cmd_filetypes.txtar": {
       "export-absolute-file": "pass",
@@ -12,11 +12,15 @@
       "export-file": "pass",
       "export-package": "pass",
       "export-package-slash": "pass",
+      "reject-absolute-extensionless": "unsupported",
+      "reject-absolute-package": "unsupported",
+      "reject-absolute-package-slash": "unsupported",
+      "reject-bare-extensionless": "unsupported",
       "reject-empty-file-name": "pass",
       "reject-json-extensionless": "pass",
       "reject-json-file": "pass",
-      "reject-unknown-filetype": "pass",
-      "remaining-script": "harness-incompatible"
+      "reject-relative-file-as-package": "pass",
+      "reject-unknown-filetype": "pass"
     },
     "cmd/cue/cmd/testdata/script/dotfile.txtar": {"archive": "unsupported"},
     "cmd/cue/cmd/testdata/script/encoding_jsonl.txtar": {
