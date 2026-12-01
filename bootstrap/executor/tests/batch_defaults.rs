@@ -57,13 +57,10 @@ fn audited_promotion_keeps_first_position_without_charging_old_api() {
 use Mode::{Default as D, Maybe as M, Not as N};
 use batch_defaults::{Body, Error, Leaf, Mode, Report, Trial, execute};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::PathBuf,
-    process::{Command, Output},
-    sync::atomic::{AtomicUsize, Ordering},
-};
+#[path = "support/research_oracle.rs"]
+mod research_oracle;
+use research_oracle::Scratch;
+use std::fs;
 
 fn leaf(value: i64, mode: Mode) -> Leaf {
     Leaf { value, mode }
@@ -116,37 +113,13 @@ fn trial_json(t: &Trial) -> Value {
         "leftMode":word(&t.left_mode),"leftOriginalMode":word(&t.left_origin),
         "value":value,"nested":children})
 }
-struct Files(PathBuf);
+struct Files(Scratch);
 impl Files {
-    fn new(expr: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let p = std::env::temp_dir().join(format!(
-            "cuestacean-batch-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&p).expect("unique owned scratch");
-        let f = Self(p);
-        fs::write(f.0.join("probe.cue"), format!("probe: {expr}\n")).expect("authored CUE");
-        f
-    }
-    fn run(&self, provider: &str, args: &[&str]) -> Output {
-        let p = PathBuf::from(std::env::var_os(provider).expect("mandatory provider"));
-        assert!(p.is_absolute());
-        let m = fs::metadata(&p).expect("provider metadata");
-        assert!(m.is_file() && m.permissions().mode() & 0o111 != 0);
-        fs::File::open(&p).expect("readable provider");
-        Command::new(p)
-            .args(args)
-            .current_dir(&self.0)
-            .env_clear()
-            .env("PATH", "/unusable")
-            .env("HOME", &self.0)
-            .output()
-            .expect("no fallback")
+    fn new(source: &str) -> Self {
+        Self(Scratch::new("batch", source))
     }
     fn origins(&self) -> (Value, Vec<u8>) {
-        let out = self.run(
+        let out = self.0.run(
             "CUESTACEAN_DEFAULT_TRACE",
             &["trace-origins", "probe.cue", "probe"],
         );
@@ -160,7 +133,7 @@ impl Files {
         let v: Value = serde_json::from_slice(&out.stdout).expect("origin JSON");
         assert_eq!(v["formatVersion"], 2);
         assert_eq!(v["mode"], "trace-origins");
-        let repeated = self.run(
+        let repeated = self.0.run(
             "CUESTACEAN_DEFAULT_TRACE",
             &["trace-origins", "probe.cue", "probe"],
         );
@@ -191,7 +164,7 @@ impl Files {
         assert_eq!(trace["defaultSelected"], selected);
         assert_eq!(trace["status"], status);
         assert_eq!(trace["value"], json!(value));
-        let out = self.run(
+        let out = self.0.run(
             "CUESTACEAN_DEFAULT_OBSERVER",
             &["inspect", "probe.cue", "probe"],
         );
@@ -207,12 +180,10 @@ impl Files {
             .map(|p| p.join("cue"))
             .find(|p| p.is_file())
             .expect("mandatory pinned CLI");
-        let cli = Command::new(cue)
+        let cli = self
+            .0
+            .command(cue)
             .args(["export", "probe.cue", "-e", "probe"])
-            .current_dir(&self.0)
-            .env_clear()
-            .env("PATH", "/unusable")
-            .env("HOME", &self.0)
             .output()
             .expect("CLI");
         if let Some(n) = value {
@@ -222,11 +193,6 @@ impl Files {
             assert!(!cli.status.success() && cli.stdout.is_empty());
             assert!(String::from_utf8_lossy(&cli.stderr).contains("incomplete"));
         }
-    }
-}
-impl Drop for Files {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).expect("remove owned files");
     }
 }
 
@@ -557,14 +523,18 @@ fn v2_ordered_wire_and_v1_protocol_remain_distinct() {
         "\n"
     );
     assert_eq!(bytes, expected.as_bytes());
-    fs::rename(files.0.join("probe.cue"), files.0.join("renamed.cue")).expect("rename");
-    let renamed = files.run(
+    fs::rename(
+        files.0.path().join("probe.cue"),
+        files.0.path().join("renamed.cue"),
+    )
+    .expect("rename");
+    let renamed = files.0.run(
         "CUESTACEAN_DEFAULT_TRACE",
         &["trace-origins", "renamed.cue", "probe"],
     );
     assert!(renamed.status.success());
     assert_eq!(renamed.stdout, bytes);
-    let v1 = files.run(
+    let v1 = files.0.run(
         "CUESTACEAN_DEFAULT_TRACE",
         &["trace", "renamed.cue", "probe"],
     );
