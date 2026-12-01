@@ -18,7 +18,7 @@ import tempfile
 CLI = "cmd/cue/cmd/testdata/script/"
 LANG = "cue/testdata/export/"
 LIMIT = 1 << 20
-ADAPTER_VERSION = 7
+ADAPTER_VERSION = 8
 WORK_FILE_OPERANDS = {"${WORK}${/}somefile.cue": "somefile.cue", "${WORK}${/}somefile": "somefile"}
 UNADAPTED = {"file": "harness-incompatible"}
 
@@ -120,8 +120,12 @@ def compare(result, expected, contract, role):
         return "timeout", f"{role} timed out"
     if status < 0 or status > 1:
         return "error", f"{role} abnormal exit ({status})"
-    if contract in ("invalid-json-file", "trailing-json", "vet-trailing-json", "type-conflict"):
+    if contract in ("empty-file-name", "unknown-filetype", "invalid-json-file",
+                    "trailing-json", "vet-trailing-json", "type-conflict"):
         patterns = {
+            "empty-file-name": (rb"\Aempty file name\n\Z", rb"\Acuestacean: empty file name\n\Z"),
+            "unknown-filetype": (rb"\Aunknown filetype date\n\Z",
+                                 rb"\Acuestacean: unsupported input filetype: cue\+date\n\Z"),
             "invalid-json-file": (
                 rb"invalid JSON for file .*invalid character 'a' looking for beginning of value",
                 rb"\Acuestacean: invalid JSON: expected value at line 1 column 1\n\Z",
@@ -205,14 +209,21 @@ def cases(path, full_path, native, oracle):
             ("cue-dot-extensionless", ["cue:", "./somefile"], True),
             ("absolute-file", ["${WORK}${/}somefile.cue"], False),
             ("cue-absolute-extensionless", ["cue:", "${WORK}${/}somefile"], True),
+            ("empty-file-name", [""], False),
+            ("unknown-filetype", ["cue+date:", "somefile.cue"], False),
             ("json-file", ["json:", "somefile.cue"], False),
             ("json-extensionless", ["json:", "somefile"], True),
         ):
+            error_contract, diagnostic = {
+                "json-file": ("invalid-json-file", "invalid JSON for file"),
+                "json-extensionless": ("invalid-json-file", "invalid JSON for file"),
+                "empty-file-name": ("empty-file-name", "empty file name"),
+                "unknown-filetype": ("unknown-filetype", "unknown filetype date"),
+            }.get(label, (None, None))
             try:
                 script, members = archive(full_path)
-                command = " ".join(operands)
-                negative = label.startswith("json-")
-                directive = (f"! exec cue export {command}\nstderr 'invalid JSON for file'\n" if negative
+                command = " ".join(operand or "''" for operand in operands)
+                directive = (f"! exec cue export {command}\nstderr '{diagnostic}'\n" if error_contract
                              else f"exec cue export {command}\ncmp stdout export.golden\n").encode()
                 blocks = (b"\n" + script).split(b"\n" + directive)
                 if len(blocks) != 2:
@@ -224,14 +235,14 @@ def cases(path, full_path, native, oracle):
                     raise ValueError("unexpected filetype fixture setup")
                 if copied:
                     members["somefile"] = members["somefile.cue"]
-                if negative and operands[-1] not in members:
+                if error_contract and len(operands) > 1 and operands[-1] not in members:
                     raise ValueError("missing staged operand")
-                expected = None if negative else exact_json(members["export.golden"])
+                expected = None if error_contract else exact_json(members["export.golden"])
                 result = execute(native, oracle, ["export", *operands], members, expected,
-                                 "invalid-json-file" if negative else "json")
+                                 error_contract or "json")
             except (OSError, KeyError, ValueError, ArithmeticError, RecursionError):
                 result = "error", "upstream filetype fixture or golden could not be loaded"
-            yield f"{'reject' if label.startswith('json-') else 'export'}-{label}", "upstream-assertion+live-oracle", result
+            yield f"{'reject' if error_contract else 'export'}-{label}", "upstream-assertion+live-oracle", result
         yield "remaining-script", None, ("harness-incompatible", "remaining script blocks are not adapted")
     elif path == CLI + "vet_trailing.txtar":
         for label in ("garbage", "mismatch"):
