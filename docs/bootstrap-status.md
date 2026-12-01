@@ -166,6 +166,10 @@ linked component contracts.
 | Six native policy/constructor frontier | [Complete instruction policy](native-instruction-lowering-policy.md), [final compiler contract](native-instruction-codegen.md), [merged PR #284](https://github.com/kolohelios/cuestacean/pull/284). Its merge-commit `cuestacean validate` [completed successfully](https://github.com/kolohelios/cuestacean/actions/runs/45516827921/job/138878293352); the old pending sandbox/release statement is obsolete. |
 | Later CLI/package frontier | [CLI](cli-compatibility.md) and [loader/linker](vacation-package-loading.md) contracts, through merged PRs #351–#354 above. These supersede blanket historical statements that all declarations/imports/references/defaults are absent, but only inside their bounded profiles. |
 
+The [upstream conformance inventory](upstream-conformance.md) tracks official
+fixtures separately from the locally authored parity suite. Inventory is not
+native coverage.
+
 **Vacation/default boundaries:** the unmodified vacation module is checked
 against both native and Go CUE export and vet. This covers the bounded provider
 profile, not general record solving, defaults, comprehensions, or `list.Sum`.
