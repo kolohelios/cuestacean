@@ -18,7 +18,8 @@ import tempfile
 CLI = "cmd/cue/cmd/testdata/script/"
 LANG = "cue/testdata/export/"
 LIMIT = 1 << 20
-ADAPTER_VERSION = 6
+ADAPTER_VERSION = 7
+WORK_FILE_OPERANDS = {"${WORK}${/}somefile.cue": "somefile.cue", "${WORK}${/}somefile": "somefile"}
 UNADAPTED = {"file": "harness-incompatible"}
 
 
@@ -85,11 +86,19 @@ def invoke(binary, operands, files, timeout=5):
             dest = work / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(content)
+        argv = []
+        for operand in operands:
+            if operand in WORK_FILE_OPERANDS:
+                member = WORK_FILE_OPERANDS[operand]
+                if member not in files:
+                    raise ValueError("absolute operand must name a staged file")
+                operand = str(work / member)
+            argv.append(operand)
         env = {"HOME": str(home), "PATH": "", "LANG": "C", "CUE_REGISTRY": "none",
                "TMPDIR": str(root), "XDG_CACHE_HOME": str(home / "cache"),
                "XDG_CONFIG_HOME": str(home / "config")}
         with tempfile.TemporaryFile(dir=root) as out, tempfile.TemporaryFile(dir=root) as err:
-            with subprocess.Popen([binary, *operands], cwd=work, env=env,
+            with subprocess.Popen([binary, *argv], cwd=work, env=env,
                                   stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                   start_new_session=True, preexec_fn=limits) as process:
                 try:
@@ -194,6 +203,8 @@ def cases(path, full_path, native, oracle):
             ("cue-file", ["cue:", "somefile.cue"], False),
             ("cue-extensionless", ["cue:", "somefile"], True),
             ("cue-dot-extensionless", ["cue:", "./somefile"], True),
+            ("absolute-file", ["${WORK}${/}somefile.cue"], False),
+            ("cue-absolute-extensionless", ["cue:", "${WORK}${/}somefile"], True),
             ("json-file", ["json:", "somefile.cue"], False),
             ("json-extensionless", ["json:", "somefile"], True),
         ):

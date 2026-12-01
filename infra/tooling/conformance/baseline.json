@@ -1,8 +1,10 @@
 {
   "revision": "6d609d768f1686f9a3a2a20197cacdbb70e5c79d",
-  "adapterVersion": 6,
+  "adapterVersion": 7,
   "cases": {
     "cmd/cue/cmd/testdata/script/cmd_filetypes.txtar": {
+      "export-absolute-file": "pass",
+      "export-cue-absolute-extensionless": "pass",
       "export-cue-dot-extensionless": "pass",
       "export-cue-extensionless": "pass",
       "export-cue-file": "pass",
