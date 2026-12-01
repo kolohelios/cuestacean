@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 spec = importlib.util.spec_from_file_location("runner", sys.argv.pop(1))
@@ -47,6 +48,78 @@ class RunnerTests(unittest.TestCase):
         for result in ((0, b"{}", b""), (1, b"", b"missing file"), (1, b"{}", correct)):
             self.assertEqual(runner.compare(result, None, "trailing-json", "native")[0], "mismatch")
 
+    def test_explicit_json_negative_contracts(self):
+        for contract, oracle, native in (
+            ("invalid-json-file", b'invalid JSON for file "somefile": invalid character \'a\' looking for beginning of value:\n',
+             b"cuestacean: invalid JSON: expected value at line 1 column 1\n"),
+            ("trailing-json", b'invalid JSON for file "input-none.none": invalid character \'{\' after top-level value:\n',
+             b"cuestacean: invalid JSON: trailing characters at line 2 column 1\n"),
+        ):
+            for role, diagnostic in (("oracle", oracle), ("native", native)):
+                with self.subTest(contract=contract, role=role):
+                    self.assertEqual(runner.compare((1, b"", diagnostic), None, contract, role)[0], "pass")
+                    for result in (
+                        (0, b"", diagnostic), (1, b"{}", diagnostic),
+                        (1, b"", b"missing file"), (1, b"", b"unsupported JSON: input"),
+                        (1, b"", b"unsupported input format"),
+                        (1, b"", b"cuestacean: invalid JSON: trailing characters at line 2 column 1\n"
+                         if contract == "invalid-json-file" else
+                         b"cuestacean: invalid JSON: expected value at line 1 column 1\n"),
+                    ):
+                        self.assertEqual(runner.compare(result, None, contract, role)[0], "mismatch")
+
+    def test_explicit_json_archive_state(self):
+        path = self.directory / "fixture.txtar"
+        filetypes = (
+            b"! exec cue export json: somefile.cue\nstderr 'invalid JSON for file'\n"
+            b"cp somefile.cue somefile\n\n"
+            b"! exec cue export json: somefile\nstderr 'invalid JSON for file'\n"
+            b"-- somefile.cue --\na: 5\n-- untouched --\nretain me\n"
+        )
+        path.write_bytes(filetypes)
+        with patch.object(runner, "execute", return_value=("pass", "matched")) as execute:
+            rows = list(runner.cases(runner.CLI + "cmd_filetypes.txtar", path, None, None))
+            self.assertEqual([row[2][0] for row in rows[-3:]], ["pass", "pass", "harness-incompatible"])
+            self.assertEqual(execute.call_count, 2)
+            first, second = execute.call_args_list
+            self.assertEqual(first.args[2], ["export", "json:", "somefile.cue"])
+            self.assertEqual(second.args[2], ["export", "json:", "somefile"])
+            self.assertEqual(first.args[3], {"somefile.cue": b"a: 5\n", "untouched": b"retain me\n"})
+            self.assertEqual(second.args[3], {**first.args[3], "somefile": b"a: 5\n"})
+            self.assertEqual(first.args[5], "invalid-json-file")
+        # Missing/duplicate copy or a pre-existing destination is a setup error.
+        for malformed in (
+            filetypes.replace(b"cp somefile.cue somefile\n", b""),
+            filetypes.replace(b"cp somefile.cue somefile\n", b"cp somefile.cue somefile\n" * 2),
+            filetypes + b"-- somefile --\na: 5\n",
+            filetypes.replace(b"-- somefile.cue --", b"-- missing --"),
+        ):
+            path.write_bytes(malformed)
+            with patch.object(runner, "execute", return_value=("pass", "matched")):
+                rows = list(runner.cases(runner.CLI + "cmd_filetypes.txtar", path, None, None))
+                self.assertEqual(rows[-2][2][0], "error")
+        encoding = (
+            b"! exec cue export json: input-none.none\nstderr 'invalid JSON .* after top-level value'\n"
+            b"-- input-none.none --\n{}\n{}\n-- untouched --\nretain me\n"
+        )
+        path.write_bytes(encoding)
+        with patch.object(runner, "execute", return_value=("pass", "matched")) as execute:
+            rows = list(runner.cases(runner.CLI + "encoding_jsonl.txtar", path, None, None))
+            self.assertEqual(rows[-2][2][0], "pass")
+            self.assertEqual(execute.call_args.args[2], ["export", "json:", "input-none.none"])
+            self.assertEqual(execute.call_args.args[3], {"input-none.none": b"{}\n{}\n", "untouched": b"retain me\n"})
+            self.assertEqual(execute.call_args.args[5], "trailing-json")
+        for malformed in (
+            encoding.replace(b"-- input-none.none --", b"-- missing --"),
+            encoding.replace(b"json: input-none.none", b"input-none.none"),
+            encoding.split(b"-- input-none.none --")[0] + encoding,
+        ):
+            path.write_bytes(malformed)
+            with patch.object(runner, "execute") as execute:
+                rows = list(runner.cases(runner.CLI + "encoding_jsonl.txtar", path, None, None))
+                self.assertEqual(rows[-2][2][0], "error")
+                execute.assert_not_called()
+
     def test_concrete_vet_contracts(self):
         for result in ((0, b"{}", b""), (0, b"", b"warning"), (1, b"", b"missing file")):
             self.assertEqual(runner.compare(result, None, "silent", "native")[0], "mismatch")
@@ -77,7 +150,7 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.archive(archive)
         rows = list(runner.cases(runner.CLI + "encoding_jsonl.txtar", archive, None, None))
-        self.assertEqual([row[2][0] for row in rows], ["error", "error", "harness-incompatible"])
+        self.assertEqual([row[2][0] for row in rows], ["error", "error", "error", "harness-incompatible"])
 
 
 if __name__ == "__main__":
