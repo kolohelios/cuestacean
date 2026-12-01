@@ -226,6 +226,16 @@ def json_profile(rust, cue):
                  ["json:-"], ["input.JSON"]):
         expect_failure(run(rust, ["export", *args], data=b'0'),
                        b'cuestacean:', "only one explicit .json or literal json: -")
+    Path("typed-cue.json").write_bytes(b'answer: 42\n')
+    for tool in (cue, rust):
+        for args in (["cue:", "typed-cue.json"], ["cue:", "-"]):
+            proc = run(tool, ["export", *args], data=b"answer: 42\n")
+            require(proc.returncode == 0 and proc.stderr == b""
+                    and json.loads(proc.stdout) == {"answer": 42}, "explicit CUE overrides inference")
+    for args in (["cue:"], ["cue:", "--out=json", "-"], ["cue:", "json:", "-"],
+                 ["cue:", "-", "typed-cue.json"]):
+        expect_failure(run(rust, ["export", *args], data=b"42"), b"cuestacean:",
+                       "explicit CUE requires exactly one immediate operand")
     Path("input.cue").write_bytes(b'{"answer":42}')
     for args, stdin in ((["input.cue"], b'42'), (["-"], b'{"answer":42}')):
         expect_failure(run(rust, ["export", *args], data=stdin),

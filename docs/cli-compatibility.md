@@ -29,6 +29,7 @@ printf '40 + 2\n' | cuestacean export --out json -
 | Surface | Status |
 | --- | --- |
 | `export` with one explicit UTF-8 `.cue` file (case-sensitive suffix) or `-` for stdin | One supported expression or [ordinary fields with expression values](ordinary-file-fields.md). |
+| `export cue: FILE` or `export cue: -` | Parse one explicit file or stdin as CUE, regardless of file extension. This does not load packages. |
 | `export` with one explicit `.json` file or `json: -` for stdin | One [bounded JSON value](#explicit-json-input). Bare `-` still selects CUE. |
 | `export ./package`, `export` from a package directory, `vet -c ./package`, or bare `vet` | One [bounded local package](#local-packages) inside a CUE module. |
 | JSON on stdout | Default, or `--out json` / `--out=json`. `-o -`, `--outfile -`, and `--outfile=-` explicitly select stdout. |
