@@ -43,9 +43,16 @@ class RunnerTests(unittest.TestCase):
 
     def test_negative_contract(self):
         correct = b"cuestacean: invalid JSON: trailing characters at line 2 column 1\n"
-        self.assertEqual(runner.compare((1, b"", correct), None, True, "native")[0], "pass")
+        self.assertEqual(runner.compare((1, b"", correct), None, "trailing-json", "native")[0], "pass")
         for result in ((0, b"{}", b""), (1, b"", b"missing file"), (1, b"{}", correct)):
-            self.assertEqual(runner.compare(result, None, True, "native")[0], "mismatch")
+            self.assertEqual(runner.compare(result, None, "trailing-json", "native")[0], "mismatch")
+
+    def test_concrete_vet_contracts(self):
+        for result in ((0, b"{}", b""), (0, b"", b"warning"), (1, b"", b"missing file")):
+            self.assertEqual(runner.compare(result, None, "silent", "native")[0], "mismatch")
+        self.assertEqual(runner.compare((0, b"", b""), None, "silent", "native")[0], "pass")
+        self.assertEqual(runner.compare((0, b"", b""), None, "type-conflict", "native")[0], "mismatch")
+        self.assertEqual(runner.compare((1, b"", b"syntax error"), None, "type-conflict", "native")[0], "mismatch")
 
     def test_json_and_archive_guards(self):
         self.assertNotEqual(runner.exact_json(b"true"), runner.exact_json(b"1"))
