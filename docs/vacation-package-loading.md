@@ -23,7 +23,8 @@ aliases local to their declaring file, and returns the original buffers plus
 body offsets. It does not parse or rewrite those bodies. Malformed declarations
 report their source path and byte location rather than dropping a file.
 
-The bounded profile accepts `module: "path@vN"` and `language: version:
+The bounded profile accepts `module: "path@vN"` (or a domain-qualified
+`module: "path"` with implicit `@v0`) and `language: version:
 "vX.Y.Z"` (also with a braced language object), a named `package`, and single
 or grouped imports with optional aliases. Names are visible ASCII identifiers;
 paths are plain quoted ASCII components with no escapes, parent segments,

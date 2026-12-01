@@ -18,7 +18,7 @@ import tempfile
 CLI = "cmd/cue/cmd/testdata/script/"
 LANG = "cue/testdata/export/"
 LIMIT = 1 << 20
-ADAPTER_VERSION = 3
+ADAPTER_VERSION = 4
 UNADAPTED = {"file": "harness-incompatible"}
 
 
@@ -174,6 +174,25 @@ def cases(path, full_path, native, oracle):
             except (OSError, KeyError, ValueError, ArithmeticError, RecursionError):
                 result = "error", "upstream fixture or golden could not be loaded"
             yield case, "upstream-assertion+live-oracle", result
+        yield "remaining-script", None, ("harness-incompatible", "remaining script blocks are not adapted")
+    elif path == CLI + "cmd_filetypes.txtar":
+        for label, operand in (
+            ("file", "somefile.cue"),
+            ("dot-file", "./somefile.cue"),
+            ("package", "./somepkg"),
+            ("package-slash", "./somepkg/"),
+        ):
+            try:
+                script, members = archive(full_path)
+                directive = f"exec cue export {operand}\ncmp stdout export.golden\n".encode()
+                if (b"\n" + script).count(b"\n" + directive) != 1:
+                    raise ValueError("expected script assertion not found")
+                # The selected blocks precede the first state-changing command.
+                expected = exact_json(members["export.golden"])
+                result = execute(native, oracle, ["export", operand], members, expected)
+            except (OSError, KeyError, ValueError, ArithmeticError, RecursionError):
+                result = "error", "upstream filetype fixture or golden could not be loaded"
+            yield f"export-{label}", "upstream-assertion+live-oracle", result
         yield "remaining-script", None, ("harness-incompatible", "remaining script blocks are not adapted")
     elif path == CLI + "vet_trailing.txtar":
         for label in ("garbage", "mismatch"):

@@ -194,6 +194,31 @@ fn malformed_headers_duplicates_and_consumed_comment_errors() {
 }
 
 #[test]
+fn unversioned_domain_module_defaults_to_v0() {
+    let parse = |module| {
+        parse_module(&format!(
+            "module: \"{module}\"\nlanguage: version: \"v0.9.0\""
+        ))
+    };
+    assert_eq!(
+        parse("mod.test/example").unwrap(),
+        parse("mod.test/example@v0").unwrap()
+    );
+    assert_ne!(
+        parse("mod.test/example").unwrap(),
+        parse("mod.test/example@v1").unwrap()
+    );
+    for path in [
+        "plain/example",
+        "mod.test/../example",
+        "mod.test/example@1",
+        "mod.test@example",
+    ] {
+        assert!(parse(path).is_err(), "{path}");
+    }
+}
+
+#[test]
 fn rejected_module_syntax_and_out_of_profile_metadata() {
     for source in [
         "",
