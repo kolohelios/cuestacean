@@ -109,11 +109,15 @@ def compare(result, expected, contract, role):
         return "timeout", f"{role} timed out"
     if status < 0 or status > 1:
         return "error", f"{role} abnormal exit ({status})"
-    if contract in ("trailing-json", "type-conflict"):
+    if contract in ("trailing-json", "vet-trailing-json", "type-conflict"):
         patterns = {
             "trailing-json": (
                 rb"invalid JSON .* after top-level value",
                 rb"\Acuestacean: invalid JSON: trailing characters at line 2 column 1\n\Z",
+            ),
+            "vet-trailing-json": (
+                rb"invalid JSON.*after top-level value",
+                rb"\Acuestacean: invalid JSON: trailing characters at line 4 column 1\n\Z",
             ),
             "type-conflict": (
                 rb'\Aa: conflicting values "a" and 1 \(mismatched types string and int\):\n',
@@ -169,6 +173,24 @@ def cases(path, full_path, native, oracle):
                 result = "error", "upstream fixture or golden could not be loaded"
             yield case, "upstream-assertion+live-oracle", result
         yield "remaining-script", None, ("harness-incompatible", "remaining script blocks are not adapted")
+    elif path == CLI + "vet_trailing.txtar":
+        for label in ("garbage", "mismatch"):
+            operand = f"data-trailing-{label}.json"
+            try:
+                script, members = archive(full_path)
+                directive = (f"! exec cue vet schema.cue {operand}\n"
+                             "stderr 'invalid JSON.*after top-level value'\n").encode()
+                if (b"\n" + script).count(b"\n" + directive) != 1:
+                    raise ValueError("expected script assertion not found")
+                if "schema.cue" not in members or operand not in members:
+                    raise ValueError("missing staged operand")
+                args = ["vet", "schema.cue", operand]
+                # The preceding blocks are read-only; stage the intact archive.
+                result = execute(native, oracle, args, members, contract="vet-trailing-json")
+            except (OSError, KeyError, ValueError):
+                result = "error", "upstream vet fixture could not be loaded"
+            yield f"vet-trailing-{label}", "upstream-assertion+live-oracle", result
+        yield "remaining-script", None, ("harness-incompatible", "remaining script blocks are not adapted")
     elif path in (LANG + "000.txtar", LANG + "003.txtar"):
         try:
             preamble, members = archive(full_path)
@@ -186,7 +208,7 @@ def cases(path, full_path, native, oracle):
     elif path == CLI + "dotfile.txtar":
         yield "archive", None, ("unsupported", "directory export requires an enclosing cue.mod in Cuestacean")
     elif path == CLI + "issue425.txtar":
-        yield "archive", None, ("unsupported", "vet without -c and a top-level list schema are out of profile")
+        yield "archive", None, ("unsupported", "top-level list schema and data are out of profile")
     else:
         yield "file", None, ("harness-incompatible", "no adapter for this inventory file")
 
@@ -226,7 +248,7 @@ def main():
                 for case, evidence, (outcome, reason) in cases(path.as_posix(), full_path,
                                                                 args.native.resolve(), args.oracle.resolve()):
                     counts[outcome] += 1
-                    record = dict(formatVersion=1, revision=inv.PIN["revision"], adapterVersion=2,
+                    record = dict(formatVersion=1, revision=inv.PIN["revision"], adapterVersion=3,
                                   family=family, path=path.as_posix(), case=case, evidence=evidence,
                                   outcome=outcome, reason=reason)
                     print(json.dumps(record, sort_keys=True), file=output)
