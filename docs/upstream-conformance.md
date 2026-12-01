@@ -91,8 +91,15 @@ It compares every file's observed case IDs and outcomes with
 there must produce exactly one `file: harness-incompatible` result. The separate
 corpus inventory detects unaccounted upstream changes. Missing, extra, duplicate
 or reclassified results fail with the path and case ID; unexpected failures
-cannot be baselined. The build output contains the full report; GitHub artifact
-publication is a separate follow-up under #369.
+cannot be baselined. The build output contains the full report.
+
+On `main`, the separate **Upstream conformance report** workflow publishes
+`results.jsonl` and `summary.json` as the `upstream-conformance` artifact for
+30 days and shows the outcome counts in the run summary. It uses the same Nix
+check, not a second baseline. It runs on pushes to `main` and can be dispatched
+on `main` to republish. PRs still use the generated `cuestacean validate` gate;
+publication is not a new required check and failed builds do not publish a
+passing report.
 
 When adding coverage, review the baseline diff alongside adapter and fixture
 changes. Explain every classification change in the PR and link any deliberate

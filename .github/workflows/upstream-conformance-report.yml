@@ -1,0 +1,46 @@
+# Hand-authored reporting workflow; declared in .shaka/repo.cue.
+# The generated cuestacean validate workflow remains the required gate.
+name: Upstream conformance report
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  report:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@2559b44fed7d4fc978e8dd0e379661afb8b73590
+        with:
+          determinate: true
+          flakehub: true
+      - uses: DeterminateSystems/flakehub-cache-action@599f4b231216aed692532bc717021b9b0aafb35d # v3
+      - name: Build and stage the pinned report
+        shell: bash
+        run: |
+          report=$(nix build --no-link --print-out-paths ./infra/tooling#checks.x86_64-linux.upstream-conformance)
+          mkdir conformance-report
+          cp "$report/results.jsonl" "$report/summary.json" conformance-report/
+          {
+            printf '### Official CUE corpus: bounded native coverage\n\n'
+            printf 'Full per-case results are in the upstream-conformance artifact.\n\n'
+            printf '```json\n'
+            read -r summary < conformance-report/summary.json
+            printf '%s\n' "$summary"
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: upstream-conformance
+          path: conformance-report/
+          if-no-files-found: error
+          retention-days: 30

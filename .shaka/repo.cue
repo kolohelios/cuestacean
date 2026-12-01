@@ -10,6 +10,7 @@ package repopolicy
 		autoMerge:           true
 	}
 	issues: true
+	handAuthoredWorkflows: ["upstream-conformance-report.yml"]
 	branchProtection: {
 		requiredChecks: ["cuestacean validate"]
 		strictStatusChecks: false
