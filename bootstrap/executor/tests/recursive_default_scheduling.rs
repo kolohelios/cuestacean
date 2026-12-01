@@ -650,6 +650,9 @@ fn flat_compatibility_and_old_private_api_controls_do_not_widen_visibility() {
     assert!(old.work > 0);
     let input = [nested(M, M, M, D, &[(3, D, D), (1, N, N)]).0];
     let r = batch_defaults::execute(&input, 4096).expect("unchanged nested primitive");
+    let audit = batch_defaults::execute_audited(&input, 4096).expect("nested primitive audit");
+    assert_eq!(audit.report.results, r.results);
+    assert!(audit.report.work > r.work);
     assert!(r.has_non_maybe && r.work > 0 && r.left_drops && !r.right_drops);
     assert_eq!(
         r.results,
