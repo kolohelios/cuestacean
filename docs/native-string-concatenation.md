@@ -1,5 +1,10 @@
 # Bounded native string concatenation prerequisite (#276)
 
+> **Historical delivery record.** The bounded concatenation slice shipped in
+> [PR #277](https://github.com/kolohelios/cuestacean/pull/277). The pause and
+> pending release gates below predate that merge. See the [bootstrap
+> checkpoint](bootstrap-status.md) for the current production boundary.
+
 ## Fresh scope and authority
 
 Baseline main `3589d6a5b91f3e7acfd07604c019548135815d80` (#275).
