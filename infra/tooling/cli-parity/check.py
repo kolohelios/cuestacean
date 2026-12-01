@@ -600,7 +600,8 @@ def vet_profile(rust, cue):
 
     files('age:int', '{"age":0}')
     native(b"no enclosing cue.mod/module.cue", "bare vet requires a local module", ["vet"])
-    for args in (["vet", str(schema), str(data)],
+    native(None, "implicit concrete vet", ["vet", str(schema), str(data)])
+    for args in (["vet", str(data), str(schema)],
                  ["vet", "-c=false", str(schema), str(data)],
                  ["vet", "-c=true", str(schema), str(data)],
                  ["vet", str(schema), "-c", str(data)],

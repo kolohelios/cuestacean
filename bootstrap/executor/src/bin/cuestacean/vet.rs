@@ -13,7 +13,7 @@ const GRAMMAR: &str = include_str!(concat!(
     env!("CUESTACEAN_BOOTSTRAP_JSON"),
     "/vet-grammar.json"
 ));
-const USAGE: &str = "usage: cuestacean vet -c schema.cue data.json";
+const USAGE: &str = "usage: cuestacean vet [-c] schema.cue data.json";
 
 #[derive(Debug)]
 pub(super) enum Error {
@@ -121,12 +121,15 @@ impl fmt::Display for Error {
 
 fn arguments(args: impl Iterator<Item = OsString>) -> Result<(OsString, OsString), Error> {
     let mut args = args;
-    if args.next().as_deref() != Some(OsStr::new("vet"))
-        || args.next().as_deref() != Some(OsStr::new("-c"))
-    {
+    if args.next().as_deref() != Some(OsStr::new("vet")) {
         return Err(Error::Usage);
     }
-    let schema = args.next().ok_or(Error::Usage)?;
+    let first = args.next().ok_or(Error::Usage)?;
+    let schema = if first == "-c" {
+        args.next().ok_or(Error::Usage)?
+    } else {
+        first
+    };
     let data = args.next().ok_or(Error::Usage)?;
     if args.next().is_some()
         || Path::new(&schema).extension() != Some(OsStr::new("cue"))
@@ -705,12 +708,15 @@ mod tests {
         for args in [
             vec!["vet", "-c", "schema.cue", "data.json"],
             vec!["vet", "-c", "./-schema.cue", "./-data.json"],
+            vec!["vet", "schema.cue", "data.json"],
+            vec!["vet", "./-schema.cue", "./-data.json"],
         ] {
             assert!(arguments(args.into_iter().map(OsString::from)).is_ok());
         }
         for args in [
             vec!["vet"],
-            vec!["vet", "schema.cue", "data.json"],
+            vec!["vet", "data.json", "schema.cue"],
+            vec!["vet", "-schema.cue", "data.json"],
             vec!["vet", "-c=false", "schema.cue", "data.json"],
             vec!["vet", "-c", "schema.CUE", "data.json"],
             vec!["vet", "-c", "schema.cue", "data.JSON"],
