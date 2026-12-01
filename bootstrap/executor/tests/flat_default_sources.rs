@@ -563,14 +563,16 @@ fn imported_batch_primitive_remains_independent_and_nested_is_not_flat_source() 
         r.results,
         vec![Leaf { value: 3, mode: D }, Leaf { value: 1, mode: N }]
     );
+    let malformed = [Trial {
+        body: Body::Nested(vec![]),
+        ..input[0].clone()
+    }];
     assert!(matches!(
-        batch_defaults::execute(
-            &[Trial {
-                body: Body::Nested(vec![]),
-                ..input[0].clone()
-            }],
-            4096
-        ),
+        batch_defaults::execute(&malformed, 4096),
+        Err(Error::Unsupported(_))
+    ));
+    assert!(matches!(
+        batch_defaults::execute_audited(&malformed, 4096),
         Err(Error::Unsupported(_))
     ));
     // The flat IR has no way to express the preserved nested #176/#186/#188
