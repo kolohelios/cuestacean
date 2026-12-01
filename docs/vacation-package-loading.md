@@ -187,8 +187,12 @@ constraint. Each supplied position charges the entry refinement budget. Empty
 lists sum to zero, and the exact sum must fit signed 64 bits. A provider field may
 combine these sums, the bounded products above, and integer member selectors
 in an addition expression at most two additions deep. Addition and multiplication
-keep their original grouping and run in the generated evaluator. Filters, general
-comprehensions, and computed dependent bounds remain outside this profile. Entry-package fields, scalar provider
+keep their original grouping and run in the generated evaluator. A repeated field in an outer provider record may pair such an addition
+with `<=limit`, where `limit` is a distinct, unquoted integer sibling supplied
+by the candidate. Both declaration orders are accepted. The linker charges
+the inserted conjunction, and the generated evaluator checks the bound and
+any supplied result. Other repeated-field forms, general comprehensions, and
+computed threshold expressions remain outside this profile. Entry-package fields, scalar provider
 definitions, and fields of inline provider records can call `list.Sum` with a
 fixed list of signed 64-bit integer literals, including an empty list. The
 import and alias are file-local. A provider record field that shadows the alias

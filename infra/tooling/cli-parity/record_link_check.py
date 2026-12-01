@@ -163,6 +163,29 @@ def _check(rust, cue, *, native_controls):
             install(fixture('x: ' + meet(json.dumps(data)), combined.replace(' + extra.cost +', ' + ' + replaced + ' +')))
             probe("unsupported combined arithmetic", tools=(rust,), marker=b"unsupported record definition")
 
+        sum_expr = 'base.cost * multiplier + extra.cost + sums.Sum([for row in items {row.cost}])'
+        for declarations in (
+            f'result: {sum_expr}, result: <=budget',
+            f'result: <=budget, result: {sum_expr}',
+        ):
+            bounded = combined.replace(f'result: {sum_expr}', f'budget: int, {declarations}')
+            for reverse in (False, True):
+                install(fixture('x: ' + meet(json.dumps(dict(data, budget=23)), reverse), bounded))
+                probe(('inclusive computed bound', reverse, declarations),
+                      {'x': dict(data, budget=23, result=23)})
+                install(fixture('x: ' + meet(json.dumps(dict(data, budget=22)), reverse), bounded))
+                probe(('over computed bound', reverse, declarations),
+                      marker=(b'conflicting integer bounds', b'out of bound'))
+                install(fixture('x: ' + meet(json.dumps(dict(data, budget=25, result=24)), reverse), bounded))
+                probe('supplied computation conflict',
+                      marker=(b'conflicting integer values', b'conflicting values'))
+            install(fixture('x: ' + meet(json.dumps(data)), bounded))
+            probe('missing computed bound input', tools=(rust,), marker=b'computed bound requires a supplied integer')
+        for invalid in ('result: <=missing', 'result: >=budget', 'result: <=budget, result: <=budget'):
+            install(fixture('x: ' + meet(json.dumps(dict(data, budget=23))),
+                            combined.replace(f'result: {sum_expr}', f'budget: int, result: {sum_expr}, {invalid}')))
+            probe('unsupported computed bound', tools=(rust,), marker=b'unsupported record definition')
+
         for product in ("rate.cents * units", "units * rate.cents"):
             provider = '#Room: {rate: {cents: int}, units: int, subtotal: ' + product + '}'
             for reverse in (False, True):

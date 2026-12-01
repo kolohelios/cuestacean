@@ -93,6 +93,12 @@ impl Linker {
             let mut definitions = BTreeMap::new();
             for (name, (tree, location)) in &raw {
                 let mut tree = tree.clone();
+                nodes += merge_computed_bounds(&mut tree);
+                if nodes > parser::PROVIDER_NODE_LIMIT {
+                    return Err(format!(
+                        "{location}: provider exceeds 128 expression nodes after computed bound merge"
+                    ));
+                }
                 let mut scope = BoundScope::collect(&mut tree)
                     .map_err(|error| format!("{location}: definition {name}: {error}"))?;
                 expand_named_tails(
@@ -517,6 +523,55 @@ fn link_provider_fields(
     Ok(())
 }
 
+// Merge only a computed addition and a sibling upper bound in the same
+// outer definition. Other repeated declarations still fail record admission.
+fn merge_computed_bounds(tree: &mut Value) -> usize {
+    if tree["kind"] != "packageRecord" {
+        return 0;
+    }
+    let Some(fields) = tree["fields"].as_array_mut() else {
+        return 0;
+    };
+    let mut prior = BTreeMap::new();
+    let mut removed = BTreeSet::new();
+    for index in 0..fields.len() {
+        let Some(name) = fields[index]["name"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let Some(first) = prior.insert(name, index) else {
+            continue;
+        };
+        let current = &fields[index]["value"];
+        let earlier = &fields[first]["value"];
+        let upper = |value: &Value| {
+            value["kind"] == "packageFieldBound" && value["operator"] == "upperBound"
+        };
+        let bound_first = upper(earlier) && current["kind"] == "add";
+        if !(bound_first || earlier["kind"] == "add" && upper(current)) {
+            continue;
+        }
+        let earlier = std::mem::take(&mut fields[first]["value"]);
+        let current = std::mem::take(&mut fields[index]["value"]);
+        let (bound, expression) = if bound_first {
+            (earlier, current)
+        } else {
+            (current, earlier)
+        };
+        fields[first]["value"] = serde_json::json!({
+            "kind": "linkedComputedBound", "expression": expression,
+            "bound": bound, "boundFirst": bound_first,
+        });
+        removed.insert(index);
+    }
+    let mut index = 0;
+    fields.retain(|_| {
+        let keep = !removed.contains(&index);
+        index += 1;
+        keep
+    });
+    removed.len()
+}
+
 fn record(tree: &Value) -> bool {
     matches!(
         tree["kind"].as_str(),
@@ -860,6 +915,17 @@ fn definition_nodes(tree: &Value, typed_lists: bool) -> Option<usize> {
                 4 // Product, selector, and two field references.
             } else if field["kind"] == "add" {
                 addition_nodes(field, &fields, 2)?
+            } else if field["kind"] == "linkedComputedBound" {
+                let sibling = field["bound"]["name"].as_str()?;
+                if name == &sibling
+                    || integer_bound_chain(fields.get(sibling)?) != Some(true)
+                    || tree["quotedFields"]
+                        .as_array()
+                        .is_some_and(|labels| labels.iter().any(|label| label == sibling))
+                {
+                    return None;
+                }
+                2 + addition_nodes(&field["expression"], &fields, 2)?
             } else if excluded_string(field).is_some() {
                 3
             } else if let Some(choices) = field_string_choices(field) {
@@ -1086,6 +1152,27 @@ fn plan_record<'a>(
             added.nodes += usize::from(datum.is_some());
             RecordPlan::Computed(
                 plan_addition(schema, &supplied, &field_path, added, 2)?,
+                datum,
+            )
+        } else if schema["kind"] == "linkedComputedBound" {
+            let sibling = schema["bound"]["name"]
+                .as_str()
+                .ok_or("missing computed bound source")?;
+            let threshold = supplied
+                .get(sibling)
+                .filter(|value| value["kind"] == "integer")
+                .and_then(|value| value["value"].as_i64())
+                .ok_or_else(|| format!("computed bound requires a supplied integer: {sibling}"))?;
+            added.nodes += usize::from(datum.is_some());
+            let value = plan_addition(&schema["expression"], &supplied, &field_path, added, 2)?;
+            let bound = ast::integer("upperBound".into(), "value".into(), threshold);
+            let (left, right) = if schema["boundFirst"] == true {
+                (bound, value)
+            } else {
+                (value, bound)
+            };
+            RecordPlan::Computed(
+                ast::binary("unify".into(), "left".into(), "right".into(), left, right),
                 datum,
             )
         } else {
