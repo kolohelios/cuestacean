@@ -79,7 +79,9 @@ class RunnerTests(unittest.TestCase):
         path.write_bytes(filetypes)
         with patch.object(runner, "execute", return_value=("pass", "matched")) as execute:
             rows = list(runner.cases(runner.CLI + "cmd_filetypes.txtar", path, None, None))
-            self.assertEqual([row[2][0] for row in rows[-3:]], ["pass", "pass", "harness-incompatible"])
+            outcomes = {row[0]: row[2][0] for row in rows}
+            self.assertEqual(outcomes["reject-json-file"], "pass")
+            self.assertEqual(outcomes["reject-json-extensionless"], "pass")
             self.assertEqual(execute.call_count, 2)
             first, second = execute.call_args_list
             self.assertEqual(first.args[2], ["export", "json:", "somefile.cue"])
@@ -97,7 +99,8 @@ class RunnerTests(unittest.TestCase):
             path.write_bytes(malformed)
             with patch.object(runner, "execute", return_value=("pass", "matched")):
                 rows = list(runner.cases(runner.CLI + "cmd_filetypes.txtar", path, None, None))
-                self.assertEqual(rows[-2][2][0], "error")
+                outcomes = {row[0]: row[2][0] for row in rows}
+                self.assertEqual(outcomes["reject-json-extensionless"], "error")
         encoding = (
             b"! exec cue export json: input-none.none\nstderr 'invalid JSON .* after top-level value'\n"
             b"-- input-none.none --\n{}\n{}\n-- untouched --\nretain me\n"
@@ -128,6 +131,24 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(runner.compare((1, b"", diagnostic), None, contract, "native")[0], "pass")
             for result in ((1, b"", b"export requires exactly one input\n"), (1, b"{}", diagnostic)):
                 self.assertEqual(runner.compare(result, None, contract, "native")[0], "mismatch")
+
+    def test_file_as_package_requires_original_copy(self):
+        path = self.directory / "fixture.txtar"
+        fixture = (b"cp somefile.cue somefile\n! exec cue export ./somefile\n"
+                   b"stderr '\\./somefile is a file and not a package directory'\n"
+                   b"-- somefile.cue --\na: 5\n-- cue.mod/module.cue --\nmodule: \"x.test\"\n")
+        for data, outcome in ((fixture, "pass"), (fixture.split(b"\n", 1)[1], "error")):
+            path.write_bytes(data)
+            with patch.object(runner, "execute", return_value=("pass", "matched")) as execute:
+                rows = {row[0]: row[2][0] for row in runner.filetype_package_cases(path, None, None)}
+                self.assertEqual(rows["reject-relative-file-as-package"], outcome)
+                if outcome == "pass":
+                    self.assertEqual(execute.call_args.args[2], ["export", "./somefile"])
+                    self.assertEqual(execute.call_args.args[3]["somefile"], b"a: 5\n")
+                else:
+                    execute.assert_not_called()
+        result = (1, b"", b"cuestacean: no enclosing cue.mod/module.cue\n")
+        self.assertEqual(runner.compare(result, None, "file-as-package", "native")[0], "mismatch")
 
     def test_absolute_work_operands(self):
         tool = self.binary("absolute", """

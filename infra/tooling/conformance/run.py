@@ -18,7 +18,7 @@ import tempfile
 CLI = "cmd/cue/cmd/testdata/script/"
 LANG = "cue/testdata/export/"
 LIMIT = 1 << 20
-ADAPTER_VERSION = 8
+ADAPTER_VERSION = 9
 WORK_FILE_OPERANDS = {"${WORK}${/}somefile.cue": "somefile.cue", "${WORK}${/}somefile": "somefile"}
 UNADAPTED = {"file": "harness-incompatible"}
 
@@ -121,7 +121,7 @@ def compare(result, expected, contract, role):
     if status < 0 or status > 1:
         return "error", f"{role} abnormal exit ({status})"
     if contract in ("empty-file-name", "unknown-filetype", "invalid-json-file",
-                    "trailing-json", "vet-trailing-json", "type-conflict"):
+                    "trailing-json", "vet-trailing-json", "type-conflict", "file-as-package"):
         patterns = {
             "empty-file-name": (rb"\Aempty file name\n\Z", rb"\Acuestacean: empty file name\n\Z"),
             "unknown-filetype": (rb"\Aunknown filetype date\n\Z",
@@ -137,6 +137,10 @@ def compare(result, expected, contract, role):
             "vet-trailing-json": (
                 rb"invalid JSON.*after top-level value",
                 rb"\Acuestacean: invalid JSON: trailing characters at line 4 column 1\n\Z",
+            ),
+            "file-as-package": (
+                rb"\A\./somefile is a file and not a package directory\n\Z",
+                rb"\Acuestacean: expected a directory and relative target: [^\n]+/work/somefile\n\Z",
             ),
             "type-conflict": (
                 rb'\Aa: conflicting values "a" and 1 \(mismatched types string and int\):\n',
@@ -243,7 +247,7 @@ def cases(path, full_path, native, oracle):
             except (OSError, KeyError, ValueError, ArithmeticError, RecursionError):
                 result = "error", "upstream filetype fixture or golden could not be loaded"
             yield f"{'reject' if error_contract else 'export'}-{label}", "upstream-assertion+live-oracle", result
-        yield "remaining-script", None, ("harness-incompatible", "remaining script blocks are not adapted")
+        yield from filetype_package_cases(full_path, native, oracle)
     elif path == CLI + "vet_trailing.txtar":
         for label in ("garbage", "mismatch"):
             operand = f"data-trailing-{label}.json"
@@ -282,6 +286,38 @@ def cases(path, full_path, native, oracle):
         yield "archive", None, ("unsupported", "top-level list schema and data are out of profile")
     else:
         yield "file", None, ("harness-incompatible", "no adapter for this inventory file")
+
+
+def filetype_package_cases(path, native, oracle):
+    # The upstream script tests both POSIX and Windows diagnostics for the
+    # absolute operands. Neither branch is a native conformance claim.
+    absolute = "absolute package rejection diagnostics are not implemented"
+    for label, operand, copied, reason in (
+        ("absolute-package", "${WORK}${/}somepkg", False, absolute),
+        ("absolute-package-slash", "${WORK}${/}somepkg${/}", False, absolute),
+        ("bare-extensionless", "somefile", True, "standard-library package lookup is not supported"),
+        ("relative-file-as-package", "./somefile", True, None),
+        ("absolute-extensionless", "${WORK}${/}somefile", True, absolute),
+    ):
+        try:
+            script, members = archive(path)
+            command = f"! exec cue export {operand}".encode()
+            if reason is None:
+                command += b"\nstderr '\\./somefile is a file and not a package directory'"
+            blocks = (b"\n" + script).split(b"\n" + command + b"\n")
+            if len(blocks) != 2 or blocks[0].splitlines().count(b"cp somefile.cue somefile") != int(copied):
+                raise ValueError("unexpected package assertion or copy")
+            if "somefile" in members or "cue.mod/module.cue" not in members:
+                raise ValueError("unexpected package fixture layout")
+            if copied:
+                members["somefile"] = members["somefile.cue"]
+            elif "somepkg/somefile.cue" not in members:
+                raise ValueError("missing package fixture")
+            result = (("unsupported", reason) if reason else
+                      execute(native, oracle, ["export", operand], members, contract="file-as-package"))
+        except (OSError, KeyError, ValueError):
+            result = "error", "upstream package operand fixture could not be loaded"
+        yield f"reject-{label}", None if reason else "upstream-assertion+live-oracle", result
 
 
 def concrete_vet(path, native, oracle, conflict):
