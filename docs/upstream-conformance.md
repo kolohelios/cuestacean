@@ -44,7 +44,7 @@ record the revision and original paths, and mark modifications.
 | `subsystem-fixture` | 60 / 964 | Parser, formatter, module loading, encodings, standard library, tooling and other test trees. Fixture formats include txtar, CUE, JSON, protobuf, WASM and assorted inputs. Adapt only where the harness and expected result are understood. | Some need module/registry fixtures, generators, native tooling, embedded WASM, or Go-specific APIs. |
 | `upstream-infrastructure` | 2 / 8 | `internal/_e2e/testdata` and upstream workflow definitions. Infrastructure evidence, not standalone Cuestacean tests. | External repositories or registries, credentials, Docker, and upstream CI infrastructure. Do not run as part of the offline runner. |
 
-## Initial runner (adapter v1)
+## Current runner (adapter v2)
 
 ```sh
 nix build --no-link --print-out-paths ./infra/tooling#checks.x86_64-linux.upstream-conformance
@@ -64,13 +64,17 @@ stdin. Each invocation has a five-second timeout and 1 MiB per output file.
   The malformed input must fail specifically for a trailing top-level value.
 - `cue/testdata/export/{000,003}.txtar`: publish the unchanged `in.cue` through
   `export` using the literal expectation and live upstream executable. This
-  does not claim parity with upstream internal evaluator dump modes.
+  also checks silent `vet -c in.cue` on those inputs. The unchanged
+  `resolve/023_correct_error_messages.txtar` source must fail concrete vet with
+  a string–integer conflict, not a parser or setup error. These commands are
+  adaptations of language fixtures, not original upstream CLI script blocks,
+  and do not claim parity with internal evaluator dump modes.
 - `dotfile.txtar` and `issue425.txtar` name specific unsupported directory-export
-  and vet forms. No vet case is executed in this slice.
+  and vet forms.
 
 Every inventoried file gets a row, with explicit subcase rows and a remainder
-row for the partially adapted script. The current result is 4 passes, 2 known
-unsupported cases and 2,002 harness-incompatible rows. Unadapted files have not
+row for the partially adapted script. The current result is 7 passes, 2 known
+unsupported cases and 2,001 harness-incompatible rows. Unadapted files have not
 been expanded into individual Go subtests or script blocks. These are accounting
 counts, not an upstream coverage percentage. Native mismatch, unexpected oracle
 results, setup errors and timeouts make the check fail.

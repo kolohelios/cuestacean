@@ -191,6 +191,13 @@ fn run() -> Result<(), String> {
             [_, concrete, input] if concrete == "-c" && package_path(input) => {
                 return package::value(Path::new(input)).map(|_| ());
             }
+            [_, concrete, input]
+                if concrete == "-c"
+                    && !input.as_encoded_bytes().starts_with(b"-")
+                    && Path::new(input).extension() == Some(OsStr::new("cue")) =>
+            {
+                return cue_value(input).map(|_| ());
+            }
             _ => return vet::run(values.into_iter()).map_err(|error| error.to_string()),
         }
     }

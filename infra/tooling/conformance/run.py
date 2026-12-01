@@ -103,18 +103,30 @@ def invoke(binary, operands, files, timeout=5):
             return status, out.read(LIMIT), err.read(LIMIT)
 
 
-def compare(result, expected, negative, role):
+def compare(result, expected, contract, role):
     status, out, err = result
     if status is None:
         return "timeout", f"{role} timed out"
     if status < 0 or status > 1:
         return "error", f"{role} abnormal exit ({status})"
-    if negative:
-        diagnostic = (rb"invalid JSON .* after top-level value" if role == "oracle"
-                      else rb"^cuestacean: invalid JSON: trailing characters at line 2 column 1\n$")
+    if contract in ("trailing-json", "type-conflict"):
+        patterns = {
+            "trailing-json": (
+                rb"invalid JSON .* after top-level value",
+                rb"\Acuestacean: invalid JSON: trailing characters at line 2 column 1\n\Z",
+            ),
+            "type-conflict": (
+                rb'\Aa: conflicting values "a" and 1 \(mismatched types string and int\):\n',
+                rb"\Acuestacean: conflicting value types\n\Z",
+            ),
+        }
+        diagnostic = patterns[contract][role == "native"]
         if status != 1 or out or not re.search(diagnostic, err):
-            return "mismatch", f"{role} did not reject the trailing JSON value as expected"
-    else:
+            return "mismatch", f"{role} did not reject with the expected {contract} diagnostic"
+    elif contract == "silent":
+        if status or out or err:
+            return "mismatch", f"{role} did not vet successfully and silently"
+    elif contract == "json": 
         if status or err:
             return "mismatch", f"{role} did not export successfully with empty stderr"
         try:
@@ -122,15 +134,17 @@ def compare(result, expected, negative, role):
                 return "mismatch", f"{role} JSON differs from independent expectation"
         except (ValueError, ArithmeticError, RecursionError):
             return "mismatch", f"{role} output is not strict JSON"
+    else:
+        raise ValueError("unknown result contract")
     return "pass", "matched exit, stdout and stderr contract"
 
 
-def execute(native, oracle, operands, files, expected=None, negative=False, timeout=5):
+def execute(native, oracle, operands, files, expected=None, contract="json", timeout=5):
     try:
-        result = compare(invoke(oracle, operands, files, timeout), expected, negative, "oracle")
+        result = compare(invoke(oracle, operands, files, timeout), expected, contract, "oracle")
         if result[0] != "pass":
             return ("error", result[1]) if result[0] == "mismatch" else result
-        return compare(invoke(native, operands, files, timeout), expected, negative, "native")
+        return compare(invoke(native, operands, files, timeout), expected, contract, "native")
     except (OSError, ValueError, subprocess.SubprocessError):
         return "error", "fixture setup or execution failed"
 
@@ -150,7 +164,7 @@ def cases(path, full_path, native, oracle):
                     raise ValueError("expected script assertion not found")
                 expected = exact_json(members[golden]) if golden else None
                 result = execute(native, oracle, ["export", operand],
-                                 {operand: members[operand]}, expected, golden is None)
+                                 {operand: members[operand]}, expected, "json" if golden else "trailing-json")
             except (OSError, KeyError, ValueError, ArithmeticError, RecursionError):
                 result = "error", "upstream fixture or golden could not be loaded"
             yield case, "upstream-assertion+live-oracle", result
@@ -166,12 +180,29 @@ def cases(path, full_path, native, oracle):
         except (OSError, KeyError, ValueError):
             result = "error", "upstream evaluator source could not be loaded"
         yield "in.cue:export", "literal-expectation+live-oracle", result
+        yield "in.cue:vet-concrete", "literal-expectation+live-oracle", concrete_vet(full_path, native, oracle, False)
+    elif path == "cue/testdata/resolve/023_correct_error_messages.txtar":
+        yield "in.cue:vet-concrete", "type-conflict-expectation+live-oracle", concrete_vet(full_path, native, oracle, True)
     elif path == CLI + "dotfile.txtar":
         yield "archive", None, ("unsupported", "directory export requires an enclosing cue.mod in Cuestacean")
     elif path == CLI + "issue425.txtar":
         yield "archive", None, ("unsupported", "vet without -c and a top-level list schema are out of profile")
     else:
         yield "file", None, ("harness-incompatible", "no adapter for this inventory file")
+
+
+def concrete_vet(path, native, oracle, conflict):
+    try:
+        preamble, members = archive(path)
+        expected_preamble = b"#name: correct error messages\n#evalPartial\n" if conflict else b""
+        if preamble.strip() != expected_preamble.strip() or {
+            name for name in members if name.endswith(".cue")
+        } != {"in.cue"}:
+            raise ValueError("unexpected evaluator setup")
+        return execute(native, oracle, ["vet", "-c", "in.cue"], {"in.cue": members["in.cue"]},
+                       contract="type-conflict" if conflict else "silent")
+    except (OSError, KeyError, ValueError):
+        return "error", "upstream evaluator source could not be loaded"
 
 
 def main():
@@ -195,7 +226,7 @@ def main():
                 for case, evidence, (outcome, reason) in cases(path.as_posix(), full_path,
                                                                 args.native.resolve(), args.oracle.resolve()):
                     counts[outcome] += 1
-                    record = dict(formatVersion=1, revision=inv.PIN["revision"], adapterVersion=1,
+                    record = dict(formatVersion=1, revision=inv.PIN["revision"], adapterVersion=2,
                                   family=family, path=path.as_posix(), case=case, evidence=evidence,
                                   outcome=outcome, reason=reason)
                     print(json.dumps(record, sort_keys=True), file=output)

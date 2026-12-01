@@ -35,6 +35,7 @@ printf '40 + 2\n' | cuestacean export --out json -
 | Argument order | Supported options may precede or follow the input. Use `--` to end option parsing. Duplicate options and multiple inputs are rejected. |
 | Field selection | `-e path`, `--expression path`, or `--expression=path` selects a value along a field and list-index path through fully concrete data. |
 | Other `export` options | Unsupported, including `--escape`, `--force`, injection, `--list`, `--merge`, `--name`, package/path/schema flags, protobuf options, `--with-context`, and global error/ignore/simplify flags. Non-JSON formats and output files are unsupported. |
+| `vet -c file.cue` | Check concreteness in the same bounded CUE file profile as `export`, with no stdout. No stdin or schema-selection flags. |
 | `vet -c schema.cue data.json` | Validate one JSON object against a [scalar, closed-record, and list schema](#vet-schemas). |
 | Other commands | Unsupported: `cmd`, `completion`, `def`, `eval`, `fix`, `fmt`, `get`, `help`, `import`, `login`, `mod`, `trim`, `version`. |
 
