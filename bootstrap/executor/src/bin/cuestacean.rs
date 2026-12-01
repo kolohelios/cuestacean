@@ -463,11 +463,11 @@ mod tests {
             );
         }
         for input in ["-", "file.cue"] {
-            assert!(
-                !arguments(&["export", input])
+            assert_eq!(
+                arguments(&["export", input])
                     .expect("existing CUE route")
-                    .format
-                    == InputFormat::Json
+                    .format,
+                InputFormat::Inferred
             );
         }
         for args in [
