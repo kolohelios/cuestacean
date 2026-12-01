@@ -1,0 +1,21 @@
+{
+  "revision": "6d609d768f1686f9a3a2a20197cacdbb70e5c79d",
+  "adapterVersion": 3,
+  "cases": {
+    "cmd/cue/cmd/testdata/script/dotfile.txtar": {"archive": "unsupported"},
+    "cmd/cue/cmd/testdata/script/encoding_jsonl.txtar": {
+      "export-input-one": "pass",
+      "reject-input-many": "pass",
+      "remaining-script": "harness-incompatible"
+    },
+    "cmd/cue/cmd/testdata/script/issue425.txtar": {"archive": "unsupported"},
+    "cmd/cue/cmd/testdata/script/vet_trailing.txtar": {
+      "remaining-script": "harness-incompatible",
+      "vet-trailing-garbage": "pass",
+      "vet-trailing-mismatch": "pass"
+    },
+    "cue/testdata/export/000.txtar": {"in.cue:export": "pass", "in.cue:vet-concrete": "pass"},
+    "cue/testdata/export/003.txtar": {"in.cue:export": "pass", "in.cue:vet-concrete": "pass"},
+    "cue/testdata/resolve/023_correct_error_messages.txtar": {"in.cue:vet-concrete": "pass"}
+  }
+}

@@ -83,6 +83,24 @@ been expanded into individual Go subtests or script blocks. These are accounting
 counts, not an upstream coverage percentage. Native mismatch, unexpected oracle
 results, setup errors and timeouts make the check fail.
 
+## Required baseline gate
+
+The `upstream-conformance` check runs in the pinned Shaka validation workflow.
+It compares every file's observed case IDs and outcomes with
+[`baseline.json`](../infra/tooling/conformance/baseline.json). Files not listed
+there must produce exactly one `file: harness-incompatible` result. The separate
+corpus inventory detects unaccounted upstream changes. Missing, extra, duplicate
+or reclassified results fail with the path and case ID; unexpected failures
+cannot be baselined. The build output contains the full report; GitHub artifact
+publication is a separate follow-up under #369.
+
+When adding coverage, review the baseline diff alongside adapter and fixture
+changes. Explain every classification change in the PR and link any deliberate
+loss of coverage to a follow-up. For a new upstream pin, verify source provenance,
+review inventory changes and affected expectations, and rerun both sandbox checks
+before updating the baseline revision or adapter version. Do not regenerate the
+baseline from native results as a way to make a failed run pass.
+
 ## Runner result contract
 
 1. Enumerate the pinned inventory. Start with offline, self-contained CLI
