@@ -236,7 +236,13 @@ fn actual_final_comparisons_and_promotion_keep_first_origin() {
         (vec![(false, 1), (true, 1), (false, 2)], "1|*1|2", N, D),
         (vec![(true, 1), (false, 1), (false, 2)], "*1|1|2", D, N),
     ] {
-        let trace = observe(g(&xs), source, "T:1");
+        let ir = g(&xs);
+        let native = recursive_default_scheduling::execute(&ir, 4096).expect("authored flat IR");
+        let audit = batch_defaults::execute_audited(&native.batches[0].trials, 4096)
+            .expect("audit authored trials before observing upstream");
+        assert_eq!(audit.appends[1].index, 0);
+        assert!(audit.appends[1].coalesced);
+        let trace = observe(ir, source, "T:1");
         assert_eq!(
             trace["batches"][0]["phase"],
             phase("finalize", duplicate_events(first, second, "final"))
