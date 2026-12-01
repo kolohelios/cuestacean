@@ -37,6 +37,11 @@ nix develop ./infra/tooling --command cargo test \
   --test native_coalescing_audit
 ```
 
+The four batch, flat, recursive, and equality targets share scratch allocation
+and process isolation through [`research_oracle.rs`](../executor/tests/support/research_oracle.rs).
+Each caller owns its trace assertions and expected values. The audited-promotion
+primitive regression lives in `batch_defaults`.
+
 The Nix executor check keeps the research tests in required validation. The
 full developer shell and the executor checks provide `CUESTACEAN_DEMAND_POLICIES`,
 `CUESTACEAN_DEFAULT_OBSERVER` and `CUESTACEAN_DEFAULT_TRACE`. The first points to

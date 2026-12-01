@@ -2,71 +2,16 @@
 #[path = "../../spikes/batch_defaults.rs"]
 mod batch_defaults;
 
-#[test]
-fn audited_promotion_keeps_first_position_without_charging_old_api() {
-    use batch_defaults::{Body, Leaf, Mode, Trial, execute_audited};
-    let input = [Mode::Not, Mode::Default].map(|incoming| Trial {
-        mode: Mode::Maybe,
-        left_mode: Mode::Maybe,
-        left_origin: Mode::Maybe,
-        incoming,
-        body: Body::Scalar(7),
-    });
-    let old = batch_defaults::execute(&input, 4096).expect("old path");
-    let audit = execute_audited(&input, 4096).expect("audited path");
-    assert_eq!((old.work, audit.report.work), (13, 32));
-    assert_eq!(old.results, audit.report.results);
-    assert_eq!(audit.appends.len(), 2);
-    let first = &audit.appends[0];
-    let next = &audit.appends[1];
-    let comparison = &next.comparisons[0];
-    assert_eq!((first.occurrence.trial, first.occurrence.child), (0, None));
-    assert_eq!((next.occurrence.trial, next.occurrence.child), (1, None));
-    assert_eq!(
-        first.candidate,
-        Leaf {
-            value: 7,
-            mode: Mode::Not
-        }
-    );
-    assert_eq!(
-        next.candidate,
-        Leaf {
-            value: 7,
-            mode: Mode::Default
-        }
-    );
-    assert_eq!(
-        (first.index, first.coalesced, next.index, next.coalesced),
-        (0, false, 0, true)
-    );
-    assert!(first.comparisons.is_empty() && comparison.matched);
-    assert_eq!(
-        (comparison.occurrence.trial, comparison.occurrence.child),
-        (0, None)
-    );
-    assert_eq!(
-        comparison.existing,
-        Leaf {
-            value: 7,
-            mode: Mode::Not
-        }
-    );
-}
-
 #[path = "../../spikes/recursive_default_scheduling.rs"]
 mod recursive_default_scheduling;
 use Mode::{Default as D, Maybe as M, Not as N};
 use batch_defaults::{Body, Mode, Trial};
 use recursive_default_scheduling::{Alternative, Expr, Report};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::PathBuf,
-    process::{Command, Output},
-    sync::atomic::{AtomicUsize, Ordering},
-};
+#[path = "support/research_oracle.rs"]
+mod research_oracle;
+use research_oracle::Scratch;
+use std::fs;
 fn v(n: i64) -> Expr {
     Expr::Value(n)
 }
@@ -118,36 +63,15 @@ fn native_batches(r: &Report) -> Value {
         json!({"id":b.id,"depth":b.depth,"leftDropsDefault":b.left_drops,"rightDropsDefault":b.right_drops,"trials":trials,"results":b.states.iter().map(|s|result(s.value,s.mode,s.origin)).collect::<Vec<_>>()})
     }).collect())
 }
-struct Files(PathBuf);
+struct Files(Scratch);
 impl Files {
     fn new(source: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let p = std::env::temp_dir().join(format!(
-            "cuestacean-equality-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&p).expect("exclusive owned scratch");
-        fs::write(p.join("probe.cue"), format!("probe: {source}\n")).expect("authored source");
-        Self(p)
-    }
-    fn run(&self, name: &str, args: &[&str]) -> Output {
-        let p = PathBuf::from(std::env::var_os(name).expect("mandatory provider"));
-        assert!(p.is_absolute());
-        let m = fs::metadata(&p).expect("provider metadata");
-        assert!(m.is_file() && m.permissions().mode() & 0o111 != 0);
-        fs::File::open(&p).expect("readable provider");
-        Command::new(p)
-            .args(args)
-            .current_dir(&self.0)
-            .env_clear()
-            .env("PATH", "/unusable")
-            .env("HOME", &self.0)
-            .output()
-            .expect("no fallback")
+        Self(Scratch::new("equality", source))
     }
     fn trace(&self, mode: &str) -> (Value, Vec<u8>) {
-        let output = self.run("CUESTACEAN_DEFAULT_TRACE", &[mode, "probe.cue", "probe"]);
+        let output = self
+            .0
+            .run("CUESTACEAN_DEFAULT_TRACE", &[mode, "probe.cue", "probe"]);
         assert!(
             output.status.success(),
             "{}",
@@ -155,7 +79,9 @@ impl Files {
         );
         assert!(output.stderr.is_empty());
         assert!(output.stdout.len() <= 65536 && output.stdout.ends_with(b"\n"));
-        let second = self.run("CUESTACEAN_DEFAULT_TRACE", &[mode, "probe.cue", "probe"]);
+        let second = self
+            .0
+            .run("CUESTACEAN_DEFAULT_TRACE", &[mode, "probe.cue", "probe"]);
         assert!(second.status.success() && second.stderr.is_empty());
         assert_eq!(output.stdout, second.stdout);
         (
@@ -173,7 +99,7 @@ impl Files {
         assert_eq!(trace["defaultSelected"], selected);
         assert_eq!(trace["status"], status);
         assert_eq!(trace["value"], json!(value));
-        let api = self.run(
+        let api = self.0.run(
             "CUESTACEAN_DEFAULT_OBSERVER",
             &["inspect", "probe.cue", "probe"],
         );
@@ -187,12 +113,9 @@ impl Files {
             .find(|p| p.is_file())
             .expect("mandatory CLI");
         let cli = |operation| {
-            Command::new(&cue)
+            self.0
+                .command(&cue)
                 .args([operation, "probe.cue", "-e", "probe"])
-                .current_dir(&self.0)
-                .env_clear()
-                .env("PATH", "/unusable")
-                .env("HOME", &self.0)
                 .output()
                 .expect("pinned inline CLI")
         };
@@ -206,11 +129,6 @@ impl Files {
             );
             assert_eq!(cli("eval").status.success(), status == "incomplete");
         }
-    }
-}
-impl Drop for Files {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).expect("owned scratch cleanup");
     }
 }
 fn validate(trace: &Value) {
@@ -486,8 +404,12 @@ fn exact_i64s_and_legacy_wire_remain_independent() {
         }
     }
     let (_, original_v4) = files.trace("trace-equality");
-    fs::rename(files.0.join("probe.cue"), files.0.join("renamed.cue")).expect("rename");
-    let renamed = files.run(
+    fs::rename(
+        files.0.path().join("probe.cue"),
+        files.0.path().join("renamed.cue"),
+    )
+    .expect("rename");
+    let renamed = files.0.run(
         "CUESTACEAN_DEFAULT_TRACE",
         &["trace-equality", "renamed.cue", "probe"],
     );
