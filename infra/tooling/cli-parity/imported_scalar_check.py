@@ -95,20 +95,15 @@ def check(cue, native):
                 if result.returncode != 0 or result.stderr or not result.stdout:
                     raise ValueError((body, result))
 
-        # 12 preferences cost 60 nodes after expansion. With the file root and
-        # three literals this meets the cap; a fourth must fail even though
-        # every successfully selected preference reduces to a single literal.
+        # Both cases fit the linked allowance. The separate scalar-link
+        # matrix checks the exact linked cap across sibling files.
         preferred = ''.join(f'f{i}: *"USD" | policy.#Currency\n' for i in range(12))
         for extra in (3, 4):
             entry.write_text(prefix + preferred + ''.join(f'n{i}: 0\n' for i in range(extra)),
                              encoding="utf-8")
             result = run(native, "export", "./client")
-            if extra == 3:
-                expected = {**{f'f{i}': 'USD' for i in range(12)}, **{f'n{i}': 0 for i in range(3)}}
-                if result.returncode or result.stderr or json.loads(result.stdout) != expected:
-                    raise ValueError(result)
-            elif (result.returncode != 1 or result.stdout or
-                  b"exceeds 64 expression nodes after definition expansion" not in result.stderr):
+            expected = {**{f'f{i}': 'USD' for i in range(12)}, **{f'n{i}': 0 for i in range(extra)}}
+            if result.returncode or result.stderr or json.loads(result.stdout) != expected:
                 raise ValueError(result)
     print("Imported scalar definitions verified with the original platform provider")
 
