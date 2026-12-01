@@ -103,7 +103,12 @@ An open candidate that omits the field inherits the marked string; an explicit
 literal must match one of the two members. A closed candidate cannot omit the
 field. The linker retains the choice until the record meet and charges the full
 imported definition. General nested disjunctions, other marked forms, and
-refinement across sibling declarations are not supported.
+general refinement across sibling declarations are not supported. In an imported
+entry package, one sibling file may supply `outer: inner: value` for an open
+candidate in a direct imported record meet. The inner field must be disjoint
+from the candidate's fields, and its value must pass ordinary candidate
+admission. The fragment is charged before assembly and cannot borrow the
+importing file's aliases.
 
 ### Imported closed-record meets
 

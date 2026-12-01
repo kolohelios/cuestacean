@@ -122,6 +122,33 @@ def _check(rust, cue, *, native_controls):
             ref = "p.#" + name
             return f"{candidate} & {ref}" if reverse else f"{ref} & {candidate}"
 
+        # Preserve the importing file's scope while supplying one disjoint
+        # field from a sibling. Exercise both physical orders and meet orders.
+        for reverse in (False, True):
+            for overlay_first in (False, True):
+                primary = client('x: ' + meet('{name: "lab"}', reverse))
+                overlay = 'package client\nx: items: [{cost: 3}]\n'
+                files = (overlay, primary) if overlay_first else (primary, overlay)
+                install(fixture('', '#Room: {name: string, items: [...{cost: int}]}', {
+                    'client/a.cue': files[0], 'client/b.cue': files[1],
+                }))
+                probe(('sibling fragment', reverse, overlay_first),
+                      {'x': {'name': 'lab', 'items': [{'cost': 3}]}})
+        install(fixture('x: ' + meet('{name: "lab", items: []}'),
+                        '#Room: {name: string, items: [...{cost: int}]}', {
+                            'client/b.cue': 'package client\nx: items: [{cost: 3}]\n',
+                        }))
+        probe('overlapping sibling fragment', tools=(rust,), marker=b'overlaps an existing candidate field')
+        install(fixture('x: ' + meet('{name: "lab"}'), '#Room: {name: string, items: [...{cost: int}]}', {
+            'client/b.cue': 'package client\nx: items: []\n',
+            'client/c.cue': 'package client\nx: items: []\n',
+        }))
+        probe('multiple sibling fragments', tools=(rust,), marker=b'multiple sibling fragments')
+        install(fixture('x: ' + meet('{name: "lab"}'), '#Room: {name: string}', {
+            'client/b.cue': 'package client\ny: extra: 1\n',
+        }))
+        probe('orphan sibling fragment', tools=(rust,), marker=b'sibling fragment requires an imported record meet')
+
         projection = ('import numbers "list"\n'
                       '#Room: {items: [...{cost: int}], '
                       'total: numbers.Sum([for row in items {row.cost}])}')

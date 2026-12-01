@@ -1049,7 +1049,7 @@ fn meet_record(
     Ok(plan.emit(definition_first))
 }
 
-fn admit_record_candidate(tree: &Value) -> Result<(), String> {
+pub(super) fn admit_record_candidate(tree: &Value) -> Result<(), String> {
     if record(tree) {
         if tree.get("embeddedChoice").is_some() {
             return Err("embedded record choices are only supported in providers".into());
