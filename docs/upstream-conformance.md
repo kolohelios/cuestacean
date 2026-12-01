@@ -1,0 +1,63 @@
+# Upstream CUE conformance inventory
+
+[#367](https://github.com/kolohelios/cuestacean/issues/367) freezes the upstream
+inputs for the [runner (#368)](https://github.com/kolohelios/cuestacean/issues/368)
+and [CI reporting (#369)](https://github.com/kolohelios/cuestacean/issues/369).
+Inventory does not mean execution or compatibility. The first runner must keep
+unsupported and harness-incompatible rows visible.
+
+## Source and reproduction
+
+The tooling flake uses Nixpkgs `pkgs.cue.src` directly. The pinned source is
+[cue-lang/cue v0.16.1](https://github.com/cue-lang/cue/tree/6d609d768f1686f9a3a2a20197cacdbb70e5c79d),
+NAR `sha256-mTj3XMWByNrKjm+/MOQGLyUKIv4JJ8i6Oaphbzls84U=`. From the repo root:
+
+```sh
+nix build --no-link ./infra/tooling#checks.x86_64-linux.upstream-corpus-inventory
+```
+
+To review a pin update, run `python3 infra/tooling/conformance/inventory.py SOURCE`
+using the new `pkgs.cue.src` checkout. Verify its revision and `nix hash path SOURCE`
+before updating the script's pin and committed manifest. Add `--check
+infra/tooling/conformance/upstream-v0.16.1.json` to compare against the receipt.
+The [manifest](../infra/tooling/conformance/upstream-v0.16.1.json) records each
+family's repository path, disposition, file count, extensions and digest of
+ordered relative paths plus content hashes. File counts are not test case
+counts; one Go test or archive may contain many subcases. Matching the manifest
+detects redistributions and replacements as well as additions and removals.
+
+The discovery walk covers every `_test.go`, every file inside recognized test
+and fixture directories, all `.txtar` anywhere, and upstream CI workflows.
+A `.txtar` outside a recognized family is an error. When a new upstream harness
+uses different naming, inspect the source diff and extend discovery explicitly.
+No upstream fixture bytes are copied into this repo. When adapters copy or
+translate files, retain the upstream Apache-2.0 license and applicable notices,
+record the revision and original paths, and mark modifications.
+
+## Families and adapter boundaries
+
+| Disposition | Families / files | Expectations and adapter | Dependencies |
+| --- | ---: | --- | --- |
+| `evaluator-archive` | 18 / 436 | `cue/testdata`: source members and evaluator-specific dumps or errors; includes benchmarks and documentation. Reuse standalone source members, not debug renderings as JSON goldens. | Upstream evaluator modes and a Go test harness; handle package and fixture context explicitly. |
+| `cli-script` | 1 / 376 | `cmd/cue/cmd/testdata/script`: testscript status, stdout/stderr assertions, file output and embedded fixtures. Translate only a declared verb and condition subset; retain everything else as a row. | Some scripts require Go harness commands, external tools, simulated registries, platform or environment conditions. Do not run the scripts as shell. |
+| `go-harness` | 113 / 222 | `_test.go` files across Go API, evaluator, parser, CLI, tooling and library packages. Internal assertions have no direct CLI equivalent. | Go compiler, test harness, build tags, and package-specific providers. Running them against Go CUE is not native conformance. |
+| `subsystem-fixture` | 60 / 964 | Parser, formatter, module loading, encodings, standard library, tooling and other test trees. Fixture formats include txtar, CUE, JSON, protobuf, WASM and assorted inputs. Adapt only where the harness and expected result are understood. | Some need module/registry fixtures, generators, native tooling, embedded WASM, or Go-specific APIs. |
+| `upstream-infrastructure` | 2 / 8 | `internal/_e2e/testdata` and upstream workflow definitions. Infrastructure evidence, not standalone Cuestacean tests. | External repositories or registries, credentials, Docker, and upstream CI infrastructure. Do not run as part of the offline runner. |
+
+## Runner result contract
+
+1. Enumerate the pinned inventory. Start with offline, self-contained CLI
+   export/vet scripts. Decode only supported directives into typed arguments;
+   never execute arbitrary upstream testscript commands. Add portable evaluator
+   source via a separately documented adapter after CLI results are stable.
+2. Run both pinned Go CUE and the packaged native executable on the same inputs
+   with isolated directories, no ambient CUE or registry access, and explicit
+   timeouts. Compare exit category and stdout/stderr according to the test's
+   contract. Compare JSON after decoding with exact integers, rejecting duplicate
+   keys; never round numbers through floating point or equate booleans to numbers.
+3. Emit JSON Lines records with `formatVersion: 1`, `revision`, `family`, `path`,
+   `case` (stable subcase identifier), `outcome` and `reason`. `outcome` is one of:
+   `pass`, `mismatch`, `unsupported`, `harness-incompatible`, `error`, `timeout`.
+   Keep unexpected exit failures and timeouts explicit. `unsupported` requires a
+   named native boundary, not merely a failed command. Only `pass` contributes
+   native conformance credit. Expose each outcome in CI separately from coverage.

@@ -8424,6 +8424,18 @@
         { pkgs, ... }:
         {
           bootstrap-executor = executor pkgs;
+          upstream-corpus-inventory =
+            let
+              manifest = ./conformance/upstream-v0.16.1.json;
+              inherit (builtins.fromJSON (builtins.readFile manifest)) pin;
+            in
+            assert pkgs.cue.src.outputHash == pin.narHash;
+            assert "v${pkgs.cue.version}" == pin.version;
+            pkgs.runCommand "cuestacean-upstream-corpus-inventory" { } ''
+              ${pkgs.python3}/bin/python3 -I -B ${./conformance/inventory.py} \
+                ${pkgs.cue.src} --check ${manifest}
+              touch "$out"
+            '';
           cuestacean-cli = pkgs.runCommand "cuestacean-cli-verification" { } ''
             ${pkgs.bash}/bin/bash ${./test-cli.sh} ${cli pkgs}/bin/cuestacean ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq
             mkdir cli-parity
