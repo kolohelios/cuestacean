@@ -138,7 +138,7 @@ These are separate budgets, not interchangeable measures or comprehensive harden
   i64 numbers. Vet tail work has a separate shared 16,777,216-unit allowance.
 - Package graph: at most 32 packages, 1,024 imports and 16 MiB retained source.
   Each provider shares a 128-node source allowance across files and a 192-node
-  allowance after linking. Entry use sites still charge their own package nodes
+  allowance after linking. Entry use sites charge a separate 192-node linked ledger
   and cumulative AST-copy bytes. See the loader contract for the separate
   1 MiB staging/copy ledgers and demanded-tail rules; omitted tails do not justify
   skipping admission of unsupported source.
@@ -166,11 +166,9 @@ linked component contracts.
 | Six native policy/constructor frontier | [Complete instruction policy](native-instruction-lowering-policy.md), [final compiler contract](native-instruction-codegen.md), [merged PR #284](https://github.com/kolohelios/cuestacean/pull/284). Its merge-commit `cuestacean validate` [completed successfully](https://github.com/kolohelios/cuestacean/actions/runs/45516827921/job/138878293352); the old pending sandbox/release statement is obsolete. |
 | Later CLI/package frontier | [CLI](cli-compatibility.md) and [loader/linker](vacation-package-loading.md) contracts, through merged PRs #351–#354 above. These supersede blanket historical statements that all declarations/imports/references/defaults are absent, but only inside their bounded profiles. |
 
-**Unresolved vacation/default boundaries:** the unmodified vacation module is
-still a **Go-only oracle**, not successful native package parity. General record
-solving, defaults, computed dependent bounds, comprehensions and `list.Sum` remain
-separate work. Only enable native vacation parity when the original module actually
-runs; time successful native/upstream commands, not rejection paths.
+**Vacation/default boundaries:** the unmodified vacation module is checked
+against both native and Go CUE export and vet. This covers the bounded provider
+profile, not general record solving, defaults, comprehensions, or `list.Sum`.
 
 The broader #175 exporter profile remains held. Contextual selection, use/closure
 identity, feasibility and ledger laws are unresolved; eager value/default pairs
@@ -199,7 +197,7 @@ do not hand-edit generated orchestration. The required GitHub check is
 `cuestacean validate`. Preflight includes flake sandbox checks, strict Clippy,
 feature profiles, deterministic exports/goldens and pinned upstream comparisons.
 The `cuestacean-cli` flake check runs shell/CLI parity, including package,
-scalar-link and record-link matrices. Its vacation oracle remains Go-only.
+scalar-link and record-link matrices, and the original vacation package oracle.
 Check names describe validation obligations, not proof that a new revision passed.
 
 `CUESTACEAN_BOOTSTRAP_JSON` comes from the devshell/package. **Re-enter the shell

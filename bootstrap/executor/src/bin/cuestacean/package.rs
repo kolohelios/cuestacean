@@ -85,6 +85,7 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
             }
         }
     }
+    let mut source_nodes = nodes;
     for (file, bindings, entries) in &mut staged {
         let mut used = vec![false; bindings.len()];
         for field in entries {
@@ -124,10 +125,15 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
                             file.source.path.display()
                         ));
                     }
-                    nodes += 1;
-                    if nodes > 64 {
+                    source_nodes += 1;
+                    if source_nodes > 64 {
                         return Err("package exceeds 64 expression nodes".into());
                     }
+                    scalar_link::charge_entry_nodes(
+                        &mut nodes,
+                        1,
+                        "package exceeds 192 expression nodes after sibling assembly",
+                    )?;
                     *prior = ast::binary(
                         "unify".into(),
                         "left".into(),

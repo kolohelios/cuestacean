@@ -752,9 +752,8 @@ def _check(rust, cue, *, native_controls):
                 probe(("local tail provider cap upstream", count),
                       {"x": {"slots": [], "extra": [], "other": []}}, tools=(cue,))
                 if count == 45:
-                    # Even a dormant tail pays the entry's definition-copy charge.
-                    probe("local tail fits provider but not entry", tools=(rust,),
-                          marker=b"after definition expansion")
+                    # The linked allowance includes the dormant tail copies.
+                    probe("local tail fits linked entry", {"x": {"slots": [], "extra": [], "other": []}}, tools=(rust,))
                 else:
                     probe("local tail provider over cap", tools=(rust,),
                           marker=b"after local tail expansion")
@@ -772,17 +771,17 @@ def _check(rust, cue, *, native_controls):
                     probe("provider sibling budget exhausted", tools=(rust,),
                           marker=b"provider exceeds 128 expression nodes")
 
-            # Six fixed nodes plus six per item: two candidate nodes, a
-            # three-node record tail, and the meet on its supplied leaf.
+            # Six fixed nodes plus eight per item: two candidate nodes, a
+            # five-node record tail, and the meet on its supplied leaf.
             for reverse in (False, True):
-                for count in (9, 10):
+                for count in (23, 24):
                     items = [{"n": i} for i in range(count)]
                     value = "{slots: " + json.dumps(items) + "}"
                     answer = {"x": {"slots": [dict(item, tag="room") for item in items]}}
                     install(fixture("x: " + meet(value, reverse),
-                                    '#Room: {slots: [...{n: int, tag: "room"}]}'))
+                                    '#Room: {slots: [...{n: int & >=0, tag: "room"}]}'))
                     probe(("record tail cap upstream", count, reverse), answer, tools=(cue,))
-                    if count == 9:
+                    if count == 23:
                         probe(("record tail below cap", reverse), answer, tools=(rust,))
                     else:
                         probe(("record tail exceeds cap", reverse), tools=(rust,),
@@ -791,13 +790,13 @@ def _check(rust, cue, *, native_controls):
             # Six fixed nodes, plus five per item (datum, three-node tail,
             # and meet). The first tail is already charged in the definition.
             for reverse in (False, True):
-                for count in (11, 12):
+                for count in (37, 38):
                     items = list(range(count))
                     install(fixture("x: " + meet("{slots: " + json.dumps(items) + "}", reverse),
                                     "#Room: {slots: [...int & >=0]}"))
                     probe(("tail cap upstream", count, reverse),
                           {"x": {"slots": items}}, tools=(cue,))
-                    if count == 11:
+                    if count == 37:
                         probe(("tail cap below limit", reverse), {"x": {"slots": items}}, tools=(rust,))
                     else:
                         probe(("tail cap exceeded", reverse), tools=(rust,),
@@ -821,12 +820,8 @@ def _check(rust, cue, *, native_controls):
                     install(fixture("x: " + meet(record, reverse), "#Room: " + record))
                     probe(("list charge upstream", count, reverse),
                           {"x": {"slots": items}}, tools=(cue,))
-                    if count == 19:
-                        probe(("list charge below cap", reverse),
-                              {"x": {"slots": items}}, tools=(rust,))
-                    else:
-                        probe(("list charge exceeds cap", reverse), tools=(rust,),
-                              marker=b"after record refinement")
+                    probe(("fixed list charge", count, reverse),
+                          {"x": {"slots": items}}, tools=(rust,))
 
             for reverse in (False, True):
                 for count in (57, 58):
@@ -838,12 +833,8 @@ def _check(rust, cue, *, native_controls):
                                     "#Room: " + json.dumps(record)))
                     probe(("recursive node cap upstream", count, reverse),
                           {"x": record}, tools=(cue,))
-                    if count == 57:
-                        probe(("recursive node cap inclusive", reverse),
-                              {"x": record}, tools=(rust,))
-                    else:
-                        probe(("recursive node cap exceeded", reverse),
-                              tools=(rust,), marker=b"after record refinement")
+                    probe(("recursive subtree within linked cap", count, reverse),
+                          {"x": record}, tools=(rust,))
 
             for reverse in (False, True):
                 for count in (58, 59):
@@ -854,12 +845,8 @@ def _check(rust, cue, *, native_controls):
                                     "#Room: " + json.dumps(record)))
                     probe(("open candidate node cap upstream", count, reverse),
                           {"x": record}, tools=(cue,))
-                    if count == 58:
-                        probe(("open candidate node cap inclusive", reverse),
-                              {"x": record}, tools=(rust,))
-                    else:
-                        probe(("open candidate node cap exceeded", reverse),
-                              tools=(rust,), marker=b"after record refinement")
+                    probe(("open candidate within linked cap", count, reverse),
+                          {"x": record}, tools=(rust,))
 
             # Four fixed nodes plus three per label: the schema and datum
             # leaves, and the new conjunction. Raw parse and substitution
@@ -871,12 +858,8 @@ def _check(rust, cue, *, native_controls):
                     install(fixture("x: " + meet(value, reverse), "#Room: " + value))
                     probe(("record node cap upstream", count, reverse), {"x": record},
                           tools=(cue,))
-                    if count == 20:
-                        probe(("record node cap inclusive", reverse), {"x": record},
-                              tools=(rust,))
-                    else:
-                        probe(("record node cap exceeded", reverse), tools=(rust,),
-                              marker=b"after record refinement")
+                    probe(("closed record within linked cap", count, reverse),
+                          {"x": record}, tools=(rust,))
 
             # Public upstream success establishes that these are deliberate
             # native exclusions, not malformed CUE or accidental conflicts.
