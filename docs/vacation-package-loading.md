@@ -1,7 +1,8 @@
 # Vacation package loading (#326)
 
 The [vacation oracle](../infra/tooling/cli-parity/vacation_check.py) exercises the
-original module with pinned Go CUE. It is not yet a native package test.
+unmodified module with both Cuestacean and pinned Go CUE. It compares full
+JSON and silent vet success for City and Coast, and checks seven rejection cases.
 
 ## Source discovery boundary
 
@@ -82,7 +83,7 @@ contexts, nested alternatives, duplicates, and marks/defaults are excluded.
 The full definition charge still applies to every use, even when refinement
 reduces the resulting AST to one node.
 
-The existing 64-node package allowance charges each expanded definition's nodes
+The 192-node linked entry allowance charges each expanded definition's nodes
 in place of its reference node, and one MiB of compact definition AST bytes may
 be copied cumulatively across all use sites. Each provider also has a shared
 128-node source allowance across sibling files and a separate 192-node
@@ -158,7 +159,7 @@ computed bounds remain outside this profile.
 Alias chains, references
 inside the target, and local references in other contexts are not supported. The provider-wide 192-node linked limit includes the resolved
 copies, and at most 1 MiB of compact AST bytes may be copied during provider
-linking across the graph. Omitted and prefix-only lists do not evaluate the tail. The existing 64-node and 1 MiB ledgers charge additional
+linking across the graph. Omitted and prefix-only lists do not evaluate the tail. The 192-node linked entry and 1 MiB ledgers charge additional
 tail copies before the linker emits them. At each level a `close({...})`
 candidate requires exactly the same decoded ASCII labels at that level; a
 bare `{...}` candidate allows omissions but not extra labels. An omitted literal
@@ -207,5 +208,5 @@ blocks the call. The parser charges the call and all argument nodes before
 linking; the result must fit signed 64 bits. Whole-provider admission still
 checks unused definitions, which Go CUE may defer. General calls and computed
 list elements are outside this profile.
-Enable native vacation parity only when the unmodified module
-actually runs; time only successful native and upstream package commands.
+The linked allowance does not change the 64-node entry source budget, the
+63-declaration limit, or the generated evaluator's own visit and depth limits.

@@ -12,6 +12,9 @@ use super::{PACKAGE_GRAMMAR, literal};
 // Linked providers can hold bounded copies in addition to source nodes.
 // Neither this allowance nor the staging byte limit extends entry execution.
 const LINKED_PROVIDER_NODE_LIMIT: usize = 192;
+// Entry source and declaration limits stay in package assembly. This separate
+// ledger includes every charged source node, copy, meet and projection visit.
+const LINKED_ENTRY_NODE_LIMIT: usize = 192;
 
 struct Definition {
     tree: Value,
@@ -347,11 +350,25 @@ fn lookup<'a>(
     Ok((definition, index))
 }
 
-fn charge(remaining: &mut usize, nodes: &mut usize, definition: &Definition) -> Result<(), String> {
-    *nodes += definition.nodes - 1; // Replace the charged reference atom.
-    if *nodes > 64 {
-        return Err("package exceeds 64 expression nodes after definition expansion".into());
+pub(super) fn charge_entry_nodes(
+    nodes: &mut usize,
+    count: usize,
+    error: &str,
+) -> Result<(), String> {
+    *nodes += count;
+    if *nodes > LINKED_ENTRY_NODE_LIMIT {
+        return Err(error.into());
     }
+    Ok(())
+}
+
+fn charge(remaining: &mut usize, nodes: &mut usize, definition: &Definition) -> Result<(), String> {
+    // Replace the charged reference atom.
+    charge_entry_nodes(
+        nodes,
+        definition.nodes - 1,
+        "package exceeds 192 expression nodes after definition expansion",
+    )?;
     *remaining = remaining
         .checked_sub(definition.bytes)
         .ok_or("package definition expansion exceeds 1 MiB")?;
@@ -1040,8 +1057,8 @@ fn meet_record(
     // plan collapses two record nodes into one. Charge each new scalar meet
     // before cloning any provider or candidate payload.
     *nodes += added.nodes;
-    if *nodes > 64 {
-        return Err("package exceeds 64 expression nodes after record refinement".into());
+    if *nodes > LINKED_ENTRY_NODE_LIMIT {
+        return Err("package exceeds 192 expression nodes after record refinement".into());
     }
     *remaining = remaining
         .checked_sub(added.bytes)
@@ -1209,8 +1226,8 @@ fn supplied_projection(
         .and_then(|value| elements(value))
         .ok_or_else(missing)?;
     added.nodes += items.len();
-    if added.nodes > 64 {
-        return Err("package exceeds 64 expression nodes after record refinement".into());
+    if added.nodes > LINKED_ENTRY_NODE_LIMIT {
+        return Err("package exceeds 192 expression nodes after record refinement".into());
     }
     let mut sum = 0_i128;
     for item in items {

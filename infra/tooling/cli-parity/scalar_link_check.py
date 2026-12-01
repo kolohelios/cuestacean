@@ -265,24 +265,23 @@ def _check(rust, cue, *, native_controls):
                       marker=b"package exceeds 64 expression nodes")
 
             # Expansion-only witness. Every raw sibling/aggregate parses within
-            # 64 nodes: 1 + 3*count + 3. The provider is THREE nodes (int,
-            # bound, conjunction), so substitution adds two nodes per use.
-            # Exactly 1 + 12*5 + 3 = 64 expanded nodes; 13 uses need 69.
-            for count in (12, 13):
+            # 64 nodes. The provider has nine nodes (int, four bounds, and
+            # four conjunctions). Exactly 1 + 17*11 + 4 = 192 linked nodes.
+            for count in (17, 18):
                 install({
-                    "policy/a.cue": "package policy\n#T: int & >=0\n",
+                    "policy/a.cue": "package policy\n#T: int & >=0 & <=10 & >-2 & <12\n",
                     "client/a.cue": client("\n".join(
                         f"f{i}: p.#T & 1" for i in range(6))),
                     "client/b.cue": client("\n".join(
                         f"f{i}: 1 & p.#T" for i in range(6, count)) +
-                        "\npad0: 0\npad1: 1\npad2: 2"),
+                        "\npad0: 0\npad1: 1\npad2: 2\npad3: 3"),
                 })
                 expected = {**{f"f{i}": 1 for i in range(count)},
-                            "pad0": 0, "pad1": 1, "pad2": 2}
+                            "pad0": 0, "pad1": 1, "pad2": 2, "pad3": 3}
                 probe(("expansion-only upstream", count), expected, tools=(cue,))
                 probe(("expansion-only native", count),
-                      expected if count == 12 else None, tools=(rust,),
-                      marker=b"exceeds 64 expression nodes after definition expansion")
+                      expected if count == 17 else None, tools=(rust,),
+                      marker=b"exceeds 192 expression nodes after definition expansion")
 
             # Each NUL becomes six serialized JSON bytes. Five uses fit below
             # 1 MiB, six exceed it cumulatively, although even all six decoded

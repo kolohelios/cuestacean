@@ -1292,10 +1292,9 @@ def main():
     for script in ("package_check.py", "scalar_link_check.py", "record_link_check.py"):
         subprocess.run([sys.executable, "-I", "-B", str(fixtures / script),
                         str(rust), str(cue)], check=True, timeout=120)
-    # Package evaluation is not yet in the native profile. Keep the pinned
-    # vacation contract live without counting an unsupported command as parity.
+    # Compare both tools against the unmodified vacation module.
     subprocess.run([sys.executable, "-I", "-B", str(fixtures / "vacation_check.py"),
-                    str(cue)], check=True, timeout=120)
+                    str(cue), str(rust)], check=True, timeout=120)
     subprocess.run([sys.executable, "-I", "-B", str(fixtures / "imported_scalar_check.py"),
                     str(cue), str(rust)], check=True, timeout=120)
 
