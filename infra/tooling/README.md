@@ -27,6 +27,9 @@ so tests use fresh build inputs.
 - [`nix/ast-builders.nix`](nix/ast-builders.nix) exports the exact AST builder
   family natively. Its separate verifier compares pinned Go CUE exports and
   generated Rust without making either an input to the native producer.
+- [`nix/slice-lower.nix`](nix/slice-lower.nix) exports canonical slice-lower
+  DATA from exactly two CUE files and exposes the producer’s build closure.
+  The separate PROGRAM verification remains in the flake.
 - `exports` assembles build-only JSON. Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,
