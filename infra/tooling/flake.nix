@@ -3762,41 +3762,16 @@
           nativePrattCodegen = nativePrattCodegen pkgs;
           nativeInstructionCodegen = nativeInstructionCodegen pkgs;
         };
-      # Each instantiation has its OWN two-file source cut and recursive closure.
-      primaryMinimumSources =
+      primaryMinimum =
         pkgs: kind:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            (../../bootstrap + "/${kind}-minimum-input.cue")
-            (../../bootstrap + "/${kind}-minimum-input-root.cue")
-          ];
+        import ./nix/primary-minimum.nix {
+          inherit pkgs kind;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
         };
-      nativePrimaryMinimum =
-        pkgs: kind:
-        pkgs.runCommand "cuestacean-native-${kind}-minimum" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home" "$out"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          test -f "$exporter" && test -r "$exporter" && test -x "$exporter"
-          case "$exporter" in /*) ;; *) exit 1 ;; esac
-          owner=${primaryMinimumSources pkgs kind}/${kind}-minimum-input.cue
-          root=${primaryMinimumSources pkgs kind}/${kind}-minimum-input-root.cue
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$owner" "$root" > first.json
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$root" "$owner" > second.json
-          test "$(wc -c < first.json)" -le 65536
-          test "$(wc -c < second.json)" -le 65536
-          cmp first.json second.json
-          cp first.json "$out/${kind}-minimum.json"
-        '';
-      primaryMinimumBuildClosure =
-        pkgs: kind:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativePrimaryMinimum pkgs kind).drvPath
-          ];
-        };
+      primaryMinimumSources = pkgs: kind: (primaryMinimum pkgs kind).sources;
+      nativePrimaryMinimum = pkgs: kind: (primaryMinimum pkgs kind).artifact;
+      primaryMinimumBuildClosure = pkgs: kind: (primaryMinimum pkgs kind).buildClosure;
       primaryMinimaVerificationSources =
         pkgs:
         pkgs.lib.fileset.toSource {
