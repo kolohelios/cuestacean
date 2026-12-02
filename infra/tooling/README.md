@@ -34,6 +34,8 @@ so tests use fresh build inputs.
 - [`nix/primary-minimum.nix`](nix/primary-minimum.nix) defines the native
   record, conjunction, primary-control, and Pratt minimum producers. Each
   instance retains its own two-file source set and build closure.
+  [`nix/primary-minima-check.nix`](nix/primary-minima-check.nix) verifies the
+  record and conjunction producer closures and their PROGRAM outputs.
   [`nix/primary-minima-runtime.nix`](nix/primary-minima-runtime.nix) installs
   the record/conjunction and primary-control proof outputs in check-only
   executor builds for compiled and interpreted runtime tests.
