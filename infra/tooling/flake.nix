@@ -1269,82 +1269,22 @@
       specSources = pkgs: (specExporterFor pkgs).sources;
       makeSpecExporter = pkgs: (specExporterFor pkgs).exporter;
       specTests = pkgs: (specExporterFor pkgs).tests (specExporter pkgs);
-      demandPolicyPairs = builtins.concatStringsSep " " [
-        "demand-policy-schema:demand-policy"
-        "demand-policy-schema:demand-policy-defer"
-        "preference-projection-schema:preference-projection"
-        "preference-projection-schema:preference-projection-defer"
-      ];
-      demandPolicySources =
+      demandPolicies =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/spikes/demand-policy-schema.cue
-            ../../bootstrap/spikes/demand-policy.cue
-            ../../bootstrap/spikes/demand-policy-defer.cue
-            ../../bootstrap/spikes/preference-projection-schema.cue
-            ../../bootstrap/spikes/preference-projection.cue
-            ../../bootstrap/spikes/preference-projection-defer.cue
-          ];
+        import ./nix/demand-policies.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
         };
-      nativeDemandPolicies =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-demand-policies" { } ''
-          set -euo pipefail
-          mkdir -p "$out"
-          for pair in ${demandPolicyPairs}; do
-            schema="''${pair%%:*}"
-            program="''${pair#*:}"
-            env -i PATH=/nonexistent ${specExporter pkgs}/bin/cuestacean-spec-export \
-              ${demandPolicySources pkgs}/spikes/"$schema.cue" \
-              ${demandPolicySources pkgs}/spikes/"$program.cue" > first.json
-            env -i PATH=/nonexistent ${specExporter pkgs}/bin/cuestacean-spec-export \
-              ${demandPolicySources pkgs}/spikes/"$schema.cue" \
-              ${demandPolicySources pkgs}/spikes/"$program.cue" > second.json
-            cmp first.json second.json
-            cp first.json "$out/$program.json"
-          done
-        '';
-      nativeDemandPolicyBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          # Derivation roots attest build inputs, not merely runtime references.
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeDemandPolicies pkgs).drvPath
-          ];
-        };
+      nativeDemandPolicies = pkgs: (demandPolicies pkgs).nativeDemandPolicies;
       nativeDemandPolicyVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-demand-policies-verification"
-          {
-            nativeBuildInputs = [
-              pkgs.cue
-              pkgs.jq
-            ];
-          }
-          ''
-            set -euo pipefail
-            # These identities are forbidden only in the native construction
-            # graph. This separate oracle/check package is not Go-CUE-free.
-            for forbidden in ${pkgs.cue.drvPath} ${pkgs.cue.src} ${(jsonExports pkgs).drvPath} ${(executor pkgs).drvPath} ${(defaultObserver pkgs).drvPath} ${(defaultTrace pkgs).drvPath}; do
-              if grep -Fx "$forbidden" ${nativeDemandPolicyBuildClosure pkgs}/store-paths; then
-                echo "forbidden bootstrap dependency: $forbidden" >&2; exit 1
-              fi
-            done
-            for pair in ${demandPolicyPairs}; do
-              schema="''${pair%%:*}"
-              program="''${pair#*:}"
-              cue export ${demandPolicySources pkgs}/spikes/"$schema.cue" \
-                ${demandPolicySources pkgs}/spikes/"$program.cue" --out json | jq -S . > oracle.json
-              cmp oracle.json ${nativeDemandPolicies pkgs}/"$program.json"
-            done
-            mkdir -p "$out"
-            cp ${nativeDemandPolicyBuildClosure pkgs}/store-paths "$out/native-build-paths"
-            cp ${nativeDemandPolicyBuildClosure pkgs}/registration "$out/native-build-registration"
-            printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeDemandPolicies pkgs).drvPath} > "$out/native-build-roots"
-          '';
+        (demandPolicies pkgs).verify {
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          defaultObserver = defaultObserver pkgs;
+          defaultTrace = defaultTrace pkgs;
+        };
       astIntegerPolicySources =
         pkgs:
         pkgs.lib.fileset.toSource {

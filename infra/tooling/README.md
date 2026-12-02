@@ -94,7 +94,11 @@ Preflight validates project metadata and rejects generated drift and unaccounted
 workflows. Do not edit generated orchestration by hand. The handwritten flake
 and lockfile pin the build inputs separately.
 
-## Default research oracles
+## Default research artifacts and oracles
+
+[`nix/demand-policies.nix`](nix/demand-policies.nix) owns the six-file source
+set and four native policy exports used by research tests. Its separate
+Go CUE verifier compares the exports and checks the producer’s build closure.
 
 [`nix/default-oracles.nix`](nix/default-oracles.nix) defines the two test-only
 oracle packages and their verification check. The flake supplies the oracle
