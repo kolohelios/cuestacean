@@ -3732,40 +3732,16 @@
           cp ${nativeInstructionModuleTextBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionModuleText pkgs).drvPath} > "$out/native-build-roots"
         '';
-      sliceLowerSources =
+      sliceLower =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/slice-lower-default.cue
-            ../../bootstrap/slice-lower-default-root.cue
-          ];
+        import ./nix/slice-lower.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
         };
-      nativeSliceLower =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-slice-lower" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home" "$out"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          test -f "$exporter" && test -r "$exporter" && test -x "$exporter"
-          case "$exporter" in /*) ;; *) exit 1 ;; esac
-          owner=${sliceLowerSources pkgs}/slice-lower-default.cue
-          root=${sliceLowerSources pkgs}/slice-lower-default-root.cue
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$owner" "$root" > first.json
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$root" "$owner" > second.json
-          test "$(wc -c < first.json)" -le 65536
-          test "$(wc -c < second.json)" -le 65536
-          cmp first.json second.json
-          cp first.json "$out/slice-lower.json"
-        '';
-      nativeSliceLowerBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeSliceLower pkgs).drvPath
-          ];
-        };
+      sliceLowerSources = pkgs: (sliceLower pkgs).sources;
+      nativeSliceLower = pkgs: (sliceLower pkgs).artifact;
+      nativeSliceLowerBuildClosure = pkgs: (sliceLower pkgs).buildClosure;
       sliceLowerVerificationSources =
         pkgs:
         pkgs.lib.fileset.toSource {
