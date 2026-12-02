@@ -29,7 +29,10 @@ so tests use fresh build inputs.
   [`nix/codegen-seeds.nix`](nix/codegen-seeds.nix) joins them with exact
   membership and provenance checks. It also defines the separate legacy
   comparison build with its narrower source set. The flake selects the
-  production constructors and supplies the legacy inputs. The executor clears staged generated artifacts,
+  production constructors and supplies the legacy inputs. The
+  [instruction constructor](nix/instruction-codegen.nix) declares its exact
+  source cut and two native policy inputs; the flake wires the separate feature
+  tests and verifier. The executor clears staged generated artifacts,
   regenerates Rust with the seed, then builds the final package. Committed
   generated Rust is a drift baseline, never a seed input. Follow the
   [regeneration runbook](../../bootstrap/generated/README.md) when changing it.
