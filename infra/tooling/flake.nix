@@ -3741,90 +3741,27 @@
         };
       sliceLowerSources = pkgs: (sliceLower pkgs).sources;
       nativeSliceLower = pkgs: (sliceLower pkgs).artifact;
-      nativeSliceLowerBuildClosure = pkgs: (sliceLower pkgs).buildClosure;
-      sliceLowerVerificationSources =
-        pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/schema.cue
-            ../../bootstrap/slice-control-fragments.cue
-            ../../bootstrap/slice-lower-default.cue
-            ../../bootstrap/slice-lower-default-root.cue
-            ../../bootstrap/slice-control.cue
-            ../../bootstrap/tests/valid/slice-control-lower-one.cue
-            ../../bootstrap/tests/valid/slice-control-tail.cue
-            ../../bootstrap/generated/slice-control.rs
-            ../../bootstrap/generated/slice-control-lower-one.rs
-            ../../bootstrap/generated/slice-control-tail.rs
-          ];
-        };
       nativeSliceLowerVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-slice-lower-verification" { } ''
-          set -euo pipefail
-          closure=${nativeSliceLowerBuildClosure pkgs}
-          sources=${sliceLowerSources pkgs}
-          exporterSources=${specSources pkgs false}
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
-            ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath} \
-            ${nativeCodegenCore pkgs} ${(nativeCodegenCore pkgs).drvPath} \
-            ${nativeScanCodegen pkgs} ${(nativeScanCodegen pkgs).drvPath} \
-            ${nativeUnifyCodegen pkgs} ${(nativeUnifyCodegen pkgs).drvPath} \
-            ${nativePrattCodegen pkgs} ${(nativePrattCodegen pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${../../bootstrap/generated/slice-control.rs} \
-            ${../../bootstrap/generated/slice-control-lower-one.rs} \
-            ${../../bootstrap/generated/slice-control-tail.rs} \
-            ${./slice-lower-provider.sh} ${./test-slice-lower.sh} \
-            ${sliceLowerVerificationSources pkgs}; do
-            if grep -Fx "$forbidden" "$closure/store-paths"; then
-              echo "forbidden slice lower construction dependency: $forbidden" >&2
-              exit 1
-            fi
-          done
-          for required in ${(specExporter pkgs).drvPath} ${(nativeSliceLower pkgs).drvPath} \
-            "$sources" "$exporterSources"; do
-            grep -Fx "$required" "$closure/store-paths"
-          done
-          grep -F "$sources" ${(nativeSliceLower pkgs).drvPath}
-          grep -F '${specExporter pkgs}/bin/cuestacean-spec-export' ${(nativeSliceLower pkgs).drvPath}
-          (cd "$sources"; find . -type f | LC_ALL=C sort) > source-inventory
-          printf '%s\n' ./slice-lower-default-root.cue ./slice-lower-default.cue > expected-inventory
-          cmp source-inventory expected-inventory
-          cmp "$sources/slice-lower-default.cue" ${../../bootstrap/slice-lower-default.cue}
-          cmp "$sources/slice-lower-default-root.cue" ${../../bootstrap/slice-lower-default-root.cue}
-          (cd "$exporterSources"; find . -type f | LC_ALL=C sort) > exporter-inventory
-          printf '%s\n' ./spec-export/Cargo.lock ./spec-export/Cargo.toml \
-            ./spec-export/src/bindings.rs ./spec-export/src/comprehension.rs \
-            ./spec-export/src/eval.rs ./spec-export/src/lib.rs ./spec-export/src/main.rs \
-            ./spec-export/src/model.rs ./spec-export/src/parser.rs ./spec-export/src/projection.rs \
-            > expected-exporter-inventory
-          cmp exporter-inventory expected-exporter-inventory
-          test "$(find ${nativeSliceLower pkgs} -type f | wc -l)" -eq 1
-          mkdir -p "$out"
-          ${pkgs.bash}/bin/bash ${./test-slice-lower.sh} \
-            ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq \
-            ${specExporter pkgs}/bin/cuestacean-spec-export \
-            ${nativePrattCodegen pkgs}/bin/bootstrap-pratt-codegen \
-            ${pkgs.rustfmt}/bin/rustfmt ${nativeSliceLower pkgs}/slice-lower.json \
-            ${jsonExports pkgs} ${sliceLowerVerificationSources pkgs} \
-            ${./slice-lower-provider.sh} "$out"
-          cp "$closure/store-paths" "$out/native-build-paths"
-          cp "$closure/registration" "$out/native-build-registration"
-          cp source-inventory exporter-inventory "$out/"
-          cp -R "$sources" "$out/native-sources"
-          cp -R "$exporterSources" "$out/exporter-sources"
-          cp ${(nativeSliceLower pkgs).drvPath} "$out/native-producer.drv"
-          cp ${(specExporter pkgs).drvPath} "$out/native-exporter.drv"
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeSliceLower pkgs).drvPath} \
-            > "$out/native-build-roots"
-        '';
+        import ./nix/slice-lower-check.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          toolingRoot = ./.;
+          sliceLower = sliceLower pkgs;
+          specExporter = specExporter pkgs;
+          exporterSources = specSources pkgs false;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          defaultTrace = defaultTrace pkgs;
+          nativeCodegenCore = nativeCodegenCore pkgs;
+          nativeScanCodegen = nativeScanCodegen pkgs;
+          nativeUnifyCodegen = nativeUnifyCodegen pkgs;
+          nativePrattCodegen = nativePrattCodegen pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+        };
       # Each instantiation has its OWN two-file source cut and recursive closure.
       primaryMinimumSources =
         pkgs: kind:
