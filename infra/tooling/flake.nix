@@ -7053,80 +7053,22 @@
             printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeAstIntegerPolicy pkgs).drvPath} \
               ${(nativeAstLoweringPolicy pkgs).drvPath} > "$out/native-build-roots"
           '';
-      builderSources =
+      astBuilders =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions (
-            [ ../../bootstrap/ast-schema.cue ]
-            ++ map (fixture: ../../bootstrap + "/${fixture}.cue") builderExportFixtures
-          );
+        import ./nix/ast-builders.nix {
+          inherit pkgs builderExportFixtures builderExportNames;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
         };
-      nativeBuilders =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-ast-builders" { } ''
-          set -euo pipefail
-          for fixture in ${builderExportNames}; do
-            env -i PATH=/nonexistent ${specExporter pkgs}/bin/cuestacean-spec-export \
-              ${builderSources pkgs}/ast-schema.cue ${builderSources pkgs}/"$fixture.cue" > first.json
-            env -i PATH=/nonexistent ${specExporter pkgs}/bin/cuestacean-spec-export \
-              ${builderSources pkgs}/ast-schema.cue ${builderSources pkgs}/"$fixture.cue" > second.json
-            cmp first.json second.json
-            mkdir -p "$(dirname "$out/$fixture.json")"
-            cp first.json "$out/$fixture.json"
-          done
-        '';
-      nativeBuilderBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          # Attest the entire build graph, not only runtime output references.
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeBuilders pkgs).drvPath
-          ];
-        };
+      nativeBuilders = pkgs: (astBuilders pkgs).nativeBuilders;
       nativeBuilderVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-builder-family-verification"
-          {
-            nativeBuildInputs = [
-              pkgs.cue
-              pkgs.jq
-              pkgs.rustfmt
-            ];
-          }
-          ''
-            set -euo pipefail
-            for forbidden in ${pkgs.cue.drvPath} ${pkgs.cue.src} ${(jsonExports pkgs).drvPath} ${(executor pkgs).drvPath} ${(defaultObserver pkgs).drvPath} ${(defaultTrace pkgs).drvPath}; do
-              if grep -Fx "$forbidden" ${nativeBuilderBuildClosure pkgs}/store-paths; then
-                echo "forbidden bootstrap dependency: $forbidden" >&2; exit 1
-              fi
-            done
-            mkdir -p "$out"
-            for fixture in ${builderExportNames}; do
-              cue export ${builderSources pkgs}/ast-schema.cue ${builderSources pkgs}/"$fixture.cue" --out json | jq -S . > expected.json
-              cmp expected.json ${nativeBuilders pkgs}/"$fixture.json"
-              name=$(basename "$fixture")
-              case "$fixture" in
-                tests/valid/ast-literal)
-                  # The specification contains 7; this alternate compiler policy emits 99.
-                  name=ast-forced-integer
-                  ${executor pkgs}/bin/bootstrap-ast-codegen ${nativeBuilders pkgs}/"$fixture.json" \
-                    ${jsonExports pkgs}/tests/valid/ast-lowering-forced.json \
-                    | rustfmt --edition 2024 > actual.rs
-                  ;;
-                *)
-                  ${executor pkgs}/bin/bootstrap-ast-codegen ${nativeBuilders pkgs}/"$fixture.json" \
-                    | rustfmt --edition 2024 > actual.rs
-                  ;;
-              esac
-              cmp actual.rs ${../../bootstrap/generated}/"$name.rs"
-              cp actual.rs "$out/$name.rs"
-            done
-            cp ${nativeBuilderBuildClosure pkgs}/store-paths "$out/native-build-paths"
-            cp ${nativeBuilderBuildClosure pkgs}/registration "$out/native-build-registration"
-            printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeBuilders pkgs).drvPath} > "$out/native-build-roots"
-          '';
+        (astBuilders pkgs).verify {
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          defaultObserver = defaultObserver pkgs;
+          defaultTrace = defaultTrace pkgs;
+        };
       atomSources =
         pkgs:
         pkgs.lib.fileset.toSource {
