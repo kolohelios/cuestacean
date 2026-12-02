@@ -34,6 +34,10 @@ so tests use fresh build inputs.
   module. The separate [upstream conformance check](../../docs/upstream-conformance.md)
   runs adapted cases against pinned Go CUE and records unsupported and unadapted
   inputs separately. None of these checks certifies full CUE compatibility.
+  [`nix/cli-checks.nix`](nix/cli-checks.nix) owns these three check recipes:
+  CLI parity, corpus inventory and conformance. The flake supplies the package
+  set, packaged CLI and tooling source path; neither the reports nor the oracle
+  become runtime inputs.
 
 Build sample inputs and run the generated evaluator (prints `42`):
 

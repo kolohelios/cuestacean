@@ -8315,8 +8315,16 @@
 
       checks = kolohelios-nix.lib.forEachSupportedSystem (
         { pkgs, ... }:
+        let
+          cliChecks = import ./nix/cli-checks.nix {
+            inherit pkgs;
+            cli = cli pkgs;
+            toolingRoot = ./.;
+          };
+        in
         {
           bootstrap-executor = executor pkgs;
+          inherit (cliChecks) upstream-corpus-inventory upstream-conformance cuestacean-cli;
           markdown-links =
             let
               root = ../..;
@@ -8334,35 +8342,6 @@
               ${pkgs.python3}/bin/python3 -I -B ${./check-markdown-links.py} ${markdown} ${paths}
               touch "$out"
             '';
-          upstream-corpus-inventory =
-            let
-              manifest = ./conformance/upstream-v0.16.1.json;
-              inherit (builtins.fromJSON (builtins.readFile manifest)) pin;
-            in
-            assert pkgs.cue.src.outputHash == pin.narHash;
-            assert "v${pkgs.cue.version}" == pin.version;
-            pkgs.runCommand "cuestacean-upstream-corpus-inventory" { } ''
-              ${pkgs.python3}/bin/python3 -I -B ${./conformance/inventory.py} \
-                ${pkgs.cue.src} --check ${manifest}
-              touch "$out"
-            '';
-          upstream-conformance = pkgs.runCommand "cuestacean-upstream-conformance" { } ''
-            python=${pkgs.python3}/bin/python3
-            "$python" -I -B ${./conformance/test_runner.py} ${./conformance/run.py}
-            "$python" -I -B ${./conformance/run.py} ${pkgs.cue.src} \
-              ${./conformance/upstream-v0.16.1.json} ${./conformance/inventory.py} \
-              ${cli pkgs}/bin/cuestacean ${pkgs.cue}/bin/cue "$out" \
-              --baseline ${./conformance/baseline.json}
-          '';
-          cuestacean-cli = pkgs.runCommand "cuestacean-cli-verification" { } ''
-            ${pkgs.bash}/bin/bash ${./test-cli.sh} ${cli pkgs}/bin/cuestacean ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq
-            mkdir cli-parity
-            (cd cli-parity; ${pkgs.python3}/bin/python3 -I -B ${./cli-parity}/check.py ${cli pkgs}/bin/cuestacean ${pkgs.cue}/bin/cue)
-            status=0
-            grep -Fx ${pkgs.cue} ${pkgs.closureInfo { rootPaths = [ (cli pkgs) ]; }}/store-paths || status=$?
-            test "$status" -eq 1
-            touch "$out"
-          '';
           native-spec-tests = specTests pkgs;
           default-observer = defaultObserverVerification pkgs;
           native-spec-closure = nativeVerification pkgs;
