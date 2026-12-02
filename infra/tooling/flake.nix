@@ -1143,46 +1143,17 @@
             runHook postCheck
           '';
         });
-      nativeScannerSources =
-        pkgs: includeTests:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions (
-            [
-              ../../bootstrap/native-scan-codegen/Cargo.toml
-              ../../bootstrap/native-scan-codegen/Cargo.lock
-              ../../bootstrap/native-scan-codegen/src/lib.rs
-              ../../bootstrap/executor/src/scanner.rs
-              ../../bootstrap/executor/src/lowering.rs
-              ../../bootstrap/executor/src/module.rs
-              ../../bootstrap/executor/src/bin/bootstrap-scan-codegen.rs
-            ]
-            ++ pkgs.lib.optionals includeTests [ ../../bootstrap/native-scan-codegen/tests/compiler.rs ]
-          );
-        };
-      nativeScannerPolicies =
+      scannerCodegenFor =
         pkgs:
-        pkgs.runCommand "cuestacean-native-scanner-policies" { } ''
-          mkdir -p "$out"
-          cp ${nativeScanLoweringPolicy pkgs}/scan-lowering.json "$out/scan-lowering.json"
-          cp ${nativeMetaLoweringPolicy pkgs}/meta-lowering.json "$out/meta-lowering.json"
-        '';
-      nativeScanCodegen =
-        pkgs:
-        pkgs.rustPlatform.buildRustPackage {
-          pname = "cuestacean-native-scan-codegen";
-          version = "0.1.0";
-          src = nativeScannerSources pkgs false;
-          postUnpack = ''
-            sourceRoot="$sourceRoot/native-scan-codegen"
-          '';
-          cargoLock.lockFile = ../../bootstrap/native-scan-codegen/Cargo.lock;
-          CUESTACEAN_BOOTSTRAP_JSON = nativeScannerPolicies pkgs;
-          cargoBuildFlags = [ "--no-default-features" ];
-          # Construction never executes shared defensive tests or expected code.
-          doCheck = false;
-          meta.license = pkgs.lib.licenses.asl20;
+        import ./nix/scanner-codegen.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          scanLoweringPolicy = nativeScanLoweringPolicy pkgs;
+          metaLoweringPolicy = nativeMetaLoweringPolicy pkgs;
         };
+      nativeScannerSources = pkgs: (scannerCodegenFor pkgs).sources;
+      nativeScannerPolicies = pkgs: (scannerCodegenFor pkgs).policies;
+      nativeScanCodegen = pkgs: (scannerCodegenFor pkgs).compiler;
       nativeScannerTests =
         pkgs:
         (nativeScanCodegen pkgs).overrideAttrs (_: {
