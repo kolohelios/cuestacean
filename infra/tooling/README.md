@@ -31,6 +31,9 @@ so tests use fresh build inputs.
   DATA from exactly two CUE files and exposes the producer’s build closure.
   [`nix/slice-lower-check.nix`](nix/slice-lower-check.nix) independently checks
   that closure, the provider routes, and the resulting PROGRAMs.
+- [`nix/primary-minimum.nix`](nix/primary-minimum.nix) defines the native
+  record, conjunction, primary-control, and Pratt minimum producers. Each
+  instance retains its own two-file source set and build closure.
 - `exports` assembles build-only JSON. Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,
