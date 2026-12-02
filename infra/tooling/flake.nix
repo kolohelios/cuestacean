@@ -1872,65 +1872,8 @@
             cp ${featureClosure}/registration "$out/feature-build-registration"
             printf '%s\n' ${tests.drvPath} > "$out/feature-build-roots"
           '';
-      makeLegacyCodegenSeed =
-        pkgs:
-        (rustPackage pkgs).overrideAttrs (old: {
-          pname = "bootstrap-legacy-codegen-seed";
-          # This build selects only bootstrap-codegen. The full executor still
-          # builds and checks the public CLI from the unfiltered Rust sources.
-          src = pkgs.lib.fileset.toSource {
-            root = ../../bootstrap;
-            fileset =
-              pkgs.lib.fileset.difference (pkgs.lib.fileset.fileFilter (file: !file.hasExt "md") ../../bootstrap)
-                (
-                  pkgs.lib.fileset.unions [
-                    ../../bootstrap/executor/src/bin/cuestacean.rs
-                    ../../bootstrap/executor/src/bin/cuestacean
-                  ]
-                );
-          };
-          # Policy is fresh upstream CUE data, not a generated Rust seed dependency.
-          CUESTACEAN_BOOTSTRAP_JSON = jsonExports pkgs;
-          meta = old.meta // {
-            mainProgram = "bootstrap-codegen";
-          };
-          cargoBuildFlags = [
-            "--no-default-features"
-            "--bin"
-            "bootstrap-codegen"
-          ];
-          postPatch = clearArtifacts;
-          # The tests require generated modules. Break that bootstrap cycle here;
-          # the final package below runs the complete test suite, including codegen.
-          doCheck = false;
-        });
+      seedBuilders = import ./nix/codegen-seeds.nix;
 
-      makeCodegenSeed =
-        pkgs:
-        pkgs.symlinkJoin {
-          name = "bootstrap-codegen-seed";
-          paths = [
-            (nativeCodegenCore pkgs)
-            (nativeScanCodegen pkgs)
-            (nativeUnifyCodegen pkgs)
-            (nativePrattCodegen pkgs)
-            (nativeInstructionCodegen pkgs)
-          ];
-          postBuild = ''
-            # Assert both membership and actual compiler provenance, not PATH order.
-            printf '%s\n' bootstrap-ast-codegen bootstrap-codegen bootstrap-lower-codegen \
-              bootstrap-pratt-codegen bootstrap-scan-codegen bootstrap-unify-codegen > expected
-            find "$out/bin" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort > actual
-            cmp expected actual
-            for name in bootstrap-ast-codegen bootstrap-lower-codegen; do
-              test "$(readlink -f "$out/bin/$name")" = "$(readlink -f ${nativeCodegenCore pkgs}/bin/"$name")"
-            done
-            test "$(readlink -f "$out/bin/bootstrap-scan-codegen")" = "$(readlink -f ${nativeScanCodegen pkgs}/bin/bootstrap-scan-codegen)"
-            test "$(readlink -f "$out/bin/bootstrap-unify-codegen")" = "$(readlink -f ${nativeUnifyCodegen pkgs}/bin/bootstrap-unify-codegen)"
-            test "$(readlink -f "$out/bin/bootstrap-pratt-codegen")" = "$(readlink -f ${nativePrattCodegen pkgs}/bin/bootstrap-pratt-codegen)"
-            test "$(readlink -f "$out/bin/bootstrap-codegen")" = "$(readlink -f ${nativeInstructionCodegen pkgs}/bin/bootstrap-codegen)"
-          '';
-        };
       nativeCoreVerification =
         pkgs:
         let
@@ -8181,8 +8124,20 @@
         { pkgs, ... }: {
           specExporter = makeSpecExporter pkgs;
           jsonExports = makeJsonExports pkgs;
-          legacyCodegenSeed = makeLegacyCodegenSeed pkgs;
-          codegenSeed = makeCodegenSeed pkgs;
+          legacyCodegenSeed = seedBuilders.makeLegacyCodegenSeed {
+            inherit pkgs clearArtifacts;
+            bootstrapRoot = ../../bootstrap;
+            rustPackage = rustPackage pkgs;
+            bootstrapJson = jsonExports pkgs;
+          };
+          codegenSeed = seedBuilders.makeCodegenSeed {
+            inherit pkgs;
+            core = nativeCodegenCore pkgs;
+            scan = nativeScanCodegen pkgs;
+            unify = nativeUnifyCodegen pkgs;
+            pratt = nativePrattCodegen pkgs;
+            instruction = nativeInstructionCodegen pkgs;
+          };
           executor = makeExecutor pkgs;
         }
       );
