@@ -4031,112 +4031,32 @@
           indexMinimum = nativePrimaryMinimum pkgs "pratt-index";
           sliceMinimum = nativePrimaryMinimum pkgs "pratt-slice";
         };
-      prattMinimaSources = pkgs: (prattMinima pkgs).sources;
       prattMinimaEvidence = pkgs: (prattMinima pkgs).evidence;
-      # Separate producer closures; verification dependencies never feed construction.
-      prattMinimumProvenance = pkgs: kind: ''
-        (
-          set -euo pipefail
-          closure=${primaryMinimumBuildClosure pkgs kind}
-          sources=${primaryMinimumSources pkgs kind}
-          exporterSources=${specSources pkgs false}
-          producer=${nativePrimaryMinimum pkgs kind}
-          mkdir -p "$out/provenance/${kind}"
-          cd "$out/provenance/${kind}"
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
-            ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath} \
-            ${nativeCodegenCore pkgs} ${(nativeCodegenCore pkgs).drvPath} \
-            ${nativeScanCodegen pkgs} ${(nativeScanCodegen pkgs).drvPath} \
-            ${nativeUnifyCodegen pkgs} ${(nativeUnifyCodegen pkgs).drvPath} \
-            ${nativePrattCodegen pkgs} ${(nativePrattCodegen pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${nativeSliceLower pkgs} ${(nativeSliceLower pkgs).drvPath} ${sliceLowerSources pkgs} \
-            ${./pratt-minima-provider.sh} ${./test-pratt-minima.sh} \
-            ${./pratt-minima-runtime.rs} ${prattMinimaSources pkgs} \
-            ${prattMinimaEvidence pkgs} ${(prattMinimaEvidence pkgs).drvPath} \
-            ${./primary-control-minima-provider.sh} ${./test-primary-control-minima.sh} \
-            ${./primary-control-minima-runtime.rs} ${primaryControlMinimaSources pkgs} \
-            ${./primary-minimum-provider.sh} ${./test-primary-minima.sh} \
-            ${./primary-minima-runtime.rs} ${primaryMinimaVerificationSources pkgs} \
-            ${
-              builtins.concatStringsSep " " (
-                map
-                  (
-                    sibling:
-                    "${primaryMinimumSources pkgs sibling} ${nativePrimaryMinimum pkgs sibling} ${(nativePrimaryMinimum pkgs sibling).drvPath}"
-                  )
-                  (
-                    builtins.filter (sibling: sibling != kind) [
-                      "pratt-index"
-                      "pratt-slice"
-                      "primary-bound"
-                      "primary-call"
-                      "primary-list"
-                      "record"
-                      "conjunction"
-                    ]
-                  )
-              )
-            } \
-            ${
-              builtins.concatStringsSep " " (
-                # closureInfo lists store roots, not paths inside the checkout.
-                # Copy each baseline as a file so its identity depends only on
-                # its bytes, not on the enclosing flake snapshot.
-                map (path: "${path}") (prattMinima pkgs).baselines
-              )
-            }; do
-            if grep -Fx "$forbidden" "$closure/store-paths"; then
-              echo "forbidden ${kind} minimum construction dependency: $forbidden" >&2
-              exit 1
-            fi
-          done
-          for required in ${(specExporter pkgs).drvPath} ${(nativePrimaryMinimum pkgs kind).drvPath} \
-            "$sources" "$exporterSources"; do
-            grep -Fx "$required" "$closure/store-paths"
-          done
-          grep -F "$sources" ${(nativePrimaryMinimum pkgs kind).drvPath}
-          grep -F '${specExporter pkgs}/bin/cuestacean-spec-export' ${(nativePrimaryMinimum pkgs kind).drvPath}
-          (cd "$sources"; find . -type f | LC_ALL=C sort) > source-inventory
-          printf '%s\n' ./${kind}-minimum-input-root.cue ./${kind}-minimum-input.cue > expected-inventory
-          cmp source-inventory expected-inventory
-          cmp "$sources/${kind}-minimum-input.cue" ${../../bootstrap + "/${kind}-minimum-input.cue"}
-          cmp "$sources/${kind}-minimum-input-root.cue" ${
-            ../../bootstrap + "/${kind}-minimum-input-root.cue"
-          }
-          (cd "$exporterSources"; find . -type f | LC_ALL=C sort) > exporter-inventory
-          printf '%s\n' ./spec-export/Cargo.lock ./spec-export/Cargo.toml \
-            ./spec-export/src/bindings.rs ./spec-export/src/comprehension.rs \
-            ./spec-export/src/eval.rs ./spec-export/src/lib.rs ./spec-export/src/main.rs \
-            ./spec-export/src/model.rs ./spec-export/src/parser.rs ./spec-export/src/projection.rs \
-            > expected-exporter-inventory
-          cmp exporter-inventory expected-exporter-inventory
-          (cd "$producer"; find . -type f | LC_ALL=C sort) > output-inventory
-          printf '%s\n' ./${kind}-minimum.json > expected-output-inventory
-          cmp output-inventory expected-output-inventory
-          cp "$closure/store-paths" native-build-paths
-          cp "$closure/registration" native-build-registration
-          cp -R "$sources" native-sources
-          cp -R "$exporterSources" exporter-sources
-          cp ${(nativePrimaryMinimum pkgs kind).drvPath} native-producer.drv
-          cp ${(specExporter pkgs).drvPath} native-exporter.drv
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativePrimaryMinimum pkgs kind).drvPath} > native-build-roots
-        )
-      '';
       nativePrattMinimaVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-pratt-minima-verification" { } ''
-          set -euo pipefail
-          mkdir -p "$out"
-          ${prattMinimumProvenance pkgs "pratt-index"}
-          ${prattMinimumProvenance pkgs "pratt-slice"}
-          cp -R ${prattMinimaEvidence pkgs}/. "$out/"
-        '';
+        import ./nix/pratt-minima-check.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          toolingRoot = ./.;
+          primaryMinimum = primaryMinimum pkgs;
+          specExporter = specExporter pkgs;
+          exporterSources = specSources pkgs false;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          defaultTrace = defaultTrace pkgs;
+          nativeCodegenCore = nativeCodegenCore pkgs;
+          nativeScanCodegen = nativeScanCodegen pkgs;
+          nativeUnifyCodegen = nativeUnifyCodegen pkgs;
+          nativePrattCodegen = nativePrattCodegen pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+          sliceLower = sliceLower pkgs;
+          prattMinima = prattMinima pkgs;
+          primaryControlMinimaSources = primaryControlMinimaSources pkgs;
+          primaryMinimaVerificationSources = primaryMinimaVerificationSources pkgs;
+        };
       prattMinimaRuntime =
         pkgs: row:
         import ./nix/pratt-minima-runtime.nix {
