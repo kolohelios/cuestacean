@@ -3876,27 +3876,14 @@
             ${nativePrimaryMinimum pkgs "record"}/record-minimum.json \
             ${nativePrimaryMinimum pkgs "conjunction"}/conjunction-minimum.json "$out"
         '';
-      # Check-only consumer: never feeds a native compiler/seed constructor.
-      primaryMinimaRuntime =
+      primaryRuntimeChecks =
         pkgs:
-        (executor pkgs).overrideAttrs (old: {
-          pname = "cuestacean-primary-minima-runtime";
-          doCheck = true;
-          postPatch = old.postPatch + ''
-            cp ${./primary-minima-runtime.rs} tests/primary_minima_runtime.rs
-            for kind in record conjunction; do
-              for value in 0 100; do
-                for extension in rs json; do
-                  cp ${nativePrimaryMinimaVerification pkgs}/runtime/"$kind-$value.$extension" tests/
-                done
-              done
-            done
-          '';
-          preCheck = "";
-          checkPhase = ''
-            cargo test --offline --test primary_minima_runtime
-          '';
-        });
+        import ./nix/primary-minima-runtime.nix {
+          executor = executor pkgs;
+          toolingRoot = ./.;
+        };
+      primaryMinimaRuntime =
+        pkgs: (primaryRuntimeChecks pkgs).primary (nativePrimaryMinimaVerification pkgs);
       primaryControlMinimaSources =
         pkgs:
         pkgs.lib.fileset.toSource {
@@ -4031,23 +4018,7 @@
             ${nativePrimaryMinimum pkgs "primary-list"}/primary-list-minimum.json "$out"
         '';
       primaryControlMinimaRuntime =
-        pkgs:
-        (executor pkgs).overrideAttrs (old: {
-          pname = "cuestacean-primary-control-minima-runtime";
-          doCheck = true;
-          postPatch = old.postPatch + ''
-            cp ${./primary-control-minima-runtime.rs} tests/primary_control_minima_runtime.rs
-            for kind in base bound call list; do
-              for extension in rs json; do
-                cp ${nativePrimaryControlMinimaVerification pkgs}/runtime/"$kind.$extension" tests/
-              done
-            done
-          '';
-          preCheck = "";
-          checkPhase = ''
-            cargo test --offline --test primary_control_minima_runtime
-          '';
-        });
+        pkgs: (primaryRuntimeChecks pkgs).control (nativePrimaryControlMinimaVerification pkgs);
       prattMinimaFixtures = [
         "pratt"
         "file-pratt"
