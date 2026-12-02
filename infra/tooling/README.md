@@ -35,7 +35,8 @@ so tests use fresh build inputs.
   [Pratt](nix/pratt-codegen.nix) modules declare their exact source cuts
   and native policy inputs. The flake
   wires feature tests and verifiers separately. The [AST/meta verifier](nix/core-codegen-check.nix)
-  and [scanner verifier](nix/scanner-codegen-check.nix) own provenance checks
+  and the [scanner](nix/scanner-codegen-check.nix) and
+  [unifier](nix/unifier-codegen-check.nix) verifiers own provenance checks
   and generated-source comparisons, not construction. Go-exported scanner
   PROGRAMs are verification inputs, not scanner compiler construction inputs. The executor clears staged generated artifacts,
   regenerates Rust with the seed, then builds the final package. Committed
