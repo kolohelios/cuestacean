@@ -19,6 +19,9 @@ so tests use fresh build inputs.
 
 ## Build and validation boundaries
 
+- [`nix/spec-exporter.nix`](nix/spec-exporter.nix) defines the native
+  specification exporter and its separate fixture- and oracle-backed test
+  build. The flake shares one exporter constructor per system.
 - `exports` assembles build-only JSON. Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,

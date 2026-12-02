@@ -1297,141 +1297,15 @@
           defaultObserver = defaultObserver pkgs;
           defaultTrace = defaultTrace pkgs;
         };
-      specSources =
-        pkgs: tests:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions (
-            [
-              ../../bootstrap/spec-export/src/lib.rs
-              ../../bootstrap/spec-export/src/main.rs
-              ../../bootstrap/spec-export/src/model.rs
-              ../../bootstrap/spec-export/src/parser.rs
-              ../../bootstrap/spec-export/src/eval.rs
-              ../../bootstrap/spec-export/src/bindings.rs
-              ../../bootstrap/spec-export/src/comprehension.rs
-              ../../bootstrap/spec-export/src/projection.rs
-              ../../bootstrap/spec-export/Cargo.toml
-              ../../bootstrap/spec-export/Cargo.lock
-            ]
-            ++ pkgs.lib.optionals tests (
-              [
-                ../../bootstrap/spec-export/tests
-                ../../bootstrap/instruction-policy-group.cue
-                ../../bootstrap/instruction-policy-shell.cue
-                ../../bootstrap/instruction-module.cue
-                ../../bootstrap/instruction-module-export.cue
-                ../../bootstrap/instruction-module-schema.cue
-                ../../bootstrap/instruction-core-cases.cue
-                ../../bootstrap/instruction-core-cases-schema.cue
-                ../../bootstrap/instruction-right-field.cue
-                ../../bootstrap/instruction-right-field-export.cue
-                ../../bootstrap/instruction-right-operand.cue
-                ../../bootstrap/instruction-right-operand-export.cue
-                ../../bootstrap/instruction-operand-cases.cue
-                ../../bootstrap/instruction-operand-cases-export.cue
-                ../../bootstrap/instruction-binary-runtime-export.cue
-                ../../bootstrap/instruction-binary-runtime.cue
-                ../../bootstrap/instruction-unary-tables.cue
-                ../../bootstrap/instruction-binary-tables.cue
-                ../../bootstrap/instruction-module-text.cue
-                ../../bootstrap/instruction-module-text-export.cue
-                ../../bootstrap/instruction-module-first.cue
-                ../../bootstrap/instruction-module-first-export.cue
-                ../../bootstrap/instruction-module-step.cue
-                ../../bootstrap/instruction-module-step-export.cue
-                ../../bootstrap/lowering-fragments.cue
-                ../../bootstrap/lowering.cue
-                ../../bootstrap/tests/valid/lowering-left-twice.cue
-                ../../bootstrap/tests/valid/lowering-reverse.cue
-                ../../bootstrap/pratt-lowering-tables.cue
-                ../../bootstrap/pratt-lowering-body.cue
-                ../../bootstrap/pratt-add-policy.cue
-                ../../bootstrap/pratt-lowering-fragments.cue
-                ../../bootstrap/pratt-lowering.cue
-                ../../bootstrap/tests/valid/pratt-lowering-no-increment.cue
-                ../../bootstrap/ast-integer-policy.cue
-                ../../bootstrap/native-policy-package.cue
-                ../../bootstrap/schema.cue
-                ../../bootstrap/ast-lowering.cue
-                ../../bootstrap/tests/valid/ast-lowering-forced.cue
-                ../../bootstrap/ast-lowering-fragments.cue
-                ../../bootstrap/ast-lowering-body.cue
-                ../../bootstrap/compose-policy.jq
-                ../../bootstrap/meta-lowering-body.cue
-                ../../bootstrap/meta-text-alias.cue
-                ../../bootstrap/meta-next-rule-alias.cue
-                ../../bootstrap/meta-lowering-fragments.cue
-                ../../bootstrap/meta-lowering.cue
-                ../../bootstrap/tests/valid/meta-lowering-forced.cue
-                ../../bootstrap/tests/valid/meta-driver-previous.cue
-                ../../bootstrap/scan-lowering.cue
-                ../../bootstrap/scan-lowering-fragments.cue
-                ../../bootstrap/scan-lowering-helpers.cue
-                ../../bootstrap/scan-lowering-flow.cue
-                ../../bootstrap/scan-lowering-predicates.cue
-                ../../bootstrap/scan-advance-policy.cue
-                ../../bootstrap/tests/valid/scan-lowering-unicode.cue
-                ../../bootstrap/unify-lowering-helpers.cue
-                ../../bootstrap/unify-lowering-values.cue
-                ../../bootstrap/unify-lowering-control.cue
-                ../../bootstrap/unify-difference-policy.cue
-                ../../bootstrap/unify-divide-policy.cue
-                ../../bootstrap/unify-same-policy.cue
-                ../../bootstrap/unify-lowering-fragments.cue
-                ../../bootstrap/unify-lowering.cue
-                ../../bootstrap/tests/valid/integer-kernel-alternate.cue
-                ../../bootstrap/tests/valid/division-kernel-alternate.cue
-                ../../bootstrap/tests/valid/unify-lowering-permissive.cue
-                ../../bootstrap/scanner-schema.cue
-                ../../bootstrap/group-open.cue
-                ../../bootstrap/ast-schema.cue
-                ../../bootstrap/tests/invalid/ast-operation.cue
-                ../../bootstrap/spikes/demand-policy-schema.cue
-                ../../bootstrap/spikes/demand-policy.cue
-                ../../bootstrap/spikes/demand-policy-defer.cue
-                ../../bootstrap/spikes/preference-projection-schema.cue
-                ../../bootstrap/spikes/preference-projection.cue
-                ../../bootstrap/spikes/preference-projection-defer.cue
-              ]
-              ++ map (fixture: ../../bootstrap + "/${fixture}.cue") builderExportFixtures
-            )
-          );
-        };
-      makeSpecExporter =
+      specExporterFor =
         pkgs:
-        pkgs.rustPlatform.buildRustPackage {
-          pname = "cuestacean-spec-export";
-          version = "0.1.0";
-          src = specSources pkgs false;
-          postUnpack = ''sourceRoot="$sourceRoot/spec-export"'';
-          cargoLock.lockFile = "${specSources pkgs false}/spec-export/Cargo.lock";
-          cargoBuildFlags = [
-            "--bin"
-            "cuestacean-spec-export"
-          ];
-          # Expected answers/oracles belong only to the separate check derivation.
-          doCheck = false;
+        import ./nix/spec-exporter.nix {
+          inherit pkgs builderExportFixtures;
+          bootstrapRoot = ../../bootstrap;
         };
-      specTests =
-        pkgs:
-        (specExporter pkgs).overrideAttrs (_: {
-          pname = "cuestacean-spec-export-tests";
-          src = specSources pkgs true;
-          doCheck = true;
-          nativeCheckInputs = [
-            pkgs.rustfmt
-            pkgs.clippy
-            pkgs.cue
-            pkgs.jq
-          ];
-          checkPhase = ''
-            cargo fmt --check
-            cargo clippy --offline --all-targets -- -D warnings
-            cargo test --offline --all-targets
-            cargo test --offline --all-targets --release
-          '';
-        });
+      specSources = pkgs: (specExporterFor pkgs).sources;
+      makeSpecExporter = pkgs: (specExporterFor pkgs).exporter;
+      specTests = pkgs: (specExporterFor pkgs).tests (specExporter pkgs);
       demandPolicyPairs = builtins.concatStringsSep " " [
         "demand-policy-schema:demand-policy"
         "demand-policy-schema:demand-policy-defer"
