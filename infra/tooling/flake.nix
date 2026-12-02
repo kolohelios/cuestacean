@@ -1125,44 +1125,20 @@
       nativeUnifierSources = pkgs: (unifierCodegenFor pkgs).sources;
       nativeUnifierPolicies = pkgs: (unifierCodegenFor pkgs).policies;
       nativeUnifyCodegen = pkgs: (unifierCodegenFor pkgs).compiler;
+      loweringCodegenTests = import ./nix/lowering-codegen-tests.nix;
       nativeUnifierTests =
         pkgs:
-        (nativeUnifyCodegen pkgs).overrideAttrs (_: {
+        loweringCodegenTests {
+          inherit pkgs;
+          core = nativeCodegenCore pkgs;
+          compiler = nativeUnifyCodegen pkgs;
+          sources = nativeUnifierSources pkgs;
+          policies = nativeUnifierPolicies pkgs;
           pname = "cuestacean-native-unify-codegen-tests";
-          src = nativeUnifierSources pkgs true;
-          nativeCheckInputs = [ pkgs.clippy ];
-          doCheck = true;
-          postPatch = ''
-            (
-              set -euo pipefail
-              mkdir -p ../generated "$TMPDIR/unifier-home"
-              tool=${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen
-              case "$tool" in /*) ;; *) echo "nonabsolute compiler provider: $tool" >&2; exit 1 ;; esac
-              test -r "$tool" && test -x "$tool"
-              for name in unify-lowering meta-lowering; do
-                env -i PATH=/nonexistent HOME="$TMPDIR/unifier-home" \
-                  "$tool" ${nativeUnifierPolicies pkgs}/"$name.json" > "../generated/$name.rs"
-              done
-            )
-          '';
-          checkPhase = ''
-            (
-              set -euo pipefail
-              runHook preCheck
-              for profile in debug release; do
-                releaseFlag=
-                if [ "$profile" = release ]; then releaseFlag=--release; fi
-                for features in "" compiled-lowering; do
-                  cargo test --offline --locked --all-targets --no-default-features \
-                    $releaseFlag --features "$features"
-                  cargo clippy --offline --locked --all-targets --no-default-features \
-                    $releaseFlag --features "$features" -- -D warnings
-                done
-              done
-              runHook postCheck
-            )
-          '';
-        });
+          home = "unifier-home";
+          lowering = "unify-lowering";
+          validateTool = ''test -r "$tool" && test -x "$tool"'';
+        };
       nativeUnifierVerification =
         pkgs:
         import ./nix/unifier-codegen-check.nix {
@@ -1196,42 +1172,17 @@
       nativePrattCodegen = pkgs: (prattCodegenFor pkgs).compiler;
       nativePrattTests =
         pkgs:
-        (nativePrattCodegen pkgs).overrideAttrs (_: {
+        loweringCodegenTests {
+          inherit pkgs;
+          core = nativeCodegenCore pkgs;
+          compiler = nativePrattCodegen pkgs;
+          sources = nativePrattSources pkgs;
+          policies = nativePrattPolicies pkgs;
           pname = "cuestacean-native-pratt-codegen-tests";
-          src = nativePrattSources pkgs true;
-          nativeCheckInputs = [ pkgs.clippy ];
-          doCheck = true;
-          postPatch = ''
-            (
-              set -euo pipefail
-              mkdir -p ../generated "$TMPDIR/pratt-home"
-              tool=${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen
-              case "$tool" in /*) ;; *) echo "nonabsolute compiler provider: $tool" >&2; exit 1 ;; esac
-              test -f "$tool" && test -r "$tool" && test -x "$tool"
-              for name in pratt-lowering meta-lowering; do
-                env -i PATH=/nonexistent HOME="$TMPDIR/pratt-home" \
-                  "$tool" ${nativePrattPolicies pkgs}/"$name.json" > "../generated/$name.rs"
-              done
-            )
-          '';
-          checkPhase = ''
-            (
-              set -euo pipefail
-              runHook preCheck
-              for profile in debug release; do
-                releaseFlag=
-                if [ "$profile" = release ]; then releaseFlag=--release; fi
-                for features in "" compiled-lowering; do
-                  cargo test --offline --locked --all-targets --no-default-features \
-                    $releaseFlag --features "$features"
-                  cargo clippy --offline --locked --all-targets --no-default-features \
-                    $releaseFlag --features "$features" -- -D warnings
-                done
-              done
-              runHook postCheck
-            )
-          '';
-        });
+          home = "pratt-home";
+          lowering = "pratt-lowering";
+          validateTool = ''test -f "$tool" && test -r "$tool" && test -x "$tool"'';
+        };
       nativePrattVerification =
         pkgs:
         import ./nix/pratt-codegen-check.nix {
@@ -1271,42 +1222,17 @@
       nativeInstructionCodegen = pkgs: (instructionCodegenFor pkgs).compiler;
       nativeInstructionTests =
         pkgs:
-        (nativeInstructionCodegen pkgs).overrideAttrs (_: {
+        loweringCodegenTests {
+          inherit pkgs;
+          core = nativeCodegenCore pkgs;
+          compiler = nativeInstructionCodegen pkgs;
+          sources = nativeInstructionSources pkgs;
+          policies = nativeInstructionPolicies pkgs;
           pname = "cuestacean-native-instruction-codegen-tests";
-          src = nativeInstructionSources pkgs true;
-          nativeCheckInputs = [ pkgs.clippy ];
-          doCheck = true;
-          postPatch = ''
-            (
-              set -euo pipefail
-              mkdir -p ../generated "$TMPDIR/instruction-home"
-              tool=${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen
-              case "$tool" in /*) ;; *) echo "nonabsolute compiler provider: $tool" >&2; exit 1 ;; esac
-              test -f "$tool"; test -r "$tool"; test -x "$tool"
-              for name in lowering meta-lowering; do
-                env -i PATH=/nonexistent HOME="$TMPDIR/instruction-home" \
-                  "$tool" ${nativeInstructionPolicies pkgs}/"$name.json" > "../generated/$name.rs"
-              done
-            )
-          '';
-          checkPhase = ''
-            (
-              set -euo pipefail
-              runHook preCheck
-              for profile in debug release; do
-                releaseFlag=
-                if [ "$profile" = release ]; then releaseFlag=--release; fi
-                for features in "" compiled-lowering; do
-                  cargo test --offline --locked --all-targets --no-default-features \
-                    $releaseFlag --features "$features"
-                  cargo clippy --offline --locked --all-targets --no-default-features \
-                    $releaseFlag --features "$features" -- -D warnings
-                done
-              done
-              runHook postCheck
-            )
-          '';
-        });
+          home = "instruction-home";
+          lowering = "lowering";
+          validateTool = ''test -f "$tool"; test -r "$tool"; test -x "$tool"'';
+        };
       nativeInstructionVerification =
         pkgs:
         import ./nix/instruction-codegen-check.nix {
