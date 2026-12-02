@@ -37,6 +37,9 @@ so tests use fresh build inputs.
   [`nix/primary-minima-runtime.nix`](nix/primary-minima-runtime.nix) installs
   the record/conjunction and primary-control proof outputs in check-only
   executor builds for compiled and interpreted runtime tests.
+  [`nix/pratt-minima-runtime.nix`](nix/pratt-minima-runtime.nix) stages the
+  base, index, and slice rows from functional evidence without depending on
+  the separate closure attestation.
 - `exports` assembles build-only JSON. Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,
