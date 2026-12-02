@@ -11,6 +11,8 @@ nix run ./infra/tooling#source -- bootstrap/source/valid/nested.cue
 
 `#ci` contains the orchestration and lint tools used by the required
 `cuestacean validate` workflow. Nix checks build with their own sandbox inputs.
+[`nix/dev-shells.nix`](nix/dev-shells.nix) defines both shells; the flake
+supplies their pinned packages and the development-only research inputs.
 Use `nix develop ./infra/tooling` for the developer shell, which provides
 `CUESTACEAN_BOOTSTRAP_JSON` for Cargo. Re-enter it after editing CUE specifications
 so tests use fresh build inputs.

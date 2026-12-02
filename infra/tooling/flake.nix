@@ -8267,49 +8267,14 @@
 
       devShells = kolohelios-nix.lib.forEachSupportedSystem (
         { system, pkgs, ... }:
-        {
-          # CI orchestrates validation; compilers and oracles used by the
-          # checks are explicit sandbox inputs, not developer-shell inputs.
-          ci = pkgs.mkShellNoCC {
-            packages = [
-              shaka.packages.${system}.default
-              pkgs.jujutsu
-              pkgs.git
-              pkgs.cue
-              pkgs.just
-              pkgs.typos
-              pkgs.actionlint
-              pkgs.shellcheck
-              pkgs.taplo
-              pkgs.bash
-              pkgs.findutils
-            ];
-          };
-          default = pkgs.mkShell {
-            CUESTACEAN_BOOTSTRAP_JSON = jsonExports pkgs;
-            CUESTACEAN_DEMAND_POLICIES = nativeDemandPolicies pkgs;
-            CUESTACEAN_DEFAULT_OBSERVER = "${defaultObserver pkgs}/bin/cuestacean-default-observer";
-            CUESTACEAN_DEFAULT_TRACE = "${defaultTrace pkgs}/bin/cuestacean-default-trace";
-            packages = [
-              pkgs.cue
-              pkgs.jq
-              pkgs.python3
-              pkgs.time
-              pkgs.rustc
-              pkgs.cargo
-              pkgs.rustfmt
-              pkgs.clippy
-              pkgs.actionlint
-              pkgs.shellcheck
-              pkgs.taplo
-            ]
-            ++ kolohelios-nix.lib.workflowPackages pkgs;
-
-            # The shared tooling includes a monorepo-only shaka shim.
-            shellHook = ''
-              export PATH="${shaka.packages.${system}.default}/bin:$PATH"
-            '';
-          };
+        import ./nix/dev-shells.nix {
+          inherit pkgs;
+          shakaPackage = shaka.packages.${system}.default;
+          workflowPackages = kolohelios-nix.lib.workflowPackages pkgs;
+          bootstrapJson = jsonExports pkgs;
+          demandPolicies = nativeDemandPolicies pkgs;
+          defaultObserver = defaultObserver pkgs;
+          defaultTrace = defaultTrace pkgs;
         }
       );
 
