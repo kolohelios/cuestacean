@@ -45,8 +45,10 @@ so tests use fresh build inputs.
   [`nix/lowering-codegen-tests.nix`](nix/lowering-codegen-tests.nix) builds the
   unifier, Pratt, and instruction feature tests from their native policy DATA.
   Each verifier still selects its own sources, policies, and provider checks. Go-exported scanner
-  PROGRAMs are verification inputs, not scanner compiler construction inputs. The executor clears staged generated artifacts,
-  regenerates Rust with the seed, then builds the final package. Committed
+  PROGRAMs are verification inputs, not scanner compiler construction inputs.
+  [`nix/executor-build.nix`](nix/executor-build.nix) defines regeneration from
+  the joined seed and the final executor's oracle-backed test hooks. It clears
+  staged generated artifacts before regenerating Rust. Committed
   generated Rust is a drift baseline, never a seed input. Follow the
   [regeneration runbook](../../bootstrap/generated/README.md) when changing it.
 - `bootstrap-executor` checks the compiler and runtime; `bootstrap-codegen`
