@@ -1313,19 +1313,16 @@
           bootstrapRoot = ../../bootstrap;
           specExporter = specExporter pkgs;
         };
-      unifyLoweringPolicySources = pkgs: (unifyLoweringPolicy pkgs).sources;
       unifyPolicyComposition = pkgs: (unifyLoweringPolicy pkgs).composition;
       nativeUnifyLoweringPolicy = pkgs: (unifyLoweringPolicy pkgs).artifact;
       nativeUnifyLoweringPolicyBuildClosure = pkgs: (unifyLoweringPolicy pkgs).buildClosure;
-      unifyOverrideFixtures =
+      unifyPolicyOracle =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap/tests/valid;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/tests/valid/unify-lowering-permissive.cue
-            ../../bootstrap/tests/valid/integer-kernel-alternate.cue
-            ../../bootstrap/tests/valid/division-kernel-alternate.cue
-          ];
+        import ./nix/unify-policy-oracle.nix {
+          inherit pkgs unifyNames;
+          bootstrapRoot = ../../bootstrap;
+          jsonExports = jsonExports pkgs;
+          nativePolicy = unifyLoweringPolicy pkgs;
         };
       nativeUnifyLoweringPolicyVerification =
         pkgs:
@@ -1360,32 +1357,7 @@
           format() { env -i HOME="$PWD/home" PATH=/nonexistent "$rustfmt" --edition 2024; }
           generate() { env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" "$@" | format; }
           ${unifyPolicyComposition pkgs}
-          schema=${../../bootstrap/schema.cue}
-          bridge=${../../bootstrap/unify-lowering-fragments.cue}
-          selector=${../../bootstrap/unify-lowering.cue}
-          cp ${unifyLoweringPolicySources pkgs}/*.cue .
-          owners=(unify-lowering-helpers.cue unify-lowering-values.cue unify-lowering-control.cue
-            unify-difference-policy.cue unify-divide-policy.cue unify-same-policy.cue)
-          raw() { cue export "$schema" "$bridge" "$selector" "''${owners[@]}" "$@"; }
-          raw | json > raw.json
-          cmp raw.json ${nativeUnifyLoweringPolicy pkgs}/unify-lowering.json
-          cmp raw.json ${jsonExports pkgs}/unify-lowering.json
-          cue export "$schema" "$bridge" "$selector" raw.json | json > validated.json
-          cmp raw.json validated.json
-          for control in ${unifyNames}; do
-            generate ${jsonExports pkgs}/"$control.json" raw.json > control.rs
-            cmp control.rs ${../../bootstrap/generated}/"$(basename "$control").rs"
-          done
-          for pair in 'unify-lowering-permissive unify-equality-probe unify-permissive-bool' \
-            'integer-kernel-alternate difference-control difference-as-product' \
-            'division-kernel-alternate divide-control divide-as-quotient'; do
-            read -r policy control golden <<< "$pair"
-            raw ${unifyOverrideFixtures pkgs}/"$policy.cue" | json > override.json
-            cmp override.json ${jsonExports pkgs}/tests/valid/"$policy.json"
-            if test "$control" = unify-equality-probe; then control=tests/valid/$control; fi
-            generate ${jsonExports pkgs}/"$control.json" override.json > override.rs
-            cmp override.rs ${../../bootstrap/generated}/"$golden.rs"
-          done
+          ${pkgs.lib.removeSuffix "\n" (unifyPolicyOracle pkgs).compare}
           no_export() {
             if cue export "$@" > failed.json 2> failed.err; then exit 1; fi
             test ! -s failed.json && test -s failed.err
@@ -1416,7 +1388,7 @@
             cue eval "$schema" "$bridge" "$selector" missing.json > /dev/null
           done < slots
           for policy in unify-lowering-permissive integer-kernel-alternate division-kernel-alternate; do
-            no_export "$schema" "$bridge" "$selector" raw.json ${unifyOverrideFixtures pkgs}/"$policy.cue"
+            no_export "$schema" "$bridge" "$selector" raw.json ${(unifyPolicyOracle pkgs).overrides}/"$policy.cue"
           done
           materialize() {
             native "''${owners[0]}" "''${owners[1]}" > values.json
