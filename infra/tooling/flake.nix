@@ -1261,47 +1261,17 @@
             cp ${closure}/registration "$out/native-build-registration"
             printf '%s\n' ${scanner.drvPath} > "$out/native-build-roots"
           '';
-      nativeUnifierSources =
-        pkgs: includeTests:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions (
-            [
-              ../../bootstrap/native-unify-codegen/Cargo.toml
-              ../../bootstrap/native-unify-codegen/Cargo.lock
-              ../../bootstrap/native-unify-codegen/src/lib.rs
-              ../../bootstrap/executor/src/unification/compiler.rs
-              ../../bootstrap/executor/src/unification/kind.rs
-              ../../bootstrap/executor/src/lowering.rs
-              ../../bootstrap/executor/src/module.rs
-              ../../bootstrap/executor/src/bin/bootstrap-unify-codegen.rs
-            ]
-            ++ pkgs.lib.optionals includeTests [ ../../bootstrap/native-unify-codegen/tests/compiler.rs ]
-          );
-        };
-      nativeUnifierPolicies =
+      unifierCodegenFor =
         pkgs:
-        pkgs.runCommand "cuestacean-native-unifier-policies" { } ''
-          mkdir -p "$out"
-          cp ${nativeUnifyLoweringPolicy pkgs}/unify-lowering.json "$out/unify-lowering.json"
-          cp ${nativeMetaLoweringPolicy pkgs}/meta-lowering.json "$out/meta-lowering.json"
-        '';
-      nativeUnifyCodegen =
-        pkgs:
-        pkgs.rustPlatform.buildRustPackage {
-          pname = "cuestacean-native-unify-codegen";
-          version = "0.1.0";
-          src = nativeUnifierSources pkgs false;
-          postUnpack = ''
-            sourceRoot="$sourceRoot/native-unify-codegen"
-          '';
-          cargoLock.lockFile = ../../bootstrap/native-unify-codegen/Cargo.lock;
-          CUESTACEAN_BOOTSTRAP_JSON = nativeUnifierPolicies pkgs;
-          cargoBuildFlags = [ "--no-default-features" ];
-          # Construction never executes shared defensive tests or expected code.
-          doCheck = false;
-          meta.license = pkgs.lib.licenses.asl20;
+        import ./nix/unifier-codegen.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          unifyLoweringPolicy = nativeUnifyLoweringPolicy pkgs;
+          metaLoweringPolicy = nativeMetaLoweringPolicy pkgs;
         };
+      nativeUnifierSources = pkgs: (unifierCodegenFor pkgs).sources;
+      nativeUnifierPolicies = pkgs: (unifierCodegenFor pkgs).policies;
+      nativeUnifyCodegen = pkgs: (unifierCodegenFor pkgs).compiler;
       nativeUnifierTests =
         pkgs:
         (nativeUnifyCodegen pkgs).overrideAttrs (_: {

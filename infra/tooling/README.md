@@ -30,8 +30,9 @@ so tests use fresh build inputs.
   membership and provenance checks. It also defines the separate legacy
   comparison build with its narrower source set. The flake selects the
   production constructors and supplies the legacy inputs. The
-  [instruction](nix/instruction-codegen.nix) and [scanner](nix/scanner-codegen.nix)
-  modules declare their exact source cuts and native policy inputs. The flake
+  [instruction](nix/instruction-codegen.nix), [scanner](nix/scanner-codegen.nix),
+  and [unifier](nix/unifier-codegen.nix) modules declare their exact source cuts
+  and native policy inputs. The flake
   wires feature tests and verifiers separately; Go-exported scanner PROGRAMs
   remain feature-test inputs, not scanner compiler construction inputs. The executor clears staged generated artifacts,
   regenerates Rust with the seed, then builds the final package. Committed
