@@ -38,7 +38,10 @@ so tests use fresh build inputs.
   and the [scanner](nix/scanner-codegen-check.nix) and
   [unifier](nix/unifier-codegen-check.nix), [Pratt](nix/pratt-codegen-check.nix),
   and [instruction](nix/instruction-codegen-check.nix) verifiers own provenance
-  checks and generated-source comparisons, not construction. Go-exported scanner
+  checks and generated-source comparisons, not construction.
+  [`nix/source-codegen-tests.nix`](nix/source-codegen-tests.nix) defines the
+  separate AST/meta and scanner feature-test builds, keeping their source
+  regeneration inputs and debug/release feature matrices explicit. Go-exported scanner
   PROGRAMs are verification inputs, not scanner compiler construction inputs. The executor clears staged generated artifacts,
   regenerates Rust with the seed, then builds the final package. Committed
   generated Rust is a drift baseline, never a seed input. Follow the

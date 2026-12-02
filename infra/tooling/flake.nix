@@ -1070,48 +1070,20 @@
       nativeCoreSources = pkgs: (coreCodegenFor pkgs).sources;
       nativeCorePolicies = pkgs: (coreCodegenFor pkgs).policies;
       nativeCodegenCore = pkgs: (coreCodegenFor pkgs).compiler;
-      nativeCoreTests =
+      sourceCodegenTestsFor =
         pkgs:
-        (nativeCodegenCore pkgs).overrideAttrs (_: {
-          pname = "cuestacean-native-codegen-core-tests";
-          src = nativeCoreSources pkgs true;
-          nativeCheckInputs = [ pkgs.clippy ];
-          doCheck = true;
-          postPatch = ''
-            (
-              set -euo pipefail
-              mkdir -p ../generated "$TMPDIR/core-home"
-              for tool in ${nativeCodegenCore pkgs}/bin/bootstrap-ast-codegen ${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen; do
-                case "$tool" in /*) ;; *) echo "nonabsolute compiler provider: $tool" >&2; exit 1 ;; esac
-                test -r "$tool" && test -x "$tool"
-              done
-              for name in ast-program ast-atom ast-integer ast-text ast-unary ast-record-field ast-binary ast-ternary; do
-                env -i PATH=/nonexistent HOME="$TMPDIR/core-home" \
-                  ${nativeCodegenCore pkgs}/bin/bootstrap-ast-codegen \
-                  ${nativeBuilders pkgs}/"$name.json" > "../generated/$name.rs"
-              done
-              for name in ast-lowering meta-lowering; do
-                env -i PATH=/nonexistent HOME="$TMPDIR/core-home" \
-                  ${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen \
-                  ${nativeCorePolicies pkgs}/"$name.json" > "../generated/$name.rs"
-              done
-            )
-          '';
-          checkPhase = ''
-            runHook preCheck
-            for profile in debug release; do
-              releaseFlag=
-              if [ "$profile" = release ]; then releaseFlag=--release; fi
-              for features in "" source compiled-lowering source,compiled-lowering; do
-                cargo test --offline --locked --all-targets --no-default-features \
-                  $releaseFlag --features "$features"
-                cargo clippy --offline --locked --all-targets --no-default-features \
-                  $releaseFlag --features "$features" -- -D warnings
-              done
-            done
-            runHook postCheck
-          '';
-        });
+        import ./nix/source-codegen-tests.nix {
+          inherit pkgs scannerFixtures;
+          core = nativeCodegenCore pkgs;
+          coreSources = nativeCoreSources pkgs;
+          corePolicies = nativeCorePolicies pkgs;
+          nativeBuilders = nativeBuilders pkgs;
+          scanner = nativeScanCodegen pkgs;
+          scannerSources = nativeScannerSources pkgs;
+          scannerPolicies = nativeScannerPolicies pkgs;
+          jsonExports = jsonExports pkgs;
+        };
+      nativeCoreTests = pkgs: (sourceCodegenTestsFor pkgs).coreTests;
       scannerCodegenFor =
         pkgs:
         import ./nix/scanner-codegen.nix {
@@ -1123,54 +1095,7 @@
       nativeScannerSources = pkgs: (scannerCodegenFor pkgs).sources;
       nativeScannerPolicies = pkgs: (scannerCodegenFor pkgs).policies;
       nativeScanCodegen = pkgs: (scannerCodegenFor pkgs).compiler;
-      nativeScannerTests =
-        pkgs:
-        (nativeScanCodegen pkgs).overrideAttrs (_: {
-          pname = "cuestacean-native-scan-codegen-tests";
-          src = nativeScannerSources pkgs true;
-          nativeCheckInputs = [ pkgs.clippy ];
-          doCheck = true;
-          postPatch = ''
-            (
-              set -euo pipefail
-              mkdir -p ../generated "$TMPDIR/scanner-home"
-              for tool in ${nativeScanCodegen pkgs}/bin/bootstrap-scan-codegen ${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen; do
-                case "$tool" in /*) ;; *) echo "nonabsolute compiler provider: $tool" >&2; exit 1 ;; esac
-                test -r "$tool" && test -x "$tool"
-              done
-              # PROGRAM specifications are Go-exported: this derivative is a VERIFIER.
-              # Only the 27 production wrappers, never copied committed Rust.
-              for name in ${
-                builtins.concatStringsSep " " (
-                  builtins.filter (name: !(pkgs.lib.hasPrefix "tests/" name)) scannerFixtures
-                )
-              }; do
-                env -i PATH=/nonexistent HOME="$TMPDIR/scanner-home" \
-                  ${nativeScanCodegen pkgs}/bin/bootstrap-scan-codegen \
-                  ${jsonExports pkgs}/"$name.json" > "../generated/$name.rs"
-              done
-              for name in scan-lowering meta-lowering; do
-                env -i PATH=/nonexistent HOME="$TMPDIR/scanner-home" \
-                  ${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen \
-                  ${nativeScannerPolicies pkgs}/"$name.json" > "../generated/$name.rs"
-              done
-            )
-          '';
-          checkPhase = ''
-            runHook preCheck
-            for profile in debug release; do
-              releaseFlag=
-              if [ "$profile" = release ]; then releaseFlag=--release; fi
-              for features in "" source compiled-lowering source,compiled-lowering; do
-                cargo test --offline --locked --all-targets --no-default-features \
-                  $releaseFlag --features "$features"
-                cargo clippy --offline --locked --all-targets --no-default-features \
-                  $releaseFlag --features "$features" -- -D warnings
-              done
-            done
-            runHook postCheck
-          '';
-        });
+      nativeScannerTests = pkgs: (sourceCodegenTestsFor pkgs).scannerTests;
       nativeScannerVerification =
         pkgs:
         import ./nix/scanner-codegen-check.nix {
