@@ -36,6 +36,9 @@ so tests use fresh build inputs.
   instance retains its own two-file source set and build closure.
   [`nix/primary-minima-check.nix`](nix/primary-minima-check.nix) verifies the
   record and conjunction producer closures and their PROGRAM outputs.
+  [`nix/primary-control-minima-check.nix`](nix/primary-control-minima-check.nix)
+  verifies the bound, call, and list producers separately, including their
+  sibling exclusions and PROGRAM comparisons.
   [`nix/primary-minima-runtime.nix`](nix/primary-minima-runtime.nix) installs
   the record/conjunction and primary-control proof outputs in check-only
   executor builds for compiled and interpreted runtime tests.
