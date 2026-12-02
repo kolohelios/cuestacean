@@ -1402,47 +1402,17 @@
             cp ${featureClosure}/registration "$out/feature-build-registration"
             printf '%s\n' ${tests.drvPath} > "$out/feature-build-roots"
           '';
-      nativePrattSources =
-        pkgs: includeTests:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions (
-            [
-              ../../bootstrap/native-pratt-codegen/Cargo.toml
-              ../../bootstrap/native-pratt-codegen/Cargo.lock
-              ../../bootstrap/native-pratt-codegen/src/lib.rs
-              ../../bootstrap/executor/src/pratt/compiler.rs
-              ../../bootstrap/executor/src/unification/kind.rs
-              ../../bootstrap/executor/src/lowering.rs
-              ../../bootstrap/executor/src/module.rs
-              ../../bootstrap/executor/src/bin/bootstrap-pratt-codegen.rs
-            ]
-            ++ pkgs.lib.optionals includeTests [ ../../bootstrap/native-pratt-codegen/tests/compiler.rs ]
-          );
-        };
-      nativePrattPolicies =
+      prattCodegenFor =
         pkgs:
-        pkgs.runCommand "cuestacean-native-pratt-policies" { } ''
-          mkdir -p "$out"
-          cp ${nativePrattLoweringPolicy pkgs}/pratt-lowering.json "$out/pratt-lowering.json"
-          cp ${nativeMetaLoweringPolicy pkgs}/meta-lowering.json "$out/meta-lowering.json"
-        '';
-      nativePrattCodegen =
-        pkgs:
-        pkgs.rustPlatform.buildRustPackage {
-          pname = "cuestacean-native-pratt-codegen";
-          version = "0.1.0";
-          src = nativePrattSources pkgs false;
-          postUnpack = ''
-            sourceRoot="$sourceRoot/native-pratt-codegen"
-          '';
-          cargoLock.lockFile = ../../bootstrap/native-pratt-codegen/Cargo.lock;
-          CUESTACEAN_BOOTSTRAP_JSON = nativePrattPolicies pkgs;
-          cargoBuildFlags = [ "--no-default-features" ];
-          # Construction never executes shared defensive tests or expected code.
-          doCheck = false;
-          meta.license = pkgs.lib.licenses.asl20;
+        import ./nix/pratt-codegen.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          prattLoweringPolicy = nativePrattLoweringPolicy pkgs;
+          metaLoweringPolicy = nativeMetaLoweringPolicy pkgs;
         };
+      nativePrattSources = pkgs: (prattCodegenFor pkgs).sources;
+      nativePrattPolicies = pkgs: (prattCodegenFor pkgs).policies;
+      nativePrattCodegen = pkgs: (prattCodegenFor pkgs).compiler;
       nativePrattTests =
         pkgs:
         (nativePrattCodegen pkgs).overrideAttrs (_: {

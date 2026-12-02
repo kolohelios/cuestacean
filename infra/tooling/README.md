@@ -31,7 +31,8 @@ so tests use fresh build inputs.
   comparison build with its narrower source set. The flake selects the
   production constructors and supplies the legacy inputs. The
   [instruction](nix/instruction-codegen.nix), [scanner](nix/scanner-codegen.nix),
-  and [unifier](nix/unifier-codegen.nix) modules declare their exact source cuts
+  [unifier](nix/unifier-codegen.nix), and [Pratt](nix/pratt-codegen.nix) modules
+  declare their exact source cuts
   and native policy inputs. The flake
   wires feature tests and verifiers separately; Go-exported scanner PROGRAMs
   remain feature-test inputs, not scanner compiler construction inputs. The executor clears staged generated artifacts,
