@@ -57,6 +57,35 @@ so tests use fresh build inputs.
 - [`nix/unify-lowering-policy.nix`](nix/unify-lowering-policy.nix) defines the
   native unifier policy DATA producer, its exact source set, and its build
   closure. The independent verifier still uses the same composition helper.
+- [`nix/pratt-lowering-policy.nix`](nix/pratt-lowering-policy.nix) constructs
+  canonical Pratt policy DATA and the file/vet overlays. Each overlay keeps its
+  own two-file source set; the canonical verifier remains separate.
+- [`nix/scan-lowering-policy.nix`](nix/scan-lowering-policy.nix) assembles
+  the native scanner policy from its flow, predicate, and advance modules.
+  Its exact source set, composition helper, and build closure remain separate
+  from PROGRAM verification.
+- [`nix/ast-lowering-policy.nix`](nix/ast-lowering-policy.nix) composes
+  the native AST body and integer policy DATA without consuming raw override
+  or verifier inputs.
+- [`nix/meta-lowering-policy.nix`](nix/meta-lowering-policy.nix) composes
+  the native meta body and both alias modules, with a separate build closure.
+- [`nix/instruction-lowering-policy.nix`](nix/instruction-lowering-policy.nix)
+  assembles the canonical instruction policy from its native providers. Its
+  bounded composition helper is also used by the separate verifier.
+  [`nix/instruction-tables.nix`](nix/instruction-tables.nix) retains the
+  binary and unary table producers as separate source cuts and derivations.
+  [`nix/instruction-module.nix`](nix/instruction-module.nix) assembles the
+  module from the independent text and control artifacts defined in
+  [`nix/instruction-module-inputs.nix`](nix/instruction-module-inputs.nix), while
+  [`nix/instruction-core-cases.nix`](nix/instruction-core-cases.nix) preserves
+  the independent two-file core case producer.
+  [`nix/instruction-operand-cases.nix`](nix/instruction-operand-cases.nix) and
+  [`nix/instruction-binary-runtime.nix`](nix/instruction-binary-runtime.nix)
+  retain their separate source sets and bounded adapters for native inputs.
+  [`nix/instruction-right-field.nix`](nix/instruction-right-field.nix) exports
+  the field DATA used by [`nix/instruction-right-operand.nix`](nix/instruction-right-operand.nix).
+  [`nix/pratt-tables.nix`](nix/pratt-tables.nix) supplies the independent
+  two-file Pratt table export.
 - `exports` assembles build-only JSON. Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,

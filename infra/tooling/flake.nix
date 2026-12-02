@@ -1487,109 +1487,20 @@
           cp ${nativeUnifyLoweringPolicyBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeUnifyLoweringPolicy pkgs).drvPath} > "$out/native-build-roots"
         '';
-      prattLoweringPolicySources =
+      prattLoweringPolicy =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/native-policy-package.cue
-            ../../bootstrap/pratt-lowering-body.cue
-            ../../bootstrap/pratt-add-policy.cue
-          ];
+        import ./nix/pratt-lowering-policy.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
+          prattTableSources = prattTableSources pkgs;
+          nativePrattTables = nativePrattTables pkgs;
         };
-      nativePrattProfilePolicy =
-        pkgs: profile:
-        let
-          owner = ../../bootstrap + "/${profile}-pratt-lowering.cue";
-          sources = pkgs.lib.fileset.toSource {
-            root = ../../bootstrap;
-            fileset = pkgs.lib.fileset.unions [
-              ../../bootstrap/native-policy-package.cue
-              owner
-            ];
-          };
-        in
-        pkgs.runCommand "cuestacean-native-${profile}-pratt-lowering" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home" "$out"
-          for run in first second; do
-            env -i HOME="$PWD/home" PATH=/nonexistent ${specExporter pkgs}/bin/cuestacean-spec-export \
-              ${sources}/native-policy-package.cue ${sources}/${profile}-pratt-lowering.cue > "$run-module.json"
-            env -i HOME="$PWD/home" PATH=/nonexistent ${pkgs.jq}/bin/jq -e '
-              keys == ["cases"] and (.cases | type == "object" and length > 0 and
-                all(.[]; type == "object" and keys == ["op", "value"] and
-                  .op == "text" and (.value | type == "string")))
-            ' "$run-module.json" >/dev/null
-            env -i HOME="$PWD/home" PATH=/nonexistent ${pkgs.jq}/bin/jq --indent 4 -s -S \
-              -f ${../../bootstrap/compose-policy.jq} \
-              ${nativePrattLoweringPolicy pkgs}/pratt-lowering.json "$run-module.json" > "$run.json"
-            test "$(wc -c < "$run.json")" -le 65536
-          done
-          cmp first-module.json second-module.json
-          cmp first.json second.json
-          cp first.json "$out/${profile}-pratt-lowering.json"
-        '';
-      prattPolicyComposition = pkgs: ''
-        compose() {
-          env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -s -S \
-            -f ${../../bootstrap/compose-policy.jq} "$1" "$2" > "$3"
-          test "$(wc -c < "$3")" -le 65536
-        }
-        assemble() {
-          compose "$1" "$2" assembly.json
-          compose assembly.json "$3" "$4"
-        }
-      '';
-      nativePrattLoweringPolicy =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-pratt-lowering-policy" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          jq=${pkgs.jq}/bin/jq
-          for binary in "$exporter" "$jq"; do
-            test -r "$binary" && test -x "$binary"
-            case "$binary" in /*) ;; *) exit 1 ;; esac
-          done
-          ${prattPolicyComposition pkgs}
-          sources=${prattLoweringPolicySources pkgs}
-          for source in "$sources"/*.cue ${prattTableSources pkgs}/*.cue; do
-            test "$(wc -c < "$source")" -le 65536
-          done
-          cp ${nativePrattTables pkgs}/pratt-lowering-tables.json tables.json
-          test "$(wc -c < tables.json)" -le 65536
-          for run in first second; do
-            for module in body add; do
-              source=pratt-lowering-body
-              if test "$module" = add; then source=pratt-add-policy; fi
-              env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" \
-                "$sources/native-policy-package.cue" "$sources/$source.cue" > "$run-$module.json"
-              test "$(wc -c < "$run-$module.json")" -le 65536
-            done
-            cp tables.json "$run-tables.json"
-            assemble "$run-body.json" "$run-add.json" "$run-tables.json" "$run.json"
-            for order in 'body add tables' 'body tables add' 'add body tables' \
-              'add tables body' 'tables body add' 'tables add body'; do
-              read -r a b c <<< "$order"
-              assemble "$run-$a.json" "$run-$b.json" "$run-$c.json" left.json
-              compose "$run-$b.json" "$run-$c.json" right-1.json
-              compose "$run-$a.json" right-1.json right.json
-              cmp "$run.json" left.json; cmp "$run.json" right.json
-            done
-          done
-          for module in body add; do cmp "first-$module.json" "second-$module.json"; done
-          cmp first.json second.json
-          mkdir -p "$out"
-          cp first.json "$out/pratt-lowering.json"
-        '';
-      nativePrattLoweringPolicyBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativePrattLoweringPolicy pkgs).drvPath
-          ];
-        };
+      prattLoweringPolicySources = pkgs: (prattLoweringPolicy pkgs).sources;
+      nativePrattProfilePolicy = pkgs: (prattLoweringPolicy pkgs).profile;
+      prattPolicyComposition = pkgs: (prattLoweringPolicy pkgs).composition;
+      nativePrattLoweringPolicy = pkgs: (prattLoweringPolicy pkgs).artifact;
+      nativePrattLoweringPolicyBuildClosure = pkgs: (prattLoweringPolicy pkgs).buildClosure;
       nativePrattLoweringPolicyVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-pratt-lowering-policy-verification" { } ''
@@ -1736,43 +1647,16 @@
           cp ${nativePrattLoweringPolicyBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativePrattLoweringPolicy pkgs).drvPath} > "$out/native-build-roots"
         '';
-      instructionBinarySources =
+      instructionTables =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/native-policy-package.cue
-            ../../bootstrap/instruction-binary-tables.cue
-          ];
+        import ./nix/instruction-tables.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
         };
-      nativeInstructionBinaryTables =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-binary-tables" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          test -f "$exporter" && test -r "$exporter" && test -x "$exporter"
-          case "$exporter" in /*) ;; *) exit 1 ;; esac
-          package=${instructionBinarySources pkgs}/native-policy-package.cue
-          tables=${instructionBinarySources pkgs}/instruction-binary-tables.cue
-          for run in first second reversed; do
-            inputs=("$package" "$tables")
-            if test "$run" = reversed; then inputs=("$tables" "$package"); fi
-            env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "''${inputs[@]}" > "$run.json"
-            test "$(wc -c < "$run.json")" -le 65536
-            cmp first.json "$run.json"
-          done
-          mkdir -p "$out"
-          cp first.json "$out/instruction-binary-tables.json"
-        '';
-      nativeInstructionBinaryTablesBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeInstructionBinaryTables pkgs).drvPath
-          ];
-        };
+      instructionBinarySources = pkgs: (instructionTables pkgs).binary.sources;
+      nativeInstructionBinaryTables = pkgs: (instructionTables pkgs).binary.artifact;
+      nativeInstructionBinaryTablesBuildClosure = pkgs: (instructionTables pkgs).binary.buildClosure;
       instructionOverrideFixtures =
         pkgs:
         pkgs.lib.fileset.toSource {
@@ -2034,41 +1918,9 @@
           cp ${nativeInstructionBinaryTablesBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionBinaryTables pkgs).drvPath} > "$out/native-build-roots"
         '';
-      instructionUnarySources =
-        pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/native-policy-package.cue
-            ../../bootstrap/instruction-unary-tables.cue
-          ];
-        };
-      nativeInstructionUnaryTables =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-unary-tables" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          test -r "$exporter" && test -x "$exporter"
-          case "$exporter" in /*) ;; *) exit 1 ;; esac
-          for run in first second; do
-            env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" \
-              ${instructionUnarySources pkgs}/native-policy-package.cue \
-              ${instructionUnarySources pkgs}/instruction-unary-tables.cue > "$run.json"
-            test "$(wc -c < "$run.json")" -le 65536
-          done
-          cmp first.json second.json
-          mkdir -p "$out"
-          cp first.json "$out/instruction-unary-tables.json"
-        '';
-      nativeInstructionUnaryTablesBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeInstructionUnaryTables pkgs).drvPath
-          ];
-        };
+      instructionUnarySources = pkgs: (instructionTables pkgs).unary.sources;
+      nativeInstructionUnaryTables = pkgs: (instructionTables pkgs).unary.artifact;
+      nativeInstructionUnaryTablesBuildClosure = pkgs: (instructionTables pkgs).unary.buildClosure;
       nativeInstructionUnaryTablesVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-instruction-unary-tables-verification" { } ''
@@ -2255,120 +2107,23 @@
           cp ${nativeInstructionUnaryTablesBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionUnaryTables pkgs).drvPath} > "$out/native-build-roots"
         '';
-      instructionPolicySources =
+      instructionLoweringPolicy =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/native-policy-package.cue
-            ../../bootstrap/instruction-policy-group.cue
-            ../../bootstrap/instruction-policy-shell.cue
-          ];
+        import ./nix/instruction-lowering-policy.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
+          nativeInstructionOperandCases = nativeInstructionOperandCases pkgs;
+          nativeInstructionBinaryTables = nativeInstructionBinaryTables pkgs;
+          nativeInstructionBinaryRuntime = nativeInstructionBinaryRuntime pkgs;
+          nativeInstructionCoreCases = nativeInstructionCoreCases pkgs;
+          nativeInstructionUnaryTables = nativeInstructionUnaryTables pkgs;
+          nativeInstructionModule = nativeInstructionModule pkgs;
         };
-      instructionPolicyTools = ''
-        bounded() {
-          local file
-          for file in "$@"; do
-            test -f "$file" && test -r "$file" || return
-            test "$(wc -c < "$file")" -le 65536 || return
-          done
-        }
-        native_pair() {
-          bounded "$1" "$2" || return
-          test "$(($(wc -c < "$1") + $(wc -c < "$2")))" -le 65536 || return
-          local order repeat
-          local inputs
-          for order in forward reverse; do
-            inputs=("$1" "$2")
-            if test "$order" = reverse; then inputs=("$2" "$1"); fi
-            for repeat in first second; do
-              env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "''${inputs[@]}" > "$3-$order-$repeat.json" || return
-              bounded "$3-$order-$repeat.json" || return
-              cmp "$3-forward-first.json" "$3-$order-$repeat.json" || return
-            done
-          done
-        }
-        compose() {
-          test "$#" -eq 3 || return 2
-          bounded "$1" "$2" || return
-          test "$1" != "$3" && test "$2" != "$3" || return 2
-          if test -e "$3"; then
-            test ! "$1" -ef "$3" && test ! "$2" -ef "$3" || return 2
-          fi
-          local temporary status
-          temporary=$(mktemp "$3.partial.XXXXXXXX") || return
-          if env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -s -S \
-            -f ${../../bootstrap/compose-policy.jq} "$1" "$2" > "$temporary"; then
-            status=0
-            bounded "$temporary" || status=$?
-            if test "$status" -eq 0; then mv "$temporary" "$3" || return; else
-              rm -f "$temporary"
-              return "$status"
-            fi
-          else
-            status=$?
-            rm -f "$temporary"
-            return "$status"
-          fi
-        }
-        placements() {
-          bounded "$groupData" "$binaryData" "$runtimeData" || return
-          cp "$package" group-adapter.cue || return
-          chmod u+w group-adapter.cue || return
-          printf '\n#InstructionOperandCases: ' >> group-adapter.cue || return
-          cat "$groupData" >> group-adapter.cue || return
-          cp "$package" shell-adapter.cue || return
-          chmod u+w shell-adapter.cue || return
-          printf '\n#InstructionBinaryTables: ' >> shell-adapter.cue || return
-          cat "$binaryData" >> shell-adapter.cue || return
-          printf '\n#InstructionBinaryRuntime: ' >> shell-adapter.cue || return
-          cat "$runtimeData" >> shell-adapter.cue || return
-          native_pair "$groupOwner" group-adapter.cue group || return
-          native_pair "$shellOwner" shell-adapter.cue shell || return
-        }
-        assemble_policy() {
-          compose "$coreData" "$unaryData" join-1.json || return
-          compose join-1.json group-forward-first.json join-2.json || return
-          compose join-2.json shell-forward-first.json join-3.json || return
-          compose join-3.json "$moduleData" "$1"
-        }
-      '';
-      nativeInstructionLoweringPolicy =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-lowering-policy" { } ''
-          set -euo pipefail
-          mkdir -p home "$out"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          jq=${pkgs.jq}/bin/jq
-          for tool in "$exporter" "$jq"; do
-            test -f "$tool" && test -r "$tool" && test -x "$tool"
-            case "$tool" in /*) ;; *) exit 1 ;; esac
-          done
-          ${instructionPolicyTools}
-          package=${instructionPolicySources pkgs}/native-policy-package.cue
-          groupOwner=${instructionPolicySources pkgs}/instruction-policy-group.cue
-          shellOwner=${instructionPolicySources pkgs}/instruction-policy-shell.cue
-          groupData=${nativeInstructionOperandCases pkgs}/operand-cases.json
-          binaryData=${nativeInstructionBinaryTables pkgs}/instruction-binary-tables.json
-          runtimeData=${nativeInstructionBinaryRuntime pkgs}/binary-runtime.json
-          coreData=${nativeInstructionCoreCases pkgs}/instruction-core-cases.json
-          unaryData=${nativeInstructionUnaryTables pkgs}/instruction-unary-tables.json
-          moduleData=${nativeInstructionModule pkgs}/module.json
-          bounded "$package" "$groupOwner" "$shellOwner" "$coreData" "$unaryData" "$moduleData"
-          placements
-          assemble_policy first.json
-          assemble_policy second.json
-          cmp first.json second.json
-          cp first.json "$out/lowering.json"
-        '';
-      nativeInstructionLoweringPolicyBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeInstructionLoweringPolicy pkgs).drvPath
-          ];
-        };
+      instructionPolicySources = pkgs: (instructionLoweringPolicy pkgs).sources;
+      instructionPolicyTools = pkgs: (instructionLoweringPolicy pkgs).tools;
+      nativeInstructionLoweringPolicy = pkgs: (instructionLoweringPolicy pkgs).artifact;
+      nativeInstructionLoweringPolicyBuildClosure = pkgs: (instructionLoweringPolicy pkgs).buildClosure;
       nativeInstructionLoweringPolicyVerification =
         pkgs:
         let
@@ -2415,7 +2170,7 @@
             test -f "$tool" && test -r "$tool" && test -x "$tool"
             case "$tool" in /*) ;; *) exit 1 ;; esac
           done
-          ${instructionPolicyTools}
+          ${instructionPolicyTools pkgs}
           query() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" "$@"; }
           cue() { env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
           ${canonicalConsumer}
@@ -2875,60 +2630,18 @@
         cp orders trees composition-coverage composition-complete twice.json twice-expected.json required-slots "$out/"
         cp -r negative-* "$out/"
       '';
-      instructionModuleSources =
+      instructionModule =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/instruction-module.cue
-            ../../bootstrap/instruction-module-export.cue
-          ];
+        import ./nix/instruction-module.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
+          nativeInstructionModuleText = nativeInstructionModuleText pkgs;
+          nativeInstructionModuleControls = nativeInstructionModuleControls pkgs;
         };
-      nativeInstructionModule =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-module" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home" "$out"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          test -f "$exporter" && test -r "$exporter" && test -x "$exporter"
-          case "$exporter" in /*) ;; *) exit 1 ;; esac
-          owner=${instructionModuleSources pkgs}/instruction-module.cue
-          root=${instructionModuleSources pkgs}/instruction-module-export.cue
-          text=${nativeInstructionModuleText pkgs}/instruction-module-text.json
-          first=${nativeInstructionModuleControls pkgs}/first.json
-          step=${nativeInstructionModuleControls pkgs}/step.json
-          for input in "$owner" "$root" "$text" "$first" "$step"; do
-            test -f "$input" && test -r "$input"
-            test "$(wc -c < "$input")" -le 65536
-          done
-          cp "$root" adapter.cue
-          chmod u+w adapter.cue
-          for provider in Text First Step; do
-            case "$provider" in Text) input=$text ;; First) input=$first ;; Step) input=$step ;; esac
-            printf '\n#InstructionModule%s: ' "$provider" >> adapter.cue
-            cat "$input" >> adapter.cue
-          done
-          test "$(wc -c < adapter.cue)" -le 65536
-          test "$(($(wc -c < "$owner") + $(wc -c < adapter.cue)))" -le 65536
-          for order in forward reverse; do
-            for repeat in first second; do
-              inputs=("$owner" adapter.cue)
-              if test "$order" = reverse; then inputs=(adapter.cue "$owner"); fi
-              env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "''${inputs[@]}" > "$order-$repeat.json"
-              test "$(wc -c < "$order-$repeat.json")" -le 65536
-              cmp forward-first.json "$order-$repeat.json"
-            done
-          done
-          cp forward-first.json "$out/module.json"
-        '';
-      nativeInstructionModuleBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeInstructionModule pkgs).drvPath
-          ];
-        };
+      instructionModuleSources = pkgs: (instructionModule pkgs).sources;
+      nativeInstructionModule = pkgs: (instructionModule pkgs).artifact;
+      nativeInstructionModuleBuildClosure = pkgs: (instructionModule pkgs).buildClosure;
       nativeInstructionModuleVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-instruction-module-verification" { } ''
@@ -3317,40 +3030,16 @@
           cp ${nativeInstructionModuleBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionModule pkgs).drvPath} > "$out/native-build-roots"
         '';
-      instructionModuleTextSources =
+      instructionModuleInputs =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/instruction-module-text.cue
-            ../../bootstrap/instruction-module-text-export.cue
-          ];
+        import ./nix/instruction-module-inputs.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
         };
-      nativeInstructionModuleText =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-module-text" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          test -f "$exporter" && test -r "$exporter" && test -x "$exporter"
-          case "$exporter" in /*) ;; *) exit 1 ;; esac
-          helper=${instructionModuleTextSources pkgs}/instruction-module-text.cue
-          selector=${instructionModuleTextSources pkgs}/instruction-module-text-export.cue
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$helper" "$selector" > first.json
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$selector" "$helper" > second.json
-          for run in first second; do test "$(wc -c < "$run.json")" -le 65536; done
-          cmp first.json second.json
-          mkdir -p "$out"
-          cp first.json "$out/instruction-module-text.json"
-        '';
-      nativeInstructionModuleTextBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeInstructionModuleText pkgs).drvPath
-          ];
-        };
+      instructionModuleTextSources = pkgs: (instructionModuleInputs pkgs).text.sources;
+      nativeInstructionModuleText = pkgs: (instructionModuleInputs pkgs).text.artifact;
+      nativeInstructionModuleTextBuildClosure = pkgs: (instructionModuleInputs pkgs).text.buildClosure;
       nativeInstructionModuleTextVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-instruction-module-text-verification" { } ''
@@ -3672,45 +3361,10 @@
           evidence = prattMinimaEvidence pkgs;
           runtimeTest = ./pratt-minima-runtime.rs;
         };
-      instructionModuleControlSources =
-        pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/instruction-module-first.cue
-            ../../bootstrap/instruction-module-first-export.cue
-            ../../bootstrap/instruction-module-step.cue
-            ../../bootstrap/instruction-module-step-export.cue
-          ];
-        };
-      nativeInstructionModuleControls =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-module-controls" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home" "$out"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          test -f "$exporter" && test -r "$exporter" && test -x "$exporter"
-          case "$exporter" in /*) ;; *) exit 1 ;; esac
-          # Two independent two-file invocations, never a combined preference group.
-          for kind in first step; do
-            owner=${instructionModuleControlSources pkgs}/instruction-module-"$kind.cue"
-            selector=${instructionModuleControlSources pkgs}/instruction-module-"$kind-export.cue"
-            env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$owner" "$selector" > "$kind.json"
-            env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$selector" "$owner" > repeated.json
-            test "$(wc -c < "$kind.json")" -le 65536
-            test "$(wc -c < repeated.json)" -le 65536
-            cmp "$kind.json" repeated.json
-            cp "$kind.json" "$out/$kind.json"
-          done
-        '';
+      instructionModuleControlSources = pkgs: (instructionModuleInputs pkgs).controls.sources;
+      nativeInstructionModuleControls = pkgs: (instructionModuleInputs pkgs).controls.artifact;
       nativeInstructionModuleControlsBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeInstructionModuleControls pkgs).drvPath
-          ];
-        };
+        pkgs: (instructionModuleInputs pkgs).controls.buildClosure;
       nativeInstructionModuleControlsVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-instruction-module-controls-verification" { } ''
@@ -3930,42 +3584,16 @@
           cp ${nativeInstructionModuleControlsBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionModuleControls pkgs).drvPath} > "$out/native-build-roots"
         '';
-      instructionCoreSources =
+      instructionCoreCases =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/native-policy-package.cue
-            ../../bootstrap/instruction-core-cases.cue
-          ];
+        import ./nix/instruction-core-cases.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
         };
-      nativeInstructionCoreCases =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-core-cases" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home" "$out"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          test -f "$exporter" && test -r "$exporter" && test -x "$exporter"
-          case "$exporter" in /*) ;; *) exit 1 ;; esac
-          package=${instructionCoreSources pkgs}/native-policy-package.cue
-          body=${instructionCoreSources pkgs}/instruction-core-cases.cue
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$package" "$body" > first.json
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$package" "$body" > repeated.json
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$body" "$package" > reversed.json
-          for result in first repeated reversed; do
-            test "$(wc -c < "$result.json")" -le 65536
-            cmp first.json "$result.json"
-          done
-          cp first.json "$out/instruction-core-cases.json"
-        '';
-      nativeInstructionCoreCasesBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeInstructionCoreCases pkgs).drvPath
-          ];
-        };
+      instructionCoreSources = pkgs: (instructionCoreCases pkgs).sources;
+      nativeInstructionCoreCases = pkgs: (instructionCoreCases pkgs).artifact;
+      nativeInstructionCoreCasesBuildClosure = pkgs: (instructionCoreCases pkgs).buildClosure;
       nativeInstructionCoreCasesVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-instruction-core-cases-verification" { } ''
@@ -4246,42 +3874,16 @@
           cp ${nativeInstructionCoreCasesBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionCoreCases pkgs).drvPath} > "$out/native-build-roots"
         '';
-      instructionRightFieldSources =
+      instructionRightField =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/instruction-right-field.cue
-            ../../bootstrap/instruction-right-field-export.cue
-          ];
+        import ./nix/instruction-right-field.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
         };
-      nativeInstructionRightField =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-right-field" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home" "$out"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          test -f "$exporter" && test -r "$exporter" && test -x "$exporter"
-          case "$exporter" in /*) ;; *) exit 1 ;; esac
-          owner=${instructionRightFieldSources pkgs}/instruction-right-field.cue
-          selector=${instructionRightFieldSources pkgs}/instruction-right-field-export.cue
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$owner" "$selector" > first.json
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$owner" "$selector" > repeated.json
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$selector" "$owner" > reversed.json
-          for result in first repeated reversed; do
-            test "$(wc -c < "$result.json")" -le 65536
-            cmp first.json "$result.json"
-          done
-          cp first.json "$out/right-field.json"
-        '';
-      nativeInstructionRightFieldBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeInstructionRightField pkgs).drvPath
-          ];
-        };
+      instructionRightFieldSources = pkgs: (instructionRightField pkgs).sources;
+      nativeInstructionRightField = pkgs: (instructionRightField pkgs).artifact;
+      nativeInstructionRightFieldBuildClosure = pkgs: (instructionRightField pkgs).buildClosure;
       nativeInstructionRightFieldVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-instruction-right-field-verification" { } ''
@@ -4619,49 +4221,17 @@
           cp ${nativeInstructionRightFieldBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionRightField pkgs).drvPath} > "$out/native-build-roots"
         '';
-      instructionOperandSources =
+      instructionRightOperand =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/instruction-right-operand.cue
-            ../../bootstrap/instruction-right-operand-export.cue
-          ];
+        import ./nix/instruction-right-operand.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
+          nativeInstructionRightField = nativeInstructionRightField pkgs;
         };
-      nativeInstructionRightOperand =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-right-operand" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home" "$out"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          test -f "$exporter" && test -r "$exporter" && test -x "$exporter"
-          case "$exporter" in /*) ;; *) exit 1 ;; esac
-          owner=${instructionOperandSources pkgs}/instruction-right-operand.cue
-          root=${instructionOperandSources pkgs}/instruction-right-operand-export.cue
-          right=${nativeInstructionRightField pkgs}/right-field.json
-          for input in "$owner" "$root" "$right"; do test "$(wc -c < "$input")" -le 65536; done
-          cp "$root" adapter.cue
-          chmod u+w adapter.cue
-          printf '\n#InstructionRightField: ' >> adapter.cue
-          cat "$right" >> adapter.cue
-          test "$(wc -c < adapter.cue)" -le 65536
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$owner" adapter.cue > first.json
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" adapter.cue "$owner" > reversed.json
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$owner" adapter.cue > repeated.json
-          for result in first reversed repeated; do
-            test "$(wc -c < "$result.json")" -le 65536
-            cmp first.json "$result.json"
-          done
-          cp first.json "$out/right-operand.json"
-        '';
-      nativeInstructionRightOperandBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeInstructionRightOperand pkgs).drvPath
-          ];
-        };
+      instructionOperandSources = pkgs: (instructionRightOperand pkgs).sources;
+      nativeInstructionRightOperand = pkgs: (instructionRightOperand pkgs).artifact;
+      nativeInstructionRightOperandBuildClosure = pkgs: (instructionRightOperand pkgs).buildClosure;
       nativeInstructionRightOperandVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-instruction-right-operand-verification" { } ''
@@ -4903,51 +4473,17 @@
           cp ${nativeInstructionRightOperandBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionRightOperand pkgs).drvPath} > "$out/native-build-roots"
         '';
-      instructionOperandCaseSources =
+      instructionOperandCases =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/instruction-operand-cases.cue
-            ../../bootstrap/instruction-operand-cases-export.cue
-          ];
+        import ./nix/instruction-operand-cases.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
+          nativeInstructionRightOperand = nativeInstructionRightOperand pkgs;
         };
-      nativeInstructionOperandCases =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-operand-cases" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home" "$out"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          test -f "$exporter" && test -r "$exporter" && test -x "$exporter"
-          case "$exporter" in /*) ;; *) exit 1 ;; esac
-          owner=${instructionOperandCaseSources pkgs}/instruction-operand-cases.cue
-          root=${instructionOperandCaseSources pkgs}/instruction-operand-cases-export.cue
-          operand=${nativeInstructionRightOperand pkgs}/right-operand.json
-          for input in "$owner" "$root" "$operand"; do test "$(wc -c < "$input")" -le 65536; done
-          cp "$root" adapter.cue
-          chmod u+w adapter.cue
-          printf '\n#InstructionRightOperand: ' >> adapter.cue
-          cat "$operand" >> adapter.cue
-          test "$(wc -c < adapter.cue)" -le 65536
-          for order in forward reverse; do
-            for repeat in first second; do
-              inputs=("$owner" adapter.cue)
-              if test "$order" = reverse; then inputs=(adapter.cue "$owner"); fi
-              env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "''${inputs[@]}" > "$order-$repeat.json"
-              test "$(wc -c < "$order-$repeat.json")" -le 65536
-              cmp forward-first.json "$order-$repeat.json"
-            done
-          done
-          cp forward-first.json "$out/operand-cases.json"
-        '';
-      nativeInstructionOperandCasesBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeInstructionOperandCases pkgs).drvPath
-          ];
-        };
+      instructionOperandCaseSources = pkgs: (instructionOperandCases pkgs).sources;
+      nativeInstructionOperandCases = pkgs: (instructionOperandCases pkgs).artifact;
+      nativeInstructionOperandCasesBuildClosure = pkgs: (instructionOperandCases pkgs).buildClosure;
       nativeInstructionOperandCasesVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-instruction-operand-cases-verification" { } ''
@@ -5183,63 +4719,19 @@
           cp ${nativeInstructionOperandCasesBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionOperandCases pkgs).drvPath} > "$out/native-build-roots"
         '';
-      instructionBinaryRuntimeSources =
+      instructionBinaryRuntime =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/instruction-binary-runtime.cue
-            ../../bootstrap/instruction-binary-runtime-export.cue
-          ];
+        import ./nix/instruction-binary-runtime.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
+          nativeInstructionBinaryTables = nativeInstructionBinaryTables pkgs;
+          nativeInstructionOperandCases = nativeInstructionOperandCases pkgs;
+          nativeInstructionRightOperand = nativeInstructionRightOperand pkgs;
         };
-      nativeInstructionBinaryRuntime =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-binary-runtime" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home" "$out"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          test -f "$exporter" && test -r "$exporter" && test -x "$exporter"
-          case "$exporter" in /*) ;; *) exit 1 ;; esac
-          owner=${instructionBinaryRuntimeSources pkgs}/instruction-binary-runtime.cue
-          root=${instructionBinaryRuntimeSources pkgs}/instruction-binary-runtime-export.cue
-          binary=${nativeInstructionBinaryTables pkgs}/instruction-binary-tables.json
-          group=${nativeInstructionOperandCases pkgs}/operand-cases.json
-          operand=${nativeInstructionRightOperand pkgs}/right-operand.json
-          for input in "$owner" "$root" "$binary" "$group" "$operand"; do
-            test "$(wc -c < "$input")" -le 65536
-          done
-          cp "$root" adapter.cue
-          chmod u+w adapter.cue
-          for provider in BinaryTables OperandCases RightOperand; do
-            case "$provider" in
-              BinaryTables) input=$binary ;;
-              OperandCases) input=$group ;;
-              RightOperand) input=$operand ;;
-            esac
-            printf '\n#Instruction%s: ' "$provider" >> adapter.cue
-            cat "$input" >> adapter.cue
-          done
-          test "$(wc -c < adapter.cue)" -le 65536
-          test "$(($(wc -c < "$owner") + $(wc -c < adapter.cue)))" -le 65536
-          for order in forward reverse; do
-            for repeat in first second; do
-              inputs=("$owner" adapter.cue)
-              if test "$order" = reverse; then inputs=(adapter.cue "$owner"); fi
-              env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "''${inputs[@]}" > "$order-$repeat.json"
-              test "$(wc -c < "$order-$repeat.json")" -le 65536
-              cmp forward-first.json "$order-$repeat.json"
-            done
-          done
-          cp forward-first.json "$out/binary-runtime.json"
-        '';
-      nativeInstructionBinaryRuntimeBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeInstructionBinaryRuntime pkgs).drvPath
-          ];
-        };
+      instructionBinaryRuntimeSources = pkgs: (instructionBinaryRuntime pkgs).sources;
+      nativeInstructionBinaryRuntime = pkgs: (instructionBinaryRuntime pkgs).artifact;
+      nativeInstructionBinaryRuntimeBuildClosure = pkgs: (instructionBinaryRuntime pkgs).buildClosure;
       nativeInstructionBinaryRuntimeVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-instruction-binary-runtime-verification" { } ''
@@ -5512,41 +5004,16 @@
           cp ${nativeInstructionBinaryRuntimeBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionBinaryRuntime pkgs).drvPath} > "$out/native-build-roots"
         '';
-      prattTableSources =
+      prattTables =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/native-policy-package.cue
-            ../../bootstrap/pratt-lowering-tables.cue
-          ];
+        import ./nix/pratt-tables.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
         };
-      nativePrattTables =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-pratt-tables" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          test -r "$exporter" && test -x "$exporter"
-          case "$exporter" in /*) ;; *) exit 1 ;; esac
-          for run in first second; do
-            env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" \
-              ${prattTableSources pkgs}/native-policy-package.cue \
-              ${prattTableSources pkgs}/pratt-lowering-tables.cue > "$run.json"
-            test "$(wc -c < "$run.json")" -le 65536
-          done
-          cmp first.json second.json
-          mkdir -p "$out"
-          cp first.json "$out/pratt-lowering-tables.json"
-        '';
-      nativePrattTablesBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativePrattTables pkgs).drvPath
-          ];
-        };
+      prattTableSources = pkgs: (prattTables pkgs).sources;
+      nativePrattTables = pkgs: (prattTables pkgs).artifact;
+      nativePrattTablesBuildClosure = pkgs: (prattTables pkgs).buildClosure;
       nativePrattTablesVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-pratt-tables-verification" { } ''
@@ -5682,73 +5149,17 @@
           cp ${nativePrattTablesBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativePrattTables pkgs).drvPath} > "$out/native-build-roots"
         '';
-      scanLoweringPolicySources =
+      scanLoweringPolicy =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/native-policy-package.cue
-            ../../bootstrap/scan-lowering-helpers.cue
-            ../../bootstrap/scan-lowering-flow.cue
-            ../../bootstrap/scan-lowering-predicates.cue
-            ../../bootstrap/scan-advance-policy.cue
-          ];
+        import ./nix/scan-lowering-policy.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
         };
-      scanPolicyComposition = pkgs: ''
-        compose() {
-          test "$(wc -c < "$1")" -le 65536
-          test "$(wc -c < "$2")" -le 65536
-          env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -s -S \
-            -f ${../../bootstrap/compose-policy.jq} "$1" "$2" > "$3"
-          test "$(wc -c < "$3")" -le 65536
-        }
-        assemble() { compose "$1" "$2" part.json; compose part.json "$3" "$4"; }
-      '';
-      nativeScanLoweringPolicy =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-scan-lowering-policy" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          jq=${pkgs.jq}/bin/jq
-          for binary in "$exporter" "$jq"; do
-            test -r "$binary" && test -x "$binary"
-            case "$binary" in /*) ;; *) exit 1 ;; esac
-          done
-          ${scanPolicyComposition pkgs}
-          for run in first second; do
-            for module in flow predicates advance; do
-              companion=scan-lowering-helpers
-              source=scan-lowering-$module
-              if test "$module" = advance; then companion=native-policy-package; source=scan-advance-policy; fi
-              env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" \
-                ${scanLoweringPolicySources pkgs}/"$companion.cue" \
-                ${scanLoweringPolicySources pkgs}/"$source.cue" > "$run-$module.json"
-              test "$(wc -c < "$run-$module.json")" -le 65536
-            done
-            assemble "$run-flow.json" "$run-predicates.json" "$run-advance.json" "$run.json"
-            for order in 'flow predicates advance' 'flow advance predicates' 'predicates flow advance' \
-              'predicates advance flow' 'advance flow predicates' 'advance predicates flow'; do
-              read -r a b c <<< "$order"
-              assemble "$run-$a.json" "$run-$b.json" "$run-$c.json" left.json
-              compose "$run-$b.json" "$run-$c.json" right-part.json
-              compose "$run-$a.json" right-part.json right.json
-              cmp "$run.json" left.json; cmp "$run.json" right.json
-            done
-          done
-          for module in flow predicates advance; do cmp "first-$module.json" "second-$module.json"; done
-          cmp first.json second.json
-          mkdir -p "$out"
-          cp first.json "$out/scan-lowering.json"
-        '';
-      nativeScanLoweringPolicyBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeScanLoweringPolicy pkgs).drvPath
-          ];
-        };
+      scanLoweringPolicySources = pkgs: (scanLoweringPolicy pkgs).sources;
+      scanPolicyComposition = pkgs: (scanLoweringPolicy pkgs).composition;
+      nativeScanLoweringPolicy = pkgs: (scanLoweringPolicy pkgs).artifact;
+      nativeScanLoweringPolicyBuildClosure = pkgs: (scanLoweringPolicy pkgs).buildClosure;
       nativeScanLoweringPolicyVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-scan-lowering-policy-verification" { } ''
@@ -5910,64 +5321,16 @@
           cp ${nativeScanLoweringPolicyBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeScanLoweringPolicy pkgs).drvPath} > "$out/native-build-roots"
         '';
-      metaLoweringPolicySources =
+      metaLoweringPolicy =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/native-policy-package.cue
-            ../../bootstrap/meta-lowering-body.cue
-            ../../bootstrap/meta-text-alias.cue
-            ../../bootstrap/meta-next-rule-alias.cue
-          ];
+        import ./nix/meta-lowering-policy.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
         };
-      nativeMetaLoweringPolicy =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-meta-lowering-policy" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          jq=${pkgs.jq}/bin/jq
-          for binary in "$exporter" "$jq"; do
-            test -r "$binary" && test -x "$binary"
-            case "$binary" in /*) ;; *) exit 1 ;; esac
-          done
-          compose() {
-            test "$(wc -c < "$1")" -le 65536
-            test "$(wc -c < "$2")" -le 65536
-            env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -s -S \
-              -f ${../../bootstrap/compose-policy.jq} "$1" "$2" > "$3"
-            test "$(wc -c < "$3")" -le 65536
-          }
-          for run in first second; do
-            for module in meta-lowering-body meta-text-alias meta-next-rule-alias; do
-              # Each complete two-file invocation retains its unchanged ledger.
-              env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" \
-                ${metaLoweringPolicySources pkgs}/native-policy-package.cue \
-                ${metaLoweringPolicySources pkgs}/"$module.cue" > "$run-$module.json"
-              test "$(wc -c < "$run-$module.json")" -le 65536
-            done
-            compose "$run-meta-lowering-body.json" "$run-meta-text-alias.json" "$run-part.json"
-            compose "$run-part.json" "$run-meta-next-rule-alias.json" "$run.json"
-            compose "$run-meta-next-rule-alias.json" "$run-meta-text-alias.json" "$run-aliases.json"
-            compose "$run-aliases.json" "$run-meta-lowering-body.json" "$run-reversed.json"
-            cmp "$run.json" "$run-reversed.json"
-          done
-          for module in meta-lowering-body meta-text-alias meta-next-rule-alias; do
-            cmp "first-$module.json" "second-$module.json"
-          done
-          cmp first.json second.json
-          mkdir -p "$out"
-          cp first.json "$out/meta-lowering.json"
-        '';
-      nativeMetaLoweringPolicyBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeMetaLoweringPolicy pkgs).drvPath
-          ];
-        };
+      metaLoweringPolicySources = pkgs: (metaLoweringPolicy pkgs).sources;
+      nativeMetaLoweringPolicy = pkgs: (metaLoweringPolicy pkgs).artifact;
+      nativeMetaLoweringPolicyBuildClosure = pkgs: (metaLoweringPolicy pkgs).buildClosure;
       nativeMetaLoweringPolicyVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-meta-lowering-policy-verification" { } ''
@@ -6138,56 +5501,17 @@
           cp ${nativeMetaLoweringPolicyBuildClosure pkgs}/registration "$out/native-build-registration"
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeMetaLoweringPolicy pkgs).drvPath} > "$out/native-build-roots"
         '';
-      astLoweringPolicySources =
+      astLoweringPolicy =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/native-policy-package.cue
-            ../../bootstrap/ast-lowering-body.cue
-          ];
+        import ./nix/ast-lowering-policy.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
+          integerPolicy = nativeAstIntegerPolicy pkgs;
         };
-      nativeAstLoweringPolicy =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-ast-lowering-policy" { } ''
-          set -euo pipefail
-          mkdir -p "$PWD/home"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          jq=${pkgs.jq}/bin/jq
-          for binary in "$exporter" "$jq"; do
-            test -r "$binary" && test -x "$binary"
-            case "$binary" in /*) ;; *) exit 1 ;; esac
-          done
-          integer=${nativeAstIntegerPolicy pkgs}/ast-integer-policy.json
-          test "$(wc -c < "$integer")" -le 65536
-          for run in first second; do
-            # Each whole export retains its own unchanged native invocation ledger.
-            env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" \
-              ${astLoweringPolicySources pkgs}/native-policy-package.cue \
-              ${astLoweringPolicySources pkgs}/ast-lowering-body.cue > "$run-body.json"
-            test "$(wc -c < "$run-body.json")" -le 65536
-            env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -s -S \
-              -f ${../../bootstrap/compose-policy.jq} "$run-body.json" "$integer" > "$run.json"
-            env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -s -S \
-              -f ${../../bootstrap/compose-policy.jq} "$integer" "$run-body.json" > "$run-reversed.json"
-            test "$(wc -c < "$run.json")" -le 65536
-            test "$(wc -c < "$run-reversed.json")" -le 65536
-            cmp "$run.json" "$run-reversed.json"
-          done
-          cmp first-body.json second-body.json
-          cmp first.json second.json
-          mkdir -p "$out"
-          cp first.json "$out/ast-lowering.json"
-        '';
-      nativeAstLoweringPolicyBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeAstIntegerPolicy pkgs).drvPath
-            (nativeAstLoweringPolicy pkgs).drvPath
-          ];
-        };
+      astLoweringPolicySources = pkgs: (astLoweringPolicy pkgs).sources;
+      nativeAstLoweringPolicy = pkgs: (astLoweringPolicy pkgs).artifact;
+      nativeAstLoweringPolicyBuildClosure = pkgs: (astLoweringPolicy pkgs).buildClosure;
       nativeAstLoweringPolicyVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-ast-lowering-policy-verification"
