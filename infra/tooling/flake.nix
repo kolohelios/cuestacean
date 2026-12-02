@@ -4166,26 +4166,12 @@
         '';
       prattMinimaRuntime =
         pkgs: row:
-        (executor pkgs).overrideAttrs (old: {
-          pname = "cuestacean-pratt-minima-runtime-${row}";
-          doCheck = true;
-          CUESTACEAN_PRATT_MINIMA_ROW = row;
-          postPatch = old.postPatch + ''
-            # Install proof outputs AFTER normal regeneration, before compilation.
-            cp ${./pratt-minima-runtime.rs} tests/pratt_minima_runtime.rs
-            cp -R "$CUESTACEAN_BOOTSTRAP_JSON" "$PWD/pratt-minima-json"
-            chmod -R u+w "$PWD/pratt-minima-json"
-            for control in pratt file-pratt; do
-              cp ${prattMinimaEvidence pkgs}/runtime/${row}/"$control.rs" "../generated/$control.rs"
-              cp ${prattMinimaEvidence pkgs}/runtime/${row}/"$control.json" "$PWD/pratt-minima-json/$control.json"
-            done
-            export CUESTACEAN_BOOTSTRAP_JSON="$PWD/pratt-minima-json"
-          '';
-          preCheck = "";
-          checkPhase = ''
-            cargo test --offline --test pratt_minima_runtime
-          '';
-        });
+        import ./nix/pratt-minima-runtime.nix {
+          inherit row;
+          executor = executor pkgs;
+          evidence = prattMinimaEvidence pkgs;
+          runtimeTest = ./pratt-minima-runtime.rs;
+        };
       instructionModuleControlSources =
         pkgs:
         pkgs.lib.fileset.toSource {
