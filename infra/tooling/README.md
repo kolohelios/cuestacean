@@ -41,7 +41,9 @@ so tests use fresh build inputs.
   functional proof and its exact fixture and baseline inputs.
   [`nix/pratt-minima-runtime.nix`](nix/pratt-minima-runtime.nix) stages the
   base, index, and slice rows from that proof without depending on the separate
-  closure attestation.
+  closure attestation. [`nix/pratt-minima-check.nix`](nix/pratt-minima-check.nix)
+  attests each producer separately and publishes those receipts with the
+  functional evidence.
 - `exports` assembles build-only JSON. Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,
