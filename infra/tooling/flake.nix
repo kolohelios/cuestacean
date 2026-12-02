@@ -1059,48 +1059,17 @@
         rm -f ../generated/*.rs
       '';
 
-      # Exact production cut: no executor library, parser, generated answers or tests.
-      nativeCoreSources =
-        pkgs: includeTests:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions (
-            [
-              ../../bootstrap/native-codegen-core/Cargo.toml
-              ../../bootstrap/native-codegen-core/Cargo.lock
-              ../../bootstrap/native-codegen-core/src/lib.rs
-              ../../bootstrap/executor/src/ast.rs
-              ../../bootstrap/executor/src/lowering.rs
-              ../../bootstrap/executor/src/module.rs
-              ../../bootstrap/executor/src/bin/bootstrap-ast-codegen.rs
-              ../../bootstrap/executor/src/bin/bootstrap-lower-codegen.rs
-            ]
-            ++ pkgs.lib.optionals includeTests [ ../../bootstrap/native-codegen-core/tests/compiler.rs ]
-          );
-        };
-      nativeCorePolicies =
+      coreCodegenFor =
         pkgs:
-        pkgs.runCommand "cuestacean-native-core-policies" { } ''
-          mkdir -p "$out"
-          cp ${nativeAstLoweringPolicy pkgs}/ast-lowering.json "$out/ast-lowering.json"
-          cp ${nativeMetaLoweringPolicy pkgs}/meta-lowering.json "$out/meta-lowering.json"
-        '';
-      nativeCodegenCore =
-        pkgs:
-        pkgs.rustPlatform.buildRustPackage {
-          pname = "cuestacean-native-codegen-core";
-          version = "0.1.0";
-          src = nativeCoreSources pkgs false;
-          postUnpack = ''
-            sourceRoot="$sourceRoot/native-codegen-core"
-          '';
-          cargoLock.lockFile = ../../bootstrap/native-codegen-core/Cargo.lock;
-          CUESTACEAN_BOOTSTRAP_JSON = nativeCorePolicies pkgs;
-          cargoBuildFlags = [ "--no-default-features" ];
-          # Construction never executes the shared defensive tests or expected code.
-          doCheck = false;
-          meta.license = pkgs.lib.licenses.asl20;
+        import ./nix/core-codegen.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          astLoweringPolicy = nativeAstLoweringPolicy pkgs;
+          metaLoweringPolicy = nativeMetaLoweringPolicy pkgs;
         };
+      nativeCoreSources = pkgs: (coreCodegenFor pkgs).sources;
+      nativeCorePolicies = pkgs: (coreCodegenFor pkgs).policies;
+      nativeCodegenCore = pkgs: (coreCodegenFor pkgs).compiler;
       nativeCoreTests =
         pkgs:
         (nativeCodegenCore pkgs).overrideAttrs (_: {
