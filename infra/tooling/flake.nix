@@ -1657,46 +1657,17 @@
             cp ${featureClosure}/registration "$out/feature-build-registration"
             printf '%s\n' ${tests.drvPath} > "$out/feature-build-roots"
           '';
-      nativeInstructionSources =
-        pkgs: includeTests:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions (
-            [
-              ../../bootstrap/native-instruction-codegen/Cargo.toml
-              ../../bootstrap/native-instruction-codegen/Cargo.lock
-              ../../bootstrap/native-instruction-codegen/src/lib.rs
-              ../../bootstrap/executor/src/codegen/compiler.rs
-              ../../bootstrap/executor/src/lowering.rs
-              ../../bootstrap/executor/src/module.rs
-              ../../bootstrap/executor/src/bin/bootstrap-codegen.rs
-            ]
-            ++ pkgs.lib.optionals includeTests [ ../../bootstrap/native-instruction-codegen/tests/compiler.rs ]
-          );
-        };
-      nativeInstructionPolicies =
+      instructionCodegenFor =
         pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-policies" { } ''
-          mkdir -p "$out"
-          cp ${nativeInstructionLoweringPolicy pkgs}/lowering.json "$out/lowering.json"
-          cp ${nativeMetaLoweringPolicy pkgs}/meta-lowering.json "$out/meta-lowering.json"
-        '';
-      nativeInstructionCodegen =
-        pkgs:
-        pkgs.rustPlatform.buildRustPackage {
-          pname = "cuestacean-native-instruction-codegen";
-          version = "0.1.0";
-          src = nativeInstructionSources pkgs false;
-          postUnpack = ''
-            sourceRoot="$sourceRoot/native-instruction-codegen"
-          '';
-          cargoLock.lockFile = ../../bootstrap/native-instruction-codegen/Cargo.lock;
-          CUESTACEAN_BOOTSTRAP_JSON = nativeInstructionPolicies pkgs;
-          cargoBuildFlags = [ "--no-default-features" ];
-          # Expected source and feature execution belong only to verification.
-          doCheck = false;
-          meta.license = pkgs.lib.licenses.asl20;
+        import ./nix/instruction-codegen.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          instructionLoweringPolicy = nativeInstructionLoweringPolicy pkgs;
+          metaLoweringPolicy = nativeMetaLoweringPolicy pkgs;
         };
+      nativeInstructionSources = pkgs: (instructionCodegenFor pkgs).sources;
+      nativeInstructionPolicies = pkgs: (instructionCodegenFor pkgs).policies;
+      nativeInstructionCodegen = pkgs: (instructionCodegenFor pkgs).compiler;
       nativeInstructionTests =
         pkgs:
         (nativeInstructionCodegen pkgs).overrideAttrs (_: {
