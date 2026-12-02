@@ -26,7 +26,10 @@ so tests use fresh build inputs.
   verification. See the [checkpoint](../../docs/bootstrap-status.md) for the
   current construction cuts.
 - Five isolated compiler constructors produce six compiler binaries.
-  `makeCodegenSeed` joins them. The executor clears staged generated artifacts,
+  [`nix/codegen-seeds.nix`](nix/codegen-seeds.nix) joins them with exact
+  membership and provenance checks. It also defines the separate legacy
+  comparison build with its narrower source set. The flake selects the
+  production constructors and supplies the legacy inputs. The executor clears staged generated artifacts,
   regenerates Rust with the seed, then builds the final package. Committed
   generated Rust is a drift baseline, never a seed input. Follow the
   [regeneration runbook](../../bootstrap/generated/README.md) when changing it.
