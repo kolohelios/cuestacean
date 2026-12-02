@@ -49,6 +49,9 @@ so tests use fresh build inputs.
   unifier, Pratt, and instruction feature tests from their native policy DATA.
   Each verifier still selects its own sources, policies, and provider checks. Go-exported scanner
   PROGRAMs are verification inputs, not scanner compiler construction inputs.
+  [`nix/executor-base.nix`](nix/executor-base.nix) defines the shared Rust package
+  attributes inherited by the executor and legacy build. Only the executor
+  runs the feature checks defined there.
   [`nix/executor-build.nix`](nix/executor-build.nix) defines regeneration from
   the joined seed and the final executor's oracle-backed test hooks. It clears
   staged generated artifacts before regenerating Rust. Committed
