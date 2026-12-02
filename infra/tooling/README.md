@@ -50,8 +50,10 @@ so tests use fresh build inputs.
   attests each producer separately and publishes those receipts with the
   functional evidence.
 - [`nix/ast-integer-policy.nix`](nix/ast-integer-policy.nix) defines the
-  two-file native AST integer policy producer and its build closure. The
-  independent verifier remains in the flake.
+  two-file native AST integer policy producer and its build closure.
+  [`nix/ast-integer-policy-check.nix`](nix/ast-integer-policy-check.nix) checks
+  that closure and compares the canonical and raw routes against pinned Go CUE
+  and the generated Rust baselines.
 - `exports` assembles build-only JSON. Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,
