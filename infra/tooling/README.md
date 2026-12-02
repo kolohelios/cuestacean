@@ -29,7 +29,8 @@ so tests use fresh build inputs.
   generated Rust without making either an input to the native producer.
 - [`nix/slice-lower.nix`](nix/slice-lower.nix) exports canonical slice-lower
   DATA from exactly two CUE files and exposes the producer’s build closure.
-  The separate PROGRAM verification remains in the flake.
+  [`nix/slice-lower-check.nix`](nix/slice-lower-check.nix) independently checks
+  that closure, the provider routes, and the resulting PROGRAMs.
 - `exports` assembles build-only JSON. Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,
