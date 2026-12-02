@@ -1285,38 +1285,16 @@
           defaultObserver = defaultObserver pkgs;
           defaultTrace = defaultTrace pkgs;
         };
-      astIntegerPolicySources =
+      astIntegerPolicy =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/ast-integer-policy.cue
-            ../../bootstrap/native-policy-package.cue
-          ];
+        import ./nix/ast-integer-policy.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          specExporter = specExporter pkgs;
         };
-      nativeAstIntegerPolicy =
-        pkgs:
-        pkgs.runCommand "cuestacean-native-ast-integer-policy" { } ''
-          set -euo pipefail
-          mkdir -p "$out" "$PWD/home"
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          test -r "$exporter" && test -x "$exporter"
-          for run in first second; do
-            env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" \
-              ${astIntegerPolicySources pkgs}/native-policy-package.cue \
-              ${astIntegerPolicySources pkgs}/ast-integer-policy.cue > "$run.json"
-          done
-          cmp first.json second.json
-          cp first.json "$out/ast-integer-policy.json"
-        '';
-      nativeAstIntegerPolicyBuildClosure =
-        pkgs:
-        pkgs.closureInfo {
-          rootPaths = [
-            (specExporter pkgs).drvPath
-            (nativeAstIntegerPolicy pkgs).drvPath
-          ];
-        };
+      astIntegerPolicySources = pkgs: (astIntegerPolicy pkgs).sources;
+      nativeAstIntegerPolicy = pkgs: (astIntegerPolicy pkgs).artifact;
+      nativeAstIntegerPolicyBuildClosure = pkgs: (astIntegerPolicy pkgs).buildClosure;
       nativeAstIntegerPolicyVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-ast-integer-policy-verification"

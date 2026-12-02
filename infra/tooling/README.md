@@ -49,6 +49,9 @@ so tests use fresh build inputs.
   closure attestation. [`nix/pratt-minima-check.nix`](nix/pratt-minima-check.nix)
   attests each producer separately and publishes those receipts with the
   functional evidence.
+- [`nix/ast-integer-policy.nix`](nix/ast-integer-policy.nix) defines the
+  two-file native AST integer policy producer and its build closure. The
+  independent verifier remains in the flake.
 - `exports` assembles build-only JSON. Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,
