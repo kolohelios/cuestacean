@@ -32,9 +32,7 @@
   cuestacean-cli = pkgs.runCommand "cuestacean-cli-verification" { } ''
     ${pkgs.bash}/bin/bash ${toolingRoot + "/test-cli.sh"} ${cli}/bin/cuestacean ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq
     mkdir cli-parity
-    (cd cli-parity; ${pkgs.python3}/bin/python3 -I -B ${
-      toolingRoot + "/cli-parity/check.py"
-    } ${cli}/bin/cuestacean ${pkgs.cue}/bin/cue)
+    (cd cli-parity; ${pkgs.python3}/bin/python3 -I -B ${toolingRoot + "/cli-parity"}/check.py ${cli}/bin/cuestacean ${pkgs.cue}/bin/cue)
     status=0
     grep -Fx ${pkgs.cue} ${pkgs.closureInfo { rootPaths = [ cli ]; }}/store-paths || status=$?
     test "$status" -eq 1
