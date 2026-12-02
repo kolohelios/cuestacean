@@ -4019,33 +4019,20 @@
         '';
       primaryControlMinimaRuntime =
         pkgs: (primaryRuntimeChecks pkgs).control (nativePrimaryControlMinimaVerification pkgs);
-      prattMinimaFixtures = [
-        "pratt"
-        "file-pratt"
-        "tests/valid/pratt-no-slices"
-        "tests/valid/pratt-slice-high-minimum"
-        "tests/valid/pratt-no-selectors"
-        "tests/valid/pratt-no-index"
-        "tests/valid/pratt-index-high-minimum"
-        "tests/valid/pratt-right"
-      ];
-      prattMinimaSources =
+      prattMinima =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap;
-          fileset = pkgs.lib.fileset.unions (
-            [
-              ../../bootstrap/schema.cue
-              ../../bootstrap/pratt-fragments.cue
-              ../../bootstrap/pratt-index-minimum-input.cue
-              ../../bootstrap/pratt-index-minimum-input-root.cue
-              ../../bootstrap/pratt-slice-minimum-input.cue
-              ../../bootstrap/pratt-slice-minimum-input-root.cue
-            ]
-            ++ map (key: ../../bootstrap + "/${key}.cue") prattMinimaFixtures
-            ++ map (key: ../../bootstrap + "/generated/${baseNameOf key}.rs") prattMinimaFixtures
-          );
+        import ./nix/pratt-minima-evidence.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          toolingRoot = ./.;
+          specExporter = specExporter pkgs;
+          nativePrattCodegen = nativePrattCodegen pkgs;
+          jsonExports = jsonExports pkgs;
+          indexMinimum = nativePrimaryMinimum pkgs "pratt-index";
+          sliceMinimum = nativePrimaryMinimum pkgs "pratt-slice";
         };
+      prattMinimaSources = pkgs: (prattMinima pkgs).sources;
+      prattMinimaEvidence = pkgs: (prattMinima pkgs).evidence;
       # Separate producer closures; verification dependencies never feed construction.
       prattMinimumProvenance = pkgs: kind: ''
         (
@@ -4101,7 +4088,7 @@
                 # closureInfo lists store roots, not paths inside the checkout.
                 # Copy each baseline as a file so its identity depends only on
                 # its bytes, not on the enclosing flake snapshot.
-                map (key: "${../../bootstrap + "/generated/${baseNameOf key}.rs"}") prattMinimaFixtures
+                map (path: "${path}") (prattMinima pkgs).baselines
               )
             }; do
             if grep -Fx "$forbidden" "$closure/store-paths"; then
@@ -4141,20 +4128,6 @@
           printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativePrimaryMinimum pkgs kind).drvPath} > native-build-roots
         )
       '';
-      prattMinimaEvidence =
-        pkgs:
-        pkgs.runCommand "cuestacean-pratt-minima-evidence" { } ''
-          set -euo pipefail
-          mkdir -p "$out"
-          ${pkgs.bash}/bin/bash ${./test-pratt-minima.sh} \
-            ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq \
-            ${specExporter pkgs}/bin/cuestacean-spec-export \
-            ${nativePrattCodegen pkgs}/bin/bootstrap-pratt-codegen \
-            ${pkgs.rustfmt}/bin/rustfmt ${jsonExports pkgs} \
-            ${prattMinimaSources pkgs} ${./pratt-minima-provider.sh} \
-            ${nativePrimaryMinimum pkgs "pratt-index"}/pratt-index-minimum.json \
-            ${nativePrimaryMinimum pkgs "pratt-slice"}/pratt-slice-minimum.json "$out"
-        '';
       nativePrattMinimaVerification =
         pkgs:
         pkgs.runCommand "cuestacean-native-pratt-minima-verification" { } ''
