@@ -22,6 +22,8 @@ so tests use fresh build inputs.
 - [`nix/spec-exporter.nix`](nix/spec-exporter.nix) defines the native
   specification exporter and its separate fixture- and oracle-backed test
   build. The flake shares one exporter constructor per system.
+- [`nix/ast-atom.nix`](nix/ast-atom.nix) preserves the original two-file native
+  atom export and its independent closure and tagged-default checks.
 - [`nix/ast-builders.nix`](nix/ast-builders.nix) exports the exact AST builder
   family natively. Its separate verifier compares pinned Go CUE exports and
   generated Rust without making either an input to the native producer.
