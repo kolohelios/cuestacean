@@ -57,6 +57,8 @@ so tests use fresh build inputs.
 - [`nix/unify-lowering-policy.nix`](nix/unify-lowering-policy.nix) defines the
   native unifier policy DATA producer, its exact source set, and its build
   closure. The independent verifier still uses the same composition helper.
+  [`nix/unify-policy-oracle.nix`](nix/unify-policy-oracle.nix) owns the raw
+  Go CUE comparisons and the exact override fixture set.
 - [`nix/pratt-lowering-policy.nix`](nix/pratt-lowering-policy.nix) constructs
   canonical Pratt policy DATA and the file/vet overlays. Each overlay keeps its
   own two-file source set; the canonical verifier remains separate.
