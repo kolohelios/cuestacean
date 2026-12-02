@@ -54,6 +54,9 @@ so tests use fresh build inputs.
   [`nix/ast-integer-policy-check.nix`](nix/ast-integer-policy-check.nix) checks
   that closure and compares the canonical and raw routes against pinned Go CUE
   and the generated Rust baselines.
+- [`nix/unify-lowering-policy.nix`](nix/unify-lowering-policy.nix) defines the
+  native unifier policy DATA producer, its exact source set, and its build
+  closure. The independent verifier still uses the same composition helper.
 - `exports` assembles build-only JSON. Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,
