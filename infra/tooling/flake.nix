@@ -590,125 +590,32 @@
           cue export "''${inputs[@]}"
         }
       '';
-      # Verification-only: the conserved former publication probes run ONCE here.
-      instructionCanonicalVerification = pkgs: sources: ''
-        (
-          mkdir -p canonical-go "$out/canonical-go"
-          cd canonical-go
-          out="$out/canonical-go"
-          mkdir home
-          argumentLog=setup-actual-arguments
-          cue() {
-            printf '%s\n' -- invocation "$@" >> "$argumentLog"
-            env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"
-          }
-          jq() { env -i HOME="$PWD/home" PATH=/nonexistent "$queryTool" "$@"; }
-          cue import -p bootstrap -l '#InstructionBinaryTables:' \
-            -o "$PWD/instruction-binary-tables.cue" \
-            ${nativeInstructionBinaryTables pkgs}/instruction-binary-tables.json
-          cue import -p bootstrap -l '#InstructionRightField:' \
-            -o "$PWD/instruction-right-field.cue" \
-            ${nativeInstructionRightField pkgs}/right-field.json
-          cue import -p bootstrap -l '#InstructionRightOperand:' \
-            -o "$PWD/instruction-right-operand.cue" \
-            ${nativeInstructionRightOperand pkgs}/right-operand.json
-          operand="$PWD/instruction-right-operand.cue"
-          cue import -p bootstrap -l '#InstructionOperandCases:' \
-            -o "$PWD/instruction-operand-cases.cue" \
-            ${nativeInstructionOperandCases pkgs}/operand-cases.json
-          group="$PWD/instruction-operand-cases.cue"
-          cue import -p bootstrap -l '#InstructionBinaryRuntime:' \
-            -o "$PWD/instruction-binary-runtime.cue" \
-            ${nativeInstructionBinaryRuntime pkgs}/binary-runtime.json
-          runtime="$PWD/instruction-binary-runtime.cue"
-          ${instructionCoreConsumer}
-          core=${nativeInstructionCoreCases pkgs}/instruction-core-cases.json
-          ${instructionModuleConsumer}
-          ${instructionCanonicalConsumer pkgs sources}
-          export_policy() {
-            case "$fixture" in
-              lowering|tests/valid/lowering-left-twice|tests/valid/lowering-reverse) policy_gates || return ;;
-            esac
-            touch full-export-started
-            cue export "$@"
-          }
-          cue import -p bootstrap -l '#InstructionModule:' \
-            -o "$PWD/instruction-module.cue" ${nativeInstructionModule pkgs}/module.json
-          cue import -p bootstrap -l '#InstructionModuleText:' \
-            -o "$PWD/instruction-module-text.cue" \
-            ${nativeInstructionModuleText pkgs}/instruction-module-text.json
-          cue import -p bootstrap -l '#InstructionModuleFirst:' \
-            -o "$PWD/instruction-module-first.cue" ${nativeInstructionModuleControls pkgs}/first.json
-          cue import -p bootstrap -l '#InstructionModuleStep:' \
-            -o "$PWD/instruction-module-step.cue" ${nativeInstructionModuleControls pkgs}/step.json
-          # Imported cohort members are owned, fixed snapshots of exact constructor inputs.
-          chmod a-w instruction-module{,-text,-first,-step}.cue
-          moduleProviders=("$PWD/instruction-module-text.cue" ${sources}/instruction-module-first.cue ${sources}/instruction-module-step.cue)
-          # Check the actual raw wrapper, including conditional calls.
-          right="$PWD/instruction-right-field.cue"
-          fixture=lowering
-          consume_right() {
-            rightProvider=$right
-            export_policy ${sources}/schema.cue ${sources}/lowering-fragments.cue \
-              "$core" "$right" "$operand" "$group" "$runtime" "$PWD/instruction-binary-tables.cue" \
-              ${nativeInstructionUnaryTables pkgs}/instruction-unary-tables.json \
-              "$module" "''${moduleProviders[@]}" right-backfill.cue
-          }
-          selectedGroup=$group; selectedRuntime=$runtime
-          selectedModule="$PWD/instruction-module.cue"
-          selectedModuleProviders=("$PWD/instruction-module-text.cue" "$PWD/instruction-module-first.cue" "$PWD/instruction-module-step.cue")
-          runtime=${../../bootstrap/instruction-binary-runtime.cue}
-          operand=${../../bootstrap/instruction-right-operand.cue}
-          group=${../../bootstrap/instruction-operand-cases.cue}
-          ${rightFieldConsumerProbe}
-          consume_operand() { consume_right; }
-          ${instructionOperandConsumerProbe}
-          operand="$PWD/instruction-right-operand.cue"
-          group=$selectedGroup; runtime=$selectedRuntime
-          consume_core() {
-            rightProvider=$right
-            export_policy ${sources}/schema.cue ${sources}/lowering-fragments.cue \
-              "$core" "$right" "$operand" "$group" "$runtime" "$PWD/instruction-binary-tables.cue" \
-              ${nativeInstructionUnaryTables pkgs}/instruction-unary-tables.json \
-              "$module" "''${moduleProviders[@]}" ${sources}/lowering.cue
-          }
-          ${instructionCoreConsumerProbe pkgs}
-          ${instructionRuntimeConsumerProbe}
-          module=$selectedModule; moduleProviders=("''${selectedModuleProviders[@]}")
-          rm -f full-export-started
-          if export_instruction unexpected > rejected-arguments.json 2> rejected-arguments.err; then exit 1; fi
-          test ! -s rejected-arguments.json && test ! -e full-export-started
-          # Poison inherited selection: the zero-argument boundary must ignore it.
-          module=missing.cue; moduleProviders=(missing.cue); rightProvider=missing.cue
-          export_instruction | jq -S . > canonical-recovery.json
-          module=$selectedModule; moduleProviders=("''${selectedModuleProviders[@]}")
-          argumentLog=canonical-actual-arguments
-          : > "$argumentLog"
-          export_instruction | jq -S . > first.json
-          export_instruction | jq -S . > second.json
-          cmp first.json second.json
-          cmp first.json canonical-recovery.json
-          mkdir -p "$out"
-          cp first.json "$out/lowering.json"
-          cmp first.json ${jsonExports pkgs}/lowering.json
-          expected_call() { printf '%s\n' -- invocation "$@" >> expected-arguments; }
-          : > expected-arguments
-          for repeat in first second; do
-            for helper in InstructionModuleText InstructionModuleFirst InstructionModuleStep InstructionModule; do
-              expected_call export ${../../bootstrap/instruction-module-schema.cue} "$PWD/instruction-module.cue" "$PWD/instruction-module-text.cue" "$PWD/instruction-module-first.cue" "$PWD/instruction-module-step.cue" -e "#$helper"
-            done
-            expected_call export ${../../bootstrap/instruction-core-cases-schema.cue} ${nativeInstructionCoreCases pkgs}/instruction-core-cases.json
-            expected_call export ${sources}/schema.cue ${sources}/lowering-fragments.cue "$PWD/instruction-right-field.cue" -e '#InstructionRightField'
-            expected_call export ${sources}/schema.cue ${sources}/lowering-fragments.cue "$PWD/instruction-right-field.cue" "$PWD/instruction-right-operand.cue" -e '#InstructionRightOperand'
-            expected_call export ${sources}/schema.cue ${sources}/lowering-fragments.cue "$PWD/instruction-right-field.cue" "$PWD/instruction-right-operand.cue" "$PWD/instruction-operand-cases.cue" -e '#InstructionOperandCases'
-            expected_call export ${sources}/schema.cue ${sources}/lowering-fragments.cue "$PWD/instruction-binary-tables.cue" -e '#InstructionBinaryTables'
-            expected_call export ${sources}/schema.cue ${sources}/lowering-fragments.cue "$PWD/instruction-right-field.cue" "$PWD/instruction-right-operand.cue" "$PWD/instruction-operand-cases.cue" "$PWD/instruction-binary-tables.cue" "$PWD/instruction-binary-runtime.cue" -e '#InstructionBinaryRuntime'
-            expected_call export ${sources}/schema.cue ${sources}/lowering-fragments.cue ${nativeInstructionCoreCases pkgs}/instruction-core-cases.json "$PWD/instruction-right-field.cue" "$PWD/instruction-right-operand.cue" "$PWD/instruction-operand-cases.cue" "$PWD/instruction-binary-runtime.cue" "$PWD/instruction-binary-tables.cue" ${nativeInstructionUnaryTables pkgs}/instruction-unary-tables.json "$PWD/instruction-module.cue" "$PWD/instruction-module-text.cue" "$PWD/instruction-module-first.cue" "$PWD/instruction-module-step.cue" ${sources}/lowering.cue
-          done
-          cmp expected-arguments canonical-actual-arguments
-          cp expected-arguments canonical-actual-arguments canonical-recovery.json "$out/"
-        )
-      '';
+      instructionCanonicalVerification =
+        pkgs: sources:
+        import ./nix/instruction-canonical-checks.nix {
+          inherit
+            sources
+            instructionCoreConsumer
+            instructionModuleConsumer
+            rightFieldConsumerProbe
+            instructionOperandConsumerProbe
+            instructionRuntimeConsumerProbe
+            ;
+          bootstrapRoot = ../../bootstrap;
+          canonicalConsumer = instructionCanonicalConsumer pkgs sources;
+          instructionCoreConsumerProbe = instructionCoreConsumerProbe pkgs;
+          jsonExports = jsonExports pkgs;
+          binaryRuntime = nativeInstructionBinaryRuntime pkgs;
+          binaryTables = nativeInstructionBinaryTables pkgs;
+          coreCases = nativeInstructionCoreCases pkgs;
+          module = nativeInstructionModule pkgs;
+          moduleControls = nativeInstructionModuleControls pkgs;
+          moduleText = nativeInstructionModuleText pkgs;
+          operandCases = nativeInstructionOperandCases pkgs;
+          rightField = nativeInstructionRightField pkgs;
+          rightOperand = nativeInstructionRightOperand pkgs;
+          unaryTables = nativeInstructionUnaryTables pkgs;
+        };
       makeJsonExports =
         pkgs:
         let
@@ -1373,9 +1280,7 @@
           bootstrapRoot = ../../bootstrap;
           specExporter = specExporter pkgs;
         };
-      instructionBinarySources = pkgs: (instructionTables pkgs).binary.sources;
       nativeInstructionBinaryTables = pkgs: (instructionTables pkgs).binary.artifact;
-      nativeInstructionBinaryTablesBuildClosure = pkgs: (instructionTables pkgs).binary.buildClosure;
       instructionOverrideFixtures =
         pkgs:
         pkgs.lib.fileset.toSource {
@@ -1387,445 +1292,60 @@
         };
       nativeInstructionBinaryTablesVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-binary-tables-verification" { } ''
-          set -euo pipefail
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
-            ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath}; do
-            if grep -Fx "$forbidden" ${nativeInstructionBinaryTablesBuildClosure pkgs}/store-paths; then
-              echo "forbidden binary table construction dependency: $forbidden" >&2; exit 1
-            fi
-          done
-          test "$(find ${instructionBinarySources pkgs} -type f | wc -l)" -eq 2
-          test "$(find ${specSources pkgs false} -type f | wc -l)" -eq 10
-          mkdir -p "$out" "$PWD/probe/home"
-          cd probe
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          oracle=${pkgs.cue}/bin/cue
-          codegen=${executor pkgs}/bin/bootstrap-codegen
-          driver=${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen
-          jq=${pkgs.jq}/bin/jq
-          rustfmt=${pkgs.rustfmt}/bin/rustfmt
-          for binary in "$exporter" "$oracle" "$codegen" "$driver" "$jq" "$rustfmt"; do
-            test -f "$binary" && test -r "$binary" && test -x "$binary"
-            case "$binary" in /*) ;; *) exit 1 ;; esac
-          done
-          cue() { env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
-          json() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -S .; }
-          query() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" "$@"; }
-          format() { env -i HOME="$PWD/home" PATH=/nonexistent "$rustfmt" --edition 2024; }
-          generate() { env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" "$@" | format; }
-          native() { env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" native-policy-package.cue "$1"; }
-          cp ${instructionBinarySources pkgs}/*.cue .
-          schema=${../../bootstrap/schema.cue}
-          bridge=${../../bootstrap/lowering-fragments.cue}
-          unary=${../../bootstrap/instruction-unary-tables.cue}
-          text=${../../bootstrap/instruction-module-text.cue}
-          first=${../../bootstrap/instruction-module-first.cue}
-          step=${../../bootstrap/instruction-module-step.cue}
-          selector=${../../bootstrap/lowering.cue}
-          place() { cue import -f -p bootstrap -l '#InstructionBinaryTables:' -o "$2" "$1"; }
-          gate() { cue export "$schema" "$bridge" "$1" -e '#InstructionBinaryTables' > /dev/null; }
-          ${instructionCoreConsumer}
-          right=${../../bootstrap/instruction-right-field.cue}
-          ${instructionOperandConsumer}
-          policy() {
-            provider=$1; shift
-            core_gate || return
-            right_gate || return
-            gate "$provider" || return
-            runtime_gate "$provider" || return
-            module_gate "$text" "$first" "$step" || return
-            touch full-export-started
-            cue export "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$unary" "$text" "$first" "$step" "$provider" "$@"
-          }
-          # Every raw oracle exports the SAME original default-free table source
-          # independently, then imports and gates it; no old inline owner assists.
-          raw() {
-            cue export native-policy-package.cue "$1" > raw-tables.json || return
-            shift
-            place raw-tables.json raw-placed.cue || return
-            policy raw-placed.cue "$@"
-          }
-          native instruction-binary-tables.cue > tables.json
-          cmp tables.json ${nativeInstructionBinaryTables pkgs}/instruction-binary-tables.json
-          test "$(wc -c < tables.json)" -eq 1429
-          # Independent complete contract tree, not projected from any producer.
-          query -n '
-            [["index","index"],["difference","difference"],["product","product"],
-             ["divide","divide"],["modulo","modulo"],["quotient","quotient"],
-             ["recordIndex","record_index"],["listIndex","list_index"],
-             ["logicalAnd","logical_and"],["logicalOr","logical_or"],["equal","equal"]]
-            | {aliases:(map({key:.[0],value:"binaryRuntime"})|from_entries),
-               select:{op:"select",field:"op",cases:(map({key:.[0],
-                 value:{op:"text",value:("runtime::"+.[1])}})|from_entries)}}' | json > expected.json
-          cmp tables.json expected.json
-          place tables.json placed.cue
-          consume_right() { policy placed.cue right-backfill.cue; }
-          ${rightFieldConsumerProbe}
-          consume_operand() { consume_right; }
-          ${instructionOperandConsumerProbe}
-          consume_core() { policy placed.cue "$selector"; }
-          ${instructionCoreConsumerProbe pkgs}
-          ${instructionRuntimeConsumerProbe}
-          for context in lowering tests/valid/lowering-left-twice tests/valid/lowering-reverse; do
-            case "$context" in lowering) source="$selector" ;; *) source=${instructionOverrideFixtures pkgs}/"$(basename "$context").cue" ;; esac
-            name=$(basename "$context")
-            policy placed.cue "$source" | json > "$name.json"
-            raw instruction-binary-tables.cue "$source" | json > "$name-raw.json"
-            cmp "$name.json" "$name-raw.json"
-            cmp "$name.json" ${jsonExports pkgs}/"$context.json"
-            core_gate
-            gate placed.cue
-            right_gate
-            runtime_gate placed.cue
-            module_gate "$text" "$first" "$step"
-            cue export "$module" "$source" placed.cue "$step" "$first" "$text" "$unary" "$runtime" "$group" "$operand" "$right" "$core" "$bridge" "$schema" | json > reversed.json
-            cmp "$name.json" reversed.json
-          done
-          # The reused R occurrences remain independently right; only sum refines.
-          query -e '.cases.sum.args[1].value.value.field == "left" and
-            .cases.binaryRuntime.parts[4].value.value.field == "right" and
-            ([.cases.less,.cases.lessEqual,.cases.greater,.cases.greaterEqual,
-              .cases.notEqual,.cases.remainder,.cases.unify.parts[1]] |
-             all(.args[1].value.value.field == "right"))' lowering-left-twice.json > /dev/null
-          for state in last-next first-previous; do
-            case "$state" in last-next) initial=lastRule; advance=nextRule ;; first-previous) initial=firstRule; advance=previousRule ;; esac
-            printf '%s\n' 'package bootstrap' \
-              "#InstructionLowering & {module: [_, {op: \"$initial\"}, {body: [_, _, _, _, {op: \"$advance\"}]}, _]}" > context.cue
-            policy placed.cue context.cue | json > "$state.json"
-            raw instruction-binary-tables.cue context.cue | json > "$state-raw.json"
-            cmp "$state.json" "$state-raw.json"
-          done
-          # Every scalar slot must be independently complete BEFORE policy schema.
-          query -c 'paths(scalars)' tables.json > slots
-          test "$(wc -l < slots)" -eq 35
-          no_helper() {
-            if cue export "$schema" "$bridge" "$1" -e '#InstructionBinaryTables' > failed.json 2> failed.err; then exit 1; fi
-            test ! -s failed.json && test -s failed.err
-          }
-          no_policy() {
-            if policy "$1" "$selector" > failed.json 2> failed.err; then exit 1; fi
-            test ! -s failed.json && test -s failed.err
-          }
-          printf '%s\n' 'package bootstrap' '#InstructionBinaryTables: {}' > missing.cue
-          no_helper missing.cue
-          cue eval "$schema" "$bridge" missing.cue -e '#InstructionBinaryTables' > /dev/null
-          while read -r slot; do
-            query --argjson slot "$slot" 'delpaths([$slot])' tables.json > missing.json
-            place missing.json missing.cue
-            cue eval "$schema" "$bridge" missing.cue -e '#InstructionBinaryTables' > /dev/null
-            no_helper missing.cue
-            grep -F 'incomplete value' failed.err
-            no_policy missing.cue
-            query --argjson slot "$slot" 'setpath($slot;42)' tables.json > invalid.json
-            place invalid.json invalid.cue
-            no_helper invalid.cue
-            no_policy invalid.cue
-          done < slots
-          for extra in '.extra=true' '.aliases.extra="x"' '.select.extra="x"' \
-            '.select.cases.extra={op:"text",value:"x"}' '.select.cases.index.extra="x"'; do
-            query "$extra" tables.json > invalid.json
-            place invalid.json invalid.cue
-            no_helper invalid.cue
-            no_policy invalid.cue
-          done
-          query 'del(.select.op)' tables.json > missing.json
-          place missing.json missing.cue
-          no_helper missing.cue
-          # Deliberate counterfactual: bypassing Binary isolation supplies the missing op.
-          # Right completeness remains independent; do not bypass its gate.
-          core_gate
-          right_gate
-          module_gate "$text" "$first" "$step"
-          cue export "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$unary" "$text" "$first" "$step" missing.cue "$selector" > bypass.json
-          query -e '.cases.binaryRuntime.parts[0].op=="select"' bypass.json > /dev/null
-          no_policy missing.cue
-          printf '%s\n' '{"formatVersion":1,"rules":{"a":{"result":{"op":"index","left":{"op":"field","field":"left"},"right":{"op":"field","field":"right"}}},"b":{"result":{"op":"difference","left":{"op":"field","field":"left"},"right":{"op":"field","field":"right"}}}}}' > tiny.json
-          for invalid in opcode child empty-field alias selector-limit; do
-            case "$invalid" in
-              opcode) mutation='.select.op="unknownBinaryOp"' ;;
-              child) mutation='.select.cases.index.op="get"' ;;
-              empty-field) mutation='.select.field=""' ;;
-              alias) mutation='.aliases.index="noSuchCase"' ;;
-              selector-limit) mutation='.select.field=("x"*129)' ;;
-            esac
-            query "$mutation" tables.json > invalid.json
-            place invalid.json invalid.cue
-            gate invalid.cue
-            case "$invalid" in
-              opcode|child|empty-field) no_policy invalid.cue ;;
-              alias|selector-limit)
-                policy invalid.cue "$selector" > invalid-policy.json
-                status=0
-                env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" tiny.json invalid-policy.json > invalid.rs 2> invalid.err || status=$?
-                test "$status" -eq 2 && test ! -s invalid.rs && test -s invalid.err
-                case "$invalid" in
-                  alias) grep -F 'alias must not collide and must target a canonical case' invalid.err ;;
-                  selector-limit) grep -F 'selector must contain 1..=128 bytes' invalid.err ;;
-                esac ;;
-            esac
-          done
-          # Source-only mutations reach the COMPLETE independently predicted Rust.
-          for variant in key method affix; do
-            firstMethod=index; secondMethod=difference
-            case "$variant" in
-              key) substitute instruction-binary-tables.cue variant.cue --replace-fail 'index:' 'temporaryKey:' --replace-fail 'difference:' 'index:' --replace-fail 'temporaryKey:' 'difference:'; firstMethod=difference; secondMethod=index ;;
-              method) substitute instruction-binary-tables.cue variant.cue --replace-fail '"index"' '"index_changed"'; firstMethod=index_changed ;;
-              affix) substitute instruction-binary-tables.cue variant.cue --replace-fail 'runtime::\(method)' 'runtime::changed_\(method)_suffix'; firstMethod=changed_index_suffix; secondMethod=changed_difference_suffix ;;
-            esac
-            native variant.cue > variant.json
-            if cmp -s variant.json tables.json; then exit 1; fi
-            place variant.json variant-placed.cue
-            policy variant-placed.cue "$selector" | json > variant-policy.json
-            raw variant.cue "$selector" | json > variant-raw.json
-            cmp variant-policy.json variant-raw.json
-            generate tiny.json variant-policy.json > "$variant.rs"
-            format > "$variant-expected.rs" <<RUST
-          // Generated by bootstrap-codegen. Do not edit by hand.
-          use bootstrap_executor::{Error, runtime};
-          use serde_json::Value;
-
-          pub fn execute(input: &str) -> Result<i64, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          pub fn execute_json(input: &str) -> Result<Value, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete_json(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          fn evaluate(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              _context.visit(|_context| evaluate_node(node, _context))
-          }
-
-          fn evaluate_node(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              match runtime::kind(node)? {
-                  "a" => runtime::$firstMethod((runtime::integer(node, "left"))?, (runtime::integer(node, "right"))?),
-                  "b" => runtime::$secondMethod((runtime::integer(node, "left"))?, (runtime::integer(node, "right"))?),
-                  kind => Err(Error::MissingRule { kind: kind.to_string() }),
-              }
-          }
-          RUST
-            cmp "$variant.rs" "$variant-expected.rs"
-            cp variant.cue "$variant-source.cue"
-            cp variant.json "$variant-tables.json"
-            cp variant-policy.json "$variant-policy.json"
-            cp variant-raw.json "$variant-raw-policy.json"
-          done
-          for control in lowering lowering-left-twice lowering-reverse; do
-            generate ${jsonExports pkgs}/evaluation.json "$control.json" > "$control.rs"
-            case "$control" in lowering) golden=evaluation ;; *) golden=evaluation-''${control#lowering-} ;; esac
-            cmp "$control.rs" ${../../bootstrap/generated}/"$golden.rs"
-          done
-          generate ${../../bootstrap/executor/tests/fixtures/codegen-escaped-rules.json} lowering.json > escaped.rs
-          cmp escaped.rs ${../../bootstrap/generated/codegen-escaped-rules.rs}
-          for policyName in ${loweringNames}; do
-            name=$(basename "$policyName")
-            env -i HOME="$PWD/home" PATH=/nonexistent "$driver" ${jsonExports pkgs}/"$policyName.json" | format > "$name.rs"
-            cmp "$name.rs" ${../../bootstrap/generated}/"$name.rs"
-          done
-          cp tables.json expected.json lowering*.json last-next*.json first-previous*.json \
-            key-* method-* affix-* key.rs method.rs affix.rs "$out/"
-          cp ${nativeInstructionBinaryTablesBuildClosure pkgs}/store-paths "$out/native-build-paths"
-          cp ${nativeInstructionBinaryTablesBuildClosure pkgs}/registration "$out/native-build-registration"
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionBinaryTables pkgs).drvPath} > "$out/native-build-roots"
-        '';
-      instructionUnarySources = pkgs: (instructionTables pkgs).unary.sources;
+        import ./nix/instruction-binary-tables-check.nix {
+          inherit
+            pkgs
+            loweringNames
+            rightFieldConsumerProbe
+            instructionOperandConsumerProbe
+            instructionRuntimeConsumerProbe
+            ;
+          bootstrapRoot = ../../bootstrap;
+          tables = (instructionTables pkgs).binary;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+          defaultTrace = defaultTrace pkgs;
+          exporterSources = specSources pkgs false;
+          specExporter = specExporter pkgs;
+          nativeCodegenCore = nativeCodegenCore pkgs;
+          instructionCoreConsumerProbe = instructionCoreConsumerProbe pkgs;
+          instructionOverrideFixtures = instructionOverrideFixtures pkgs;
+          oracleComparisons = import ./nix/instruction-binary-tables-oracle.nix {
+            inherit instructionCoreConsumer instructionOperandConsumer;
+            bootstrapRoot = ../../bootstrap;
+            tableSources = (instructionTables pkgs).binary.sources;
+          };
+        };
       nativeInstructionUnaryTables = pkgs: (instructionTables pkgs).unary.artifact;
-      nativeInstructionUnaryTablesBuildClosure = pkgs: (instructionTables pkgs).unary.buildClosure;
       nativeInstructionUnaryTablesVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-unary-tables-verification" { } ''
-          set -euo pipefail
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} \
-            ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath}; do
-            if grep -Fx "$forbidden" ${nativeInstructionUnaryTablesBuildClosure pkgs}/store-paths; then
-              echo "forbidden unary table construction dependency: $forbidden" >&2; exit 1
-            fi
-          done
-          test "$(find ${instructionUnarySources pkgs} -type f | wc -l)" -eq 2
-          test "$(find ${specSources pkgs false} -type f | wc -l)" -eq 10
-          mkdir -p "$out" "$PWD/probe/home"
-          cd probe
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          oracle=${pkgs.cue}/bin/cue
-          codegen=${executor pkgs}/bin/bootstrap-codegen
-          driver=${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen
-          jq=${pkgs.jq}/bin/jq
-          rustfmt=${pkgs.rustfmt}/bin/rustfmt
-          for binary in "$exporter" "$oracle" "$codegen" "$driver" "$jq" "$rustfmt"; do
-            test -f "$binary" && test -r "$binary" && test -x "$binary"
-            case "$binary" in /*) ;; *) exit 1 ;; esac
-          done
-          native() { env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" native-policy-package.cue "$1"; }
-          cue() { env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
-          json() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -S .; }
-          format() { env -i HOME="$PWD/home" PATH=/nonexistent "$rustfmt" --edition 2024; }
-          generate() { env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" "$@" | format; }
-          schema=${../../bootstrap/schema.cue}
-          bridge=${../../bootstrap/lowering-fragments.cue}
-          selector=${../../bootstrap/lowering.cue}
-          cp ${instructionUnarySources pkgs}/*.cue .
-          # Raw text remains an oracle input, not a unary-constructor dependency.
-          moduleText=${../../bootstrap/instruction-module-text.cue}
-          firstOwner=${../../bootstrap/instruction-module-first.cue}
-          stepOwner=${../../bootstrap/instruction-module-step.cue}
-          # Independent Go-only table provider, never an input to native construction.
-          cue export ${../../bootstrap/native-policy-package.cue} ${../../bootstrap/instruction-binary-tables.cue} > binary.json
-          cue import -p bootstrap -l '#InstructionBinaryTables:' -o binary-placed.cue binary.json
-          binary_gate() { cue export "$schema" "$bridge" binary-placed.cue -e '#InstructionBinaryTables' > /dev/null; }
-          right=${../../bootstrap/instruction-right-field.cue}
-          ${instructionOperandConsumer}
-          ${instructionCoreConsumer}
-          binary_export() { core_gate || return; right_gate || return; binary_gate || return; runtime_gate binary-placed.cue || return; module_gate "$moduleText" "$firstOwner" "$stepOwner" || return; touch full-export-started; cue export "$module" "$core" "$right" "$operand" "$group" "$runtime" "$@" binary-placed.cue; }
-          raw() { binary_export "$schema" "$bridge" "$moduleText" "$firstOwner" "$stepOwner" instruction-unary-tables.cue "$@"; }
-          complete() { binary_export "$schema" "$bridge" "$moduleText" "$firstOwner" "$stepOwner" "$@"; }
-          native instruction-unary-tables.cue > tables.json
-          cmp tables.json ${nativeInstructionUnaryTables pkgs}/instruction-unary-tables.json
-          test "$(wc -c < tables.json)" -eq 2107
-          cue export native-policy-package.cue instruction-unary-tables.cue | json > oracle-tables.json
-          cmp tables.json oracle-tables.json
-          raw "$selector" | json > raw.json
-          consume_right() { complete tables.json right-backfill.cue; }
-          ${rightFieldConsumerProbe}
-          consume_operand() { consume_right; }
-          ${instructionOperandConsumerProbe}
-          consume_core() { complete tables.json "$selector"; }
-          ${instructionCoreConsumerProbe pkgs}
-          ${instructionRuntimeConsumerProbe}
-          complete tables.json "$selector" | json > complete.json
-          cmp raw.json complete.json
-          cmp complete.json ${jsonExports pkgs}/lowering.json
-          binary_export "$selector" tables.json "$stepOwner" "$firstOwner" "$moduleText" "$bridge" "$schema" | json > reversed.json
-          cmp complete.json reversed.json
-          for control in left-twice reverse; do
-            context=${../../bootstrap/tests/valid}/lowering-"$control.cue"
-            raw "$context" | json > "raw-$control.json"
-            complete tables.json "$context" | json > "$control.json"
-            cmp "raw-$control.json" "$control.json"
-            cmp "$control.json" ${jsonExports pkgs}/tests/valid/lowering-"$control.json"
-            generate ${jsonExports pkgs}/evaluation.json "$control.json" > "evaluation-$control.rs"
-            cmp "evaluation-$control.rs" ${../../bootstrap/generated}/evaluation-"$control.rs"
-          done
-          generate ${jsonExports pkgs}/evaluation.json complete.json > evaluation.rs
-          cmp evaluation.rs ${../../bootstrap/generated/evaluation.rs}
-          generate ${jsonExports pkgs}/tests/valid/evaluation-left-twice.json complete.json > rules-left-twice.rs
-          cmp rules-left-twice.rs ${../../bootstrap/generated/evaluation-left-twice.rs}
-          generate ${../../bootstrap/executor/tests/fixtures/codegen-escaped-rules.json} complete.json > escaped.rs
-          cmp escaped.rs ${../../bootstrap/generated/codegen-escaped-rules.rs}
-          # All six driver policies plus the retained compiled adversarial controls.
-          for policy in ${loweringNames}; do
-            name=$(basename "$policy")
-            env -i HOME="$PWD/home" PATH=/nonexistent "$driver" ${jsonExports pkgs}/"$policy.json" | format > "$name.rs"
-            cmp "$name.rs" ${../../bootstrap/generated}/"$name.rs"
-          done
-          no_export() {
-            if complete "$@" > failed.json 2> failed.err; then exit 1; fi
-            test ! -s failed.json && test -s failed.err
-            grep -F 'incomplete value' failed.err
-            core_gate || return
-            binary_gate
-            right_gate
-            runtime_gate binary-placed.cue || return
-            cue eval "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$moduleText" "$firstOwner" "$stepOwner" binary-placed.cue "$@" > /dev/null
-          }
-          no_export "$selector"
-          env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -c \
-            '([.aliases | keys[] | ["aliases", .]] + [.cases | keys[] | ["cases", .]])[]' tables.json > slots
-          test "$(wc -l < slots)" -eq 11
-          while read -r slot; do
-            env -i HOME="$PWD/home" PATH=/nonexistent "$jq" --argjson slot "$slot" 'delpaths([$slot])' tables.json > missing.json
-            no_export missing.json "$selector"
-          done < slots
-          printf '%s\n' '{"formatVersion":1,"rules":{"a":{"result":{"op":"negate","value":{"op":"field","field":"value"}}},"b":{"result":{"op":"length","value":{"op":"field","field":"value"}}}}}' > tiny.json
-          # Predict the COMPLETE source independently, not by editing native output.
-          for variant in key method affix; do
-            first=negate; second=length
-            case "$variant" in
-              key) substitute instruction-unary-tables.cue variant.cue --replace-fail 'negate:' 'temporaryKey:' --replace-fail 'length:' 'negate:' --replace-fail 'temporaryKey:' 'length:'; first=length; second=negate ;;
-              method) substitute instruction-unary-tables.cue variant.cue --replace-fail '"negate"' '"negate_changed"'; first=negate_changed ;;
-              affix) substitute instruction-unary-tables.cue variant.cue --replace-fail 'runtime::\(method)' 'runtime::changed_\(method)'; first=changed_negate; second=changed_length ;;
-            esac
-            native variant.cue > variant.json
-            if cmp -s variant.json tables.json; then exit 1; fi
-            complete variant.json "$selector" | json > variant-policy.json
-            complete variant.cue "$selector" | json > variant-raw.json
-            cmp variant-policy.json variant-raw.json
-            generate tiny.json variant-policy.json > "$variant.rs"
-            format > "$variant-expected.rs" <<RUST
-          // Generated by bootstrap-codegen. Do not edit by hand.
-          use bootstrap_executor::{Error, runtime};
-          use serde_json::Value;
-
-          pub fn execute(input: &str) -> Result<i64, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          pub fn execute_json(input: &str) -> Result<Value, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete_json(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          fn evaluate(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              _context.visit(|_context| evaluate_node(node, _context))
-          }
-
-          fn evaluate_node(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              match runtime::kind(node)? {
-                  "a" => runtime::$first((runtime::integer(node, "value"))?),
-                  "b" => runtime::$second((runtime::integer(node, "value"))?),
-                  kind => Err(Error::MissingRule { kind: kind.to_string() }),
-              }
-          }
-          RUST
-            cmp "$variant.rs" "$variant-expected.rs"
-          done
-          substitute instruction-unary-tables.cue invalid.cue --replace-fail 'value: "runtime::\(method)"' 'value: int'
-          if native invalid.cue > invalid.json 2> invalid.err; then exit 1; fi
-          test ! -s invalid.json && test -s invalid.err
-          for invalid in opcode shape unbound; do
-            case "$invalid" in
-              opcode) substitute instruction-unary-tables.cue invalid.cue --replace-fail 'op: "text", value: "runtime::\(method)"' 'op: "unknownUnaryOp", value: "runtime::\(method)"' ;;
-              shape) substitute instruction-unary-tables.cue invalid.cue --replace-fail 'value: "runtime::\(method)"' 'value: true' ;;
-              unbound) substitute instruction-unary-tables.cue invalid.cue --replace-fail 'op: "text", value: "runtime::\(method)"' 'op: "get", "name": method' ;;
-            esac
-            native invalid.cue > invalid.json
-            if test "$invalid" = unbound; then
-              complete invalid.json "$selector" > schema-valid.json
-            else
-              if complete invalid.json "$selector" > failed.json 2> failed.err; then exit 1; fi
-              test ! -s failed.json && test -s failed.err
-              cp failed.err "$out/$invalid-schema.err"
-            fi
-            env -i HOME="$PWD/home" PATH=/nonexistent "$jq" --slurpfile m invalid.json '.cases.unaryRuntime=$m[0].cases.unaryRuntime' complete.json > malformed.json
-            if env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" tiny.json malformed.json > invalid.rs 2> invalid.err; then exit 1; fi
-            test ! -s invalid.rs && test -s invalid.err
-            case "$invalid" in
-              opcode) grep -F 'unknown variant `unknownUnaryOp`' invalid.err ;;
-              shape) grep -F 'invalid type: boolean `true`, expected a string' invalid.err ;;
-              unbound) grep -F 'unknown binding' invalid.err ;;
-            esac
-            cp invalid.err "$out/$invalid-typed.err"
-          done
-          cp tables.json complete.json left-twice.json reverse.json *-expected.rs key.rs method.rs affix.rs "$out/"
-          cp ${nativeInstructionUnaryTablesBuildClosure pkgs}/store-paths "$out/native-build-paths"
-          cp ${nativeInstructionUnaryTablesBuildClosure pkgs}/registration "$out/native-build-registration"
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionUnaryTables pkgs).drvPath} > "$out/native-build-roots"
-        '';
+        import ./nix/instruction-unary-tables-check.nix {
+          inherit pkgs loweringNames;
+          bootstrapRoot = ../../bootstrap;
+          tables = (instructionTables pkgs).unary;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+          defaultTrace = defaultTrace pkgs;
+          exporterSources = specSources pkgs false;
+          specExporter = specExporter pkgs;
+          nativeCodegenCore = nativeCodegenCore pkgs;
+          oracleComparisons = import ./nix/instruction-unary-tables-oracle.nix {
+            inherit instructionOperandConsumer instructionCoreConsumer rightFieldConsumerProbe;
+            inherit instructionOperandConsumerProbe instructionRuntimeConsumerProbe;
+            bootstrapRoot = ../../bootstrap;
+            tables = (instructionTables pkgs).unary;
+            jsonExports = jsonExports pkgs;
+            instructionCoreConsumerProbe = instructionCoreConsumerProbe pkgs;
+          };
+        };
       instructionLoweringPolicy =
         pkgs:
         import ./nix/instruction-lowering-policy.nix {
@@ -1877,397 +1397,42 @@
           nativeInstructionModuleText = nativeInstructionModuleText pkgs;
           nativeInstructionModuleControls = nativeInstructionModuleControls pkgs;
         };
-      instructionModuleSources = pkgs: (instructionModule pkgs).sources;
       nativeInstructionModule = pkgs: (instructionModule pkgs).artifact;
-      nativeInstructionModuleBuildClosure = pkgs: (instructionModule pkgs).buildClosure;
       nativeInstructionModuleVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-module-verification" { } ''
-          set -euo pipefail
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
-            ${../../bootstrap/schema.cue} ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath}; do
-            if grep -Fx "$forbidden" ${nativeInstructionModuleBuildClosure pkgs}/store-paths; then
-              echo "forbidden Module construction dependency: $forbidden" >&2; exit 1
-            fi
-          done
-          for dependency in ${(nativeInstructionModuleText pkgs).drvPath} ${(nativeInstructionModuleControls pkgs).drvPath}; do
-            grep -Fx "$dependency" ${nativeInstructionModuleBuildClosure pkgs}/store-paths
-          done
-          # Inspect actual scripts/selected paths, not invented cohort metadata.
-          for artifact in ${nativeInstructionModuleText pkgs}/instruction-module-text.json \
-            ${nativeInstructionModuleControls pkgs}/first.json ${nativeInstructionModuleControls pkgs}/step.json; do
-            grep -F "$artifact" ${(nativeInstructionModule pkgs).drvPath}
-            grep -F "$artifact" ${(nativeInstructionLoweringPolicyVerification pkgs).drvPath}
-          done
-          grep -F '${nativeInstructionModule pkgs}/module.json' ${(nativeInstructionLoweringPolicyVerification pkgs).drvPath}
-          test "$(find ${instructionModuleSources pkgs} -type f | wc -l)" -eq 2
-          test "$(find ${specSources pkgs false} -type f | wc -l)" -eq 10
-          mkdir -p "$out" "$PWD/probe/home"
-          cd probe
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          oracle=${pkgs.cue}/bin/cue
-          compiler=${executor pkgs}/bin/bootstrap-codegen
-          driver=${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen
-          jq=${pkgs.jq}/bin/jq
-          for tool in "$exporter" "$oracle" "$compiler" "$driver" "$jq"; do
-            test -f "$tool" && test -r "$tool" && test -x "$tool"
-            case "$tool" in /*) ;; *) exit 1 ;; esac
-          done
-          cue() { printf '%s\n' -- invocation "$@" >> actual-arguments; env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
-          query() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" "$@"; }
-          json() { query -S .; }
-          native() { env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$@"; }
-          place() { cue import -f -p bootstrap -l "$1:" -o "$3" "$2"; }
-          bounded() { for file in "$@"; do test "$(wc -c < "$file")" -le 65536; done; }
-          pair() {
-            bounded "$1" "$2"
-            test "$(($(wc -c < "$1") + $(wc -c < "$2")))" -le 65536
-            for order in forward reverse; do
-              for repeat in first second; do
-                inputs=("$1" "$2")
-                if test "$order" = reverse; then inputs=("$2" "$1"); fi
-                native "''${inputs[@]}" > "$3-$order-$repeat.json"
-                bounded "$3-$order-$repeat.json"
-                cmp "$3-forward-first.json" "$3-$order-$repeat.json"
-              done
-            done
-          }
-          schema=${../../bootstrap/schema.cue}
-          bridge=${../../bootstrap/lowering-fragments.cue}
-          shape=${../../bootstrap/instruction-module-schema.cue}
-          root=${instructionModuleSources pkgs}/instruction-module-export.cue
-          ${instructionCoreConsumer}
-          ${instructionModuleConsumer}
-          ${instructionModuleInverse}
-          restore_module "$bridge" original-bridge.cue
-          test "$(sha256sum original-bridge.cue | cut -d ' ' -f 1)" = 4ee28528b98d8a47d9c39566f18457d4b3ef77b22428a180df84764071db6582
-          ${instructionCanonicalConsumer pkgs (specSources pkgs true)}
-          # The same actual raw consumer constructs arrays only AFTER selection.
-          policy() {
-            local moduleProviders=("$text" "$first" "$step")
-            local rightProvider="$PWD/instruction-right-field.cue"
-            local operand="$PWD/instruction-right-operand.cue"
-            local group="$PWD/instruction-operand-cases.cue"
-            local runtime="$PWD/instruction-binary-runtime.cue"
-            policy_gates || return
-            local inputs=("$schema" "$bridge" "$core" "$rightProvider" "$operand" "$group" "$runtime"
-              "$PWD/instruction-binary-tables.cue" ${nativeInstructionUnaryTables pkgs}/instruction-unary-tables.json
-              "$module" "''${moduleProviders[@]}" "$context")
-            if test "$1" = reverse; then
-              local reversed=(); local input
-              for input in "''${inputs[@]}"; do reversed=("$input" "''${reversed[@]}"); done
-              inputs=("''${reversed[@]}")
-            fi
-            touch full-export-started
-            cue export "''${inputs[@]}"
-          }
-          for provider in RightField RightOperand OperandCases BinaryRuntime BinaryTables; do
-            case "$provider" in
-              RightField) data=${nativeInstructionRightField pkgs}/right-field.json; name=right-field ;;
-              RightOperand) data=${nativeInstructionRightOperand pkgs}/right-operand.json; name=right-operand ;;
-              OperandCases) data=${nativeInstructionOperandCases pkgs}/operand-cases.json; name=operand-cases ;;
-              BinaryRuntime) data=${nativeInstructionBinaryRuntime pkgs}/binary-runtime.json; name=binary-runtime ;;
-              BinaryTables) data=${nativeInstructionBinaryTables pkgs}/instruction-binary-tables.json; name=binary-tables ;;
-            esac
-            place "#Instruction$provider" "$data" "instruction-$name.cue"
-          done
-          place '#InstructionModule' ${nativeInstructionModule pkgs}/module.json instruction-module.cue
-          place '#InstructionModuleText' ${nativeInstructionModuleText pkgs}/instruction-module-text.json instruction-module-text.cue
-          place '#InstructionModuleFirst' ${nativeInstructionModuleControls pkgs}/first.json instruction-module-first.cue
-          place '#InstructionModuleStep' ${nativeInstructionModuleControls pkgs}/step.json instruction-module-step.cue
-          # Complete payload prediction, authored independently of producer outputs.
-          cat > expected-header <<'HEADER'
-          // Generated by bootstrap-codegen. Do not edit by hand.
-          use bootstrap_executor::{Error, runtime};
-          use serde_json::Value;
-
-          pub fn execute(input: &str) -> Result<i64, Error> {
-          let mut _context = runtime::EvaluationContext::default();
-          runtime::concrete(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          pub fn execute_json(input: &str) -> Result<Value, Error> {
-          let mut _context = runtime::EvaluationContext::default();
-          runtime::concrete_json(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          fn evaluate(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-          _context.visit(|_context| evaluate_node(node, _context))
-          }
-
-          fn evaluate_node(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-          match runtime::kind(node)? {
-          HEADER
-          printf 'kind => Err(Error::MissingRule { kind: kind.to_string() }),\n}\n}\n' > expected-footer
-          expected_module() {
-            query -n --rawfile h "$variant/header" --rawfile f "$variant/footer" \
-              --arg first "$initial" --arg step "$advance" --arg separator "$separator" --arg terminator "$terminator" --arg order "$bodyOrder" '
-              def text($s):{op:"text",value:$s};
-              {module:[text($h),{op:$first},{op:"whileRules",body:[
-                {op:(if $order=="ordinary" then "kind" else "expression" end)},text($separator),
-                {op:(if $order=="ordinary" then "expression" else "kind" end)},text($terminator),{op:$step}]},text($f)]}' | json
-          }
-          expected_rust() {
-            cat "$variant/header"
-            for key in $keys; do
-              case "$key" in a) expression='Ok::<_, Error>(runtime::Value::Int)' ;; b) expression='Ok::<_, Error>(runtime::Value::Bool)' ;; esac
-              if test "$bodyOrder" = ordinary; then printf '"%s"%s%s%s' "$key" "$separator" "$expression" "$terminator"
-              else printf '%s%s"%s"%s' "$expression" "$separator" "$key" "$terminator"; fi
-            done
-            cat "$variant/footer"
-          }
-          materialize() {
-            pair "$variant/text.cue" ${../../bootstrap/instruction-module-text-export.cue} "$variant/text"
-            pair "$variant/first.cue" ${../../bootstrap/instruction-module-first-export.cue} "$variant/first"
-            pair "$variant/step.cue" ${../../bootstrap/instruction-module-step-export.cue} "$variant/step"
-            cp "$root" "$variant/adapter.cue"
-            chmod u+w "$variant/adapter.cue"
-            for provider in Text First Step; do
-              case "$provider" in Text) data=text ;; First) data=first ;; Step) data=step ;; esac
-              bounded "$variant/$data-forward-first.json"
-              printf '\n#InstructionModule%s: ' "$provider" >> "$variant/adapter.cue"
-              cat "$variant/$data-forward-first.json" >> "$variant/adapter.cue"
-            done
-            pair "$variant/owner.cue" "$variant/adapter.cue" "$variant/module"
-            expected_module > "$variant/expected-module.json"
-            json < "$variant/module-forward-first.json" > "$variant/sorted-module.json"
-            cmp "$variant/expected-module.json" "$variant/sorted-module.json"
-            for order in forward reverse; do
-              inputs=("$variant/owner.cue" "$variant/adapter.cue")
-              if test "$order" = reverse; then inputs=("$variant/adapter.cue" "$variant/owner.cue"); fi
-              cue export "''${inputs[@]}" | json > "$variant/go-$order.json"
-              cmp "$variant/expected-module.json" "$variant/go-$order.json"
-            done
-          }
-          printf '%s\n' '{"formatVersion":1,"rules":{"b":{"result":{"op":"bool"}},"a":{"result":{"op":"int"}}}}' > tiny.json
-          for variant in canonical header footer separator terminator body-order first-priority first-literal step-priority reverse; do
-            mkdir "$variant"
-            cp ${../../bootstrap/instruction-module-text.cue} "$variant/text.cue"
-            cp ${../../bootstrap/instruction-module-first.cue} "$variant/first.cue"
-            cp ${../../bootstrap/instruction-module-step.cue} "$variant/step.cue"
-            cp ${instructionModuleSources pkgs}/instruction-module.cue "$variant/owner.cue"
-            cp expected-header "$variant/header"; cp expected-footer "$variant/footer"
-            initial=firstRule; advance=nextRule; separator=' => '; terminator=$',\n'; bodyOrder=ordinary; keys='a b'
-            case "$variant" in
-              header)
-                substituteInPlace "$variant/text.cue" --replace-fail '// Generated by bootstrap-codegen. Do not edit by hand.' '// Independent header effect.'
-                substituteInPlace "$variant/header" --replace-fail '// Generated by bootstrap-codegen. Do not edit by hand.' '// Independent header effect.' ;;
-              footer)
-                substituteInPlace "$variant/text.cue" --replace-fail 'footer: "kind' 'footer: "// Independent footer effect.\nkind'
-                printf '// Independent footer effect.\n' > "$variant/footer"
-                cat expected-footer >> "$variant/footer" ;;
-              separator)
-                substituteInPlace "$variant/owner.cue" --replace-fail 'value: " => "' 'value: " =>  "'; separator=' =>  ' ;;
-              terminator)
-                substituteInPlace "$variant/owner.cue" --replace-fail 'value: ",\n"' 'value: ", \n"'; terminator=$', \n' ;;
-              body-order)
-                substituteInPlace "$variant/owner.cue" --replace-fail '{op: "kind"}' '{op: "temporaryKind"}' --replace-fail '{op: "expression"}' '{op: "kind"}' --replace-fail '{op: "temporaryKind"}' '{op: "expression"}'
-                test "$(grep -o 'op: "kind"' "$variant/owner.cue" | wc -l)" -eq 1
-                test "$(grep -o 'op: "expression"' "$variant/owner.cue" | wc -l)" -eq 1
-                bodyOrder=swapped ;;
-              first-priority|reverse)
-                substituteInPlace "$variant/first.cue" --replace-fail '*"firstRule" | "lastRule"' '"firstRule" | *"lastRule"'
-                initial=lastRule; keys=b ;;
-              first-literal)
-                substituteInPlace "$variant/first.cue" --replace-fail '*"firstRule" | "lastRule"' '*"lastRule" | "lastRule"'
-                initial=lastRule; keys=b ;;
-              step-priority)
-                substituteInPlace "$variant/step.cue" --replace-fail '*"nextRule" | "previousRule"' '"nextRule" | *"previousRule"'
-                advance=previousRule; keys=a ;;
-            esac
-            if test "$variant" = reverse; then
-              substituteInPlace "$variant/step.cue" --replace-fail '*"nextRule" | "previousRule"' '"nextRule" | *"previousRule"'
-              advance=previousRule; keys='b a'
-            fi
-            materialize
-            # Raw source and whole independently native cohort are chosen BEFORE arrays.
-            module="$variant/owner.cue"; text="$variant/text.cue"; first="$variant/first.cue"; step="$variant/step.cue"
-            context=${../../bootstrap/lowering.cue}
-            policy forward | json > "$variant/raw-policy.json"
-            for provider in Module ModuleText ModuleFirst ModuleStep; do
-              case "$provider" in Module) data=module ;; ModuleText) data=text ;; ModuleFirst) data=first ;; ModuleStep) data=step ;; esac
-              place "#Instruction$provider" "$variant/$data-forward-first.json" "$variant/placed-$data.cue"
-            done
-            module="$variant/placed-module.cue"; text="$variant/placed-text.cue"; first="$variant/placed-first.cue"; step="$variant/placed-step.cue"
-            policy reverse | json > "$variant/native-policy.json"
-            query --slurpfile m "$variant/expected-module.json" '.module=$m[0].module' canonical/raw-policy.json | json > "$variant/expected-policy.json"
-            cmp "$variant/expected-policy.json" "$variant/raw-policy.json"
-            cmp "$variant/expected-policy.json" "$variant/native-policy.json"
-            expected_rust > "$variant/expected.rs"
-            for mode in raw native; do
-              env -i HOME="$PWD/home" PATH=/nonexistent "$compiler" tiny.json "$variant/$mode-policy.json" > "$variant/$mode.rs"
-              cmp "$variant/expected.rs" "$variant/$mode.rs"
-            done
-            if test "$variant" != canonical; then
-              if cmp -s "$variant/expected.rs" canonical/expected.rs; then echo "unobservable $variant" >&2; exit 1; fi
-            fi
-          done
-          cmp canonical/module-forward-first.json ${nativeInstructionModule pkgs}/module.json
-          cmp canonical/text-forward-first.json ${nativeInstructionModuleText pkgs}/instruction-module-text.json
-          cmp canonical/first-forward-first.json ${nativeInstructionModuleControls pkgs}/first.json
-          cmp canonical/step-forward-first.json ${nativeInstructionModuleControls pkgs}/step.json
-          json < ${jsonExports pkgs}/lowering.json > published-policy.json
-          cmp published-policy.json canonical/native-policy.json
-          # Arbitrary helper/root names and unrelated filenames remain ordinary inputs.
-          substitute canonical/owner.cue arbitrary.cue --replace-fail '#InstructionModuleText' '#Words' --replace-fail '#InstructionModuleFirst' '#Begin' --replace-fail '#InstructionModuleStep' '#Move' --replace-fail '#InstructionModule:' '#Program:'
-          substitute canonical/adapter.cue unrelated.cue --replace-fail '#InstructionModuleText' '#Words' --replace-fail '#InstructionModuleFirst' '#Begin' --replace-fail '#InstructionModuleStep' '#Move' --replace-fail $'#InstructionModule\n' $'#Program\n'
-          pair arbitrary.cue unrelated.cue renamed
-          cmp renamed-forward-first.json canonical/module-forward-first.json
-          # The genuine zero-argument canonical boundary ignores inherited providers.
-          module=absent.cue; text=absent.cue; first=absent.cue; step=absent.cue
-          moduleProviders=(absent.cue); rightProvider=absent.cue; context=absent.cue; coreShape=absent.cue
-          : > actual-arguments; rm -f full-export-started
-          status=0
-          export_instruction unexpected > extra.json 2> extra.err || status=$?
-          test "$status" -eq 2 && test ! -s extra.json && test ! -s actual-arguments && test ! -e full-export-started
-          export_instruction > closed-policy.json
-          json < closed-policy.json > closed-sorted.json
-          cmp closed-sorted.json published-policy.json
-          # Assert EVERY actual argument of all gates and the full invocation.
-          expected_call() { printf '%s\n' -- invocation "$@" >> expected-arguments; }
-          : > expected-arguments
-          for helper in InstructionModuleText InstructionModuleFirst InstructionModuleStep InstructionModule; do
-            expected_call export "$shape" "$PWD/instruction-module.cue" "$PWD/instruction-module-text.cue" "$PWD/instruction-module-first.cue" "$PWD/instruction-module-step.cue" -e "#$helper"
-          done
-          expected_call export ${../../bootstrap/instruction-core-cases-schema.cue} ${nativeInstructionCoreCases pkgs}/instruction-core-cases.json
-          sources=${specSources pkgs true}
-          expected_call export "$sources/schema.cue" "$sources/lowering-fragments.cue" "$PWD/instruction-right-field.cue" -e '#InstructionRightField'
-          expected_call export "$sources/schema.cue" "$sources/lowering-fragments.cue" "$PWD/instruction-right-field.cue" "$PWD/instruction-right-operand.cue" -e '#InstructionRightOperand'
-          expected_call export "$sources/schema.cue" "$sources/lowering-fragments.cue" "$PWD/instruction-right-field.cue" "$PWD/instruction-right-operand.cue" "$PWD/instruction-operand-cases.cue" -e '#InstructionOperandCases'
-          expected_call export "$sources/schema.cue" "$sources/lowering-fragments.cue" "$PWD/instruction-binary-tables.cue" -e '#InstructionBinaryTables'
-          expected_call export "$sources/schema.cue" "$sources/lowering-fragments.cue" "$PWD/instruction-right-field.cue" "$PWD/instruction-right-operand.cue" "$PWD/instruction-operand-cases.cue" "$PWD/instruction-binary-tables.cue" "$PWD/instruction-binary-runtime.cue" -e '#InstructionBinaryRuntime'
-          expected_call export "$sources/schema.cue" "$sources/lowering-fragments.cue" ${nativeInstructionCoreCases pkgs}/instruction-core-cases.json "$PWD/instruction-right-field.cue" "$PWD/instruction-right-operand.cue" "$PWD/instruction-operand-cases.cue" "$PWD/instruction-binary-runtime.cue" "$PWD/instruction-binary-tables.cue" ${nativeInstructionUnaryTables pkgs}/instruction-unary-tables.json "$PWD/instruction-module.cue" "$PWD/instruction-module-text.cue" "$PWD/instruction-module-first.cue" "$PWD/instruction-module-step.cue" "$sources/lowering.cue"
-          cmp expected-arguments actual-arguments
-          coreShape=${../../bootstrap/instruction-core-cases-schema.cue}
-          module=canonical/placed-module.cue; text=canonical/placed-text.cue; first=canonical/placed-first.cue; step=canonical/placed-step.cue
-          context=${../../bootstrap/lowering.cue}
-          consume_module() { policy forward; }
-          ${instructionModuleConsumerProbe}
-          # Missing upstream members cannot hide behind an already selected Module.
-          for slot in Text:header Text:footer First:op Step:op; do
-            case "$slot" in Text:*) data=text ;; First:*) data=first ;; Step:*) data=step ;; esac
-            query --arg field "''${slot#*:}" 'del(.[$field])' "canonical/$data-forward-first.json" > missing-member.json
-            place "#InstructionModule''${slot%%:*}" missing-member.json missing-member.cue
-            savedText=$text; savedFirst=$first; savedStep=$step
-            case "$data" in text) text=missing-member.cue ;; first) first=missing-member.cue ;; step) step=missing-member.cue ;; esac
-            rm -f full-export-started
-            if policy forward > failed.json 2> failed.err; then exit 1; fi
-            test ! -s failed.json && test -s failed.err && test ! -e full-export-started
-            text=$savedText; first=$savedFirst; step=$savedStep
-          done
-          # Selected Module CANNOT hide absent or incomplete helpers at the quad gate.
-          query -c 'paths(scalars)' canonical/expected-module.json > slots
-          test "$(wc -l < slots)" -eq 13
-          while read -r slot; do
-            for mutation in 'delpaths([$slot])' 'setpath($slot;42)'; do
-              query --argjson slot "$slot" "$mutation" canonical/expected-module.json > malformed.json
-              place '#InstructionModule' malformed.json malformed.cue
-              module=malformed.cue; rm -f full-export-started
-              if policy forward > failed.json 2> failed.err; then exit 1; fi
-              test ! -s failed.json && test -s failed.err && test ! -e full-export-started
-            done
-          done < slots
-          query -c 'paths(objects)' canonical/expected-module.json > objects
-          printf '%s\n' '[]' >> objects
-          while read -r path; do
-            query --argjson path "$path" 'setpath($path+["extra"];true)' canonical/expected-module.json > malformed.json
-            place '#InstructionModule' malformed.json malformed.cue
-            module=malformed.cue
-            if policy forward > failed.json 2> failed.err; then exit 1; fi
-            test ! -s failed.json && test -s failed.err
-          done < objects
-          query -c 'paths(arrays)' canonical/expected-module.json > arrays
-          test "$(wc -l < arrays)" -eq 2
-          while read -r path; do
-            for mutation in '.[0:-1]' '.+[.[0]]'; do
-              query --argjson path "$path" "getpath(\$path)|$mutation" canonical/expected-module.json > array.json
-              query --argjson path "$path" --slurpfile value array.json 'setpath($path;$value[0])' canonical/expected-module.json > malformed.json
-              place '#InstructionModule' malformed.json malformed.cue
-              module=malformed.cue
-              if policy forward > failed.json 2> failed.err; then exit 1; fi
-              test ! -s failed.json && test -s failed.err
-            done
-          done < arrays
-          # Real full-schema backfill versus isolated failure, raw from the outset.
-          query 'del(.module[0].op)' canonical/expected-module.json > missing-op.json
-          place '#InstructionModule' missing-op.json missing-op.cue
-          module=missing-op.cue
-          if module_gate "$text" "$first" "$step" > failed.json 2> failed.err; then exit 1; fi
-          cue export "$schema" "$bridge" "$core" instruction-right-field.cue instruction-right-operand.cue instruction-operand-cases.cue instruction-binary-runtime.cue instruction-binary-tables.cue ${nativeInstructionUnaryTables pkgs}/instruction-unary-tables.json "$module" "$text" "$first" "$step" "$context" > backfilled.json
-          query -e '.module[0].op=="text"' backfilled.json
-          # A direct-Go hybrid still passes type shape: never call this coherence.
-          module=canonical/placed-module.cue
-          for provider in text first step; do
-            savedText=$text; savedFirst=$first; savedStep=$step
-            case "$provider" in text) text=header/placed-text.cue ;; first) first=first-priority/placed-first.cue ;; step) step=step-priority/placed-step.cue ;; esac
-            module_gate "$text" "$first" "$step"
-            text=$savedText; first=$savedFirst; step=$savedStep
-          done
-          # Raw open mode observes controls; returning to the closed call restores ALL.
-          module=${../../bootstrap/instruction-module.cue}; text=${../../bootstrap/instruction-module-text.cue}
-          first=${../../bootstrap/instruction-module-first.cue}; step=${../../bootstrap/instruction-module-step.cue}
-          for state in first-next last-previous last-next first-previous; do
-            case "$state" in first-next) initial=firstRule; advance=nextRule ;; last-previous) initial=lastRule; advance=previousRule ;; last-next) initial=lastRule; advance=nextRule ;; first-previous) initial=firstRule; advance=previousRule ;; esac
-            printf '%s\n' 'package bootstrap' "#InstructionLowering & {module:[_,{op:\"$initial\"},{body:[_,_,_,_,{op:\"$advance\"}]},_]}" > context.cue
-            context=context.cue
-            policy reverse | json > "$state-policy.json"
-            case "$state" in first-next) reference=canonical ;; last-previous) reference=reverse ;; last-next) reference=first-priority ;; first-previous) reference=step-priority ;; esac
-            cmp "$state-policy.json" "$reference/native-policy.json"
-            env -i HOME="$PWD/home" PATH=/nonexistent "$compiler" tiny.json "$state-policy.json" > "$state.rs"
-            cmp "$state.rs" "$reference/expected.rs"
-          done
-          export_instruction | json > recovered-canonical.json
-          cmp recovered-canonical.json published-policy.json
-          # Inspection is NEVER a retry: no Module EXPORT gate and no full EXPORT.
-          context=${../../bootstrap/lowering.cue}
-          for missing in Text First Step; do
-            providers=("$text" "$first" "$step")
-            case "$missing" in Text) providers=("$first" "$step") ;; First) providers=("$text" "$step") ;; Step) providers=("$text" "$first") ;; esac
-            cue eval "$schema" "$bridge" "$core" instruction-right-field.cue instruction-right-operand.cue instruction-operand-cases.cue instruction-binary-runtime.cue instruction-binary-tables.cue ${nativeInstructionUnaryTables pkgs}/instruction-unary-tables.json "$module" "''${providers[@]}" "$context" > /dev/null
-            if cue export "$schema" "$bridge" "$core" instruction-right-field.cue instruction-right-operand.cue instruction-operand-cases.cue instruction-binary-runtime.cue instruction-binary-tables.cue ${nativeInstructionUnaryTables pkgs}/instruction-unary-tables.json "$module" "''${providers[@]}" "$context" > failed.json 2> failed.err; then exit 1; fi
-            test ! -s failed.json && test -s failed.err
-          done
-          # Shape accepts strings, full schema rejects unknown opcodes.
-          query '.module[1].op="unknownModuleOpcode"' canonical/expected-module.json > malformed.json
-          place '#InstructionModule' malformed.json malformed.cue
-          module=malformed.cue
-          module_gate "$text" "$first" "$step"
-          if policy forward > failed.json 2> failed.err; then exit 1; fi
-          test ! -s failed.json && test -s failed.err
-          # VERIFIER ONLY: oversize text is Go-accepted, not native publication.
-          query '.module[0].value=("x"*65537)' canonical/expected-module.json > oversize.json
-          place '#InstructionModule' oversize.json oversize.cue
-          module=oversize.cue
-          policy forward > oversize-policy.json
-          status=0
-          env -i HOME="$PWD/home" PATH=/nonexistent "$driver" oversize-policy.json > oversized.rs 2> oversized.err || status=$?
-          test "$status" -eq 2 && test ! -s oversized.rs && test -s oversized.err
-          grep -F 'module text exceeds 64 KiB' oversized.err
-          # Go/typed-valid cursor actions still fail in actual assembly.
-          query '.module[1].op="nextRule"' canonical/expected-module.json > protocol.json
-          place '#InstructionModule' protocol.json protocol.cue
-          module=protocol.cue
-          policy forward > protocol-policy.json
-          status=0
-          env -i HOME="$PWD/home" PATH=/nonexistent "$compiler" tiny.json protocol-policy.json > protocol.rs 2> protocol.err || status=$?
-          test "$status" -eq 2 && test ! -s protocol.rs
-          grep -F 'no current rule' protocol.err
-          export_instruction > recovered-policy.json
-          env -i HOME="$PWD/home" PATH=/nonexistent "$driver" recovered-policy.json > recovered-driver.rs
-          env -i HOME="$PWD/home" PATH=/nonexistent "$compiler" tiny.json recovered-policy.json > recovered.rs
-          cmp recovered.rs canonical/expected.rs
-          cp -R . "$out/evidence"
-          rm -rf "$out/evidence/home"
-          cp ${nativeInstructionModuleBuildClosure pkgs}/store-paths "$out/native-build-paths"
-          cp ${nativeInstructionModuleBuildClosure pkgs}/registration "$out/native-build-registration"
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionModule pkgs).drvPath} > "$out/native-build-roots"
-        '';
+        import ./nix/instruction-module-check.nix {
+          inherit
+            pkgs
+            instructionCoreConsumer
+            instructionModuleConsumer
+            instructionModuleInverse
+            instructionModuleConsumerProbe
+            ;
+          bootstrapRoot = ../../bootstrap;
+          module = instructionModule pkgs;
+          canonicalSources = specSources pkgs true;
+          canonicalConsumer = instructionCanonicalConsumer pkgs (specSources pkgs true);
+          exporterSources = specSources pkgs false;
+          moduleText = nativeInstructionModuleText pkgs;
+          moduleControls = nativeInstructionModuleControls pkgs;
+          loweringVerification = nativeInstructionLoweringPolicyVerification pkgs;
+          unaryTables = nativeInstructionUnaryTables pkgs;
+          rightField = nativeInstructionRightField pkgs;
+          rightOperand = nativeInstructionRightOperand pkgs;
+          operandCases = nativeInstructionOperandCases pkgs;
+          binaryRuntime = nativeInstructionBinaryRuntime pkgs;
+          binaryTables = nativeInstructionBinaryTables pkgs;
+          coreCases = nativeInstructionCoreCases pkgs;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+          defaultTrace = defaultTrace pkgs;
+          specExporter = specExporter pkgs;
+          nativeCodegenCore = nativeCodegenCore pkgs;
+        };
       instructionModuleInputs =
         pkgs:
         import ./nix/instruction-module-inputs.nix {
@@ -2275,186 +1440,32 @@
           bootstrapRoot = ../../bootstrap;
           specExporter = specExporter pkgs;
         };
-      instructionModuleTextSources = pkgs: (instructionModuleInputs pkgs).text.sources;
       nativeInstructionModuleText = pkgs: (instructionModuleInputs pkgs).text.artifact;
-      nativeInstructionModuleTextBuildClosure = pkgs: (instructionModuleInputs pkgs).text.buildClosure;
       nativeInstructionModuleTextVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-module-text-verification" { } ''
-          set -euo pipefail
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
-            ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath}; do
-            if grep -Fx "$forbidden" ${nativeInstructionModuleTextBuildClosure pkgs}/store-paths; then
-              echo "forbidden module text construction dependency: $forbidden" >&2; exit 1
-            fi
-          done
-          test "$(find ${instructionModuleTextSources pkgs} -type f | wc -l)" -eq 2
-          test "$(find ${specSources pkgs false} -type f | wc -l)" -eq 10
-          mkdir -p "$out" "$PWD/probe/home"
-          cd probe
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          oracle=${pkgs.cue}/bin/cue
-          codegen=${executor pkgs}/bin/bootstrap-codegen
-          jq=${pkgs.jq}/bin/jq
-          rustfmt=${pkgs.rustfmt}/bin/rustfmt
-          for binary in "$exporter" "$oracle" "$codegen" "$jq" "$rustfmt"; do
-            test -f "$binary" && test -r "$binary" && test -x "$binary"
-            case "$binary" in /*) ;; *) exit 1 ;; esac
-          done
-          cue() { env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
-          json() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -S .; }
-          format() { env -i HOME="$PWD/home" PATH=/nonexistent "$rustfmt" --edition 2024; }
-          generate() { env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" "$@" | format; }
-          cp ${instructionModuleTextSources pkgs}/*.cue .
-          helper=instruction-module-text.cue
-          textSelector=instruction-module-text-export.cue
-          schema=${../../bootstrap/schema.cue}
-          bridge=${../../bootstrap/lowering-fragments.cue}
-          unary=${../../bootstrap/instruction-unary-tables.cue}
-          firstOwner=${../../bootstrap/instruction-module-first.cue}
-          stepOwner=${../../bootstrap/instruction-module-step.cue}
-          selector=${../../bootstrap/lowering.cue}
-          native() { env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$1" "$textSelector"; }
-          place() { cue import -f -p bootstrap -l '#InstructionModuleText:' -o placed.cue "$1"; }
-          cue export ${../../bootstrap/native-policy-package.cue} ${../../bootstrap/instruction-binary-tables.cue} > binary.json
-          cue import -p bootstrap -l '#InstructionBinaryTables:' -o binary-placed.cue binary.json
-          binary_gate() { cue export "$schema" "$bridge" binary-placed.cue -e '#InstructionBinaryTables' > /dev/null; }
-          right=${../../bootstrap/instruction-right-field.cue}
-          ${instructionOperandConsumer}
-          ${instructionCoreConsumer}
-          binary_export() { core_gate || return; right_gate || return; binary_gate || return; runtime_gate binary-placed.cue || return; module_gate "''${textProviders[@]}" "$firstOwner" "$stepOwner" || return; touch full-export-started; cue export "$module" "$core" "$right" "$operand" "$group" "$runtime" "$@" binary-placed.cue; }
-          raw() { local textProviders=("$helper"); binary_export "$schema" "$bridge" "$unary" "$firstOwner" "$stepOwner" "$helper" "$@"; }
-          complete() { local textProviders=(placed.cue); binary_export "$schema" "$bridge" "$unary" "$firstOwner" "$stepOwner" placed.cue "$@"; }
-          native "$helper" > text.json
-          cmp text.json ${nativeInstructionModuleText pkgs}/instruction-module-text.json
-          cue export "$helper" "$textSelector" | json > oracle.json
-          cmp text.json oracle.json
-          place text.json
-          consume_right() { complete right-backfill.cue; }
-          ${rightFieldConsumerProbe}
-          consume_operand() { consume_right; }
-          ${instructionOperandConsumerProbe}
-          consume_core() { complete "$selector"; }
-          ${instructionCoreConsumerProbe pkgs}
-          ${instructionRuntimeConsumerProbe}
-          if grep -F '#InstructionModuleText' "$schema"; then
-            echo 'instruction module text collides with the existing schema' >&2; exit 1
-          fi
-          for context in lowering tests/valid/lowering-left-twice tests/valid/lowering-reverse; do
-            case "$context" in lowering) source="$selector" ;; *) source=${instructionOverrideFixtures pkgs}/"$(basename "$context").cue" ;; esac
-            name=$(basename "$context")
-            raw "$source" | json > "$name-raw.json"
-            complete "$source" | json > "$name.json"
-            textProviders=(placed.cue)
-            binary_export "$source" placed.cue "$stepOwner" "$firstOwner" "$unary" "$bridge" "$schema" | json > "$name-reversed.json"
-            cmp "$name-raw.json" "$name.json"
-            cmp "$name-reversed.json" "$name.json"
-            cmp "$name.json" ${jsonExports pkgs}/"$context.json"
-          done
-          generate ${jsonExports pkgs}/evaluation.json lowering.json > evaluation.rs
-          cmp evaluation.rs ${../../bootstrap/generated/evaluation.rs}
-          for control in left-twice reverse; do
-            generate ${jsonExports pkgs}/evaluation.json "lowering-$control.json" > "evaluation-$control.rs"
-            cmp "evaluation-$control.rs" ${../../bootstrap/generated}/evaluation-"$control.rs"
-          done
-          # Missing slots are readiness failures, not schema conflicts. A header
-          # operand of + reports non-concreteness rather than 'incomplete value'.
-          not_ready() {
-            local textProviders=("$@")
-            core_gate || return
-            binary_gate
-            right_gate
-            runtime_gate binary-placed.cue || return
-            cue eval "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$unary" "$firstOwner" "$stepOwner" binary-placed.cue "$@" "$selector" > /dev/null
-            if binary_export "$schema" "$bridge" "$unary" "$firstOwner" "$stepOwner" "$@" "$selector" > failed.json 2> failed.err; then exit 1; fi
-            test ! -s failed.json && test -s failed.err
-            grep -E 'non-concrete value string in operand to \+|incomplete value string' failed.err
-          }
-          not_ready
-          printf '%s\n' 'package bootstrap' '#InstructionModuleText: {header:string,footer:string}' > shape.cue
-          not_ready shape.cue
-          for slot in header footer; do
-            env -i HOME="$PWD/home" PATH=/nonexistent "$jq" --arg slot "$slot" 'del(.[$slot])' text.json > missing.json
-            place missing.json
-            not_ready placed.cue
-          done
-          for invalid in '.header=1' '.footer=false' '.extra="unexpected"'; do
-            env -i HOME="$PWD/home" PATH=/nonexistent "$jq" "$invalid" text.json > invalid.json
-            place invalid.json
-            core_gate
-            binary_gate
-            right_gate
-            runtime_gate binary-placed.cue
-            if cue eval "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$unary" "$firstOwner" "$stepOwner" binary-placed.cue placed.cue "$selector" > failed.eval 2> failed.err; then exit 1; fi
-            if complete "$selector" > failed.json 2> failed.err; then exit 1; fi
-            test ! -s failed.json && test -s failed.err
-            grep -E 'conflicting values|field not allowed' failed.err
-          done
-          substitute "$textSelector" unknown.cue --replace-fail '#InstructionModuleText' '#MissingInstructionModuleText'
-          if env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$helper" unknown.cue > failed.json 2> failed.err; then exit 1; fi
-          test ! -s failed.json && test -s failed.err
-          grep -F 'unknown' failed.err
-          printf '%s\n' '{"formatVersion":1,"rules":{"tiny":{"result":{"op":"int"}}}}' > tiny.json
-          # Source-only changes must reach a COMPLETE independently predicted
-          # evaluator. This handwritten prediction is never constructor input.
-          for variant in header footer; do
-            headerComment='// Generated by bootstrap-codegen. Do not edit by hand.'
-            footerComment=
-            case "$variant" in
-              header)
-                headerComment='// Module text header variant.'
-                substitute "$helper" variant.cue --replace-fail '// Generated by bootstrap-codegen. Do not edit by hand.' "$headerComment" ;;
-              footer)
-                footerComment=$'// Module text footer variant.\n'
-                substitute "$helper" variant.cue --replace-fail '"kind => Err' '"// Module text footer variant.\nkind => Err' ;;
-            esac
-            native variant.cue > variant.json
-            if cmp -s variant.json text.json; then exit 1; fi
-            place variant.json
-            complete "$selector" | json > variant-policy.json
-            textProviders=(variant.cue)
-            binary_export "$schema" "$bridge" "$unary" "$firstOwner" "$stepOwner" variant.cue "$selector" | json > variant-raw.json
-            cmp variant-policy.json variant-raw.json
-            generate tiny.json variant-policy.json > "$variant.rs"
-            format > "$variant-expected.rs" <<RUST
-          $headerComment
-          use bootstrap_executor::{Error, runtime};
-          use serde_json::Value;
-
-          pub fn execute(input: &str) -> Result<i64, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          pub fn execute_json(input: &str) -> Result<Value, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete_json(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          fn evaluate(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              _context.visit(|_context| evaluate_node(node, _context))
-          }
-
-          fn evaluate_node(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              match runtime::kind(node)? {
-                  "tiny" => Ok::<_, Error>(runtime::Value::Int),
-                  $footerComment kind => Err(Error::MissingRule { kind: kind.to_string() }),
-              }
-          }
-          RUST
-            cmp "$variant.rs" "$variant-expected.rs"
-          done
-          cp text.json lowering*.json evaluation*.rs header*.rs footer*.rs "$out/"
-          cp ${nativeInstructionModuleTextBuildClosure pkgs}/store-paths "$out/native-build-paths"
-          cp ${nativeInstructionModuleTextBuildClosure pkgs}/registration "$out/native-build-registration"
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionModuleText pkgs).drvPath} > "$out/native-build-roots"
-        '';
+        import ./nix/instruction-module-text-check.nix {
+          inherit
+            pkgs
+            instructionOperandConsumer
+            instructionCoreConsumer
+            rightFieldConsumerProbe
+            instructionOperandConsumerProbe
+            instructionRuntimeConsumerProbe
+            ;
+          bootstrapRoot = ../../bootstrap;
+          moduleText = (instructionModuleInputs pkgs).text;
+          exporterSources = specSources pkgs false;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+          defaultTrace = defaultTrace pkgs;
+          specExporter = specExporter pkgs;
+          instructionCoreConsumerProbe = instructionCoreConsumerProbe pkgs;
+          overrideFixtures = instructionOverrideFixtures pkgs;
+        };
       sliceLower =
         pkgs:
         import ./nix/slice-lower.nix {
@@ -2599,229 +1610,33 @@
           evidence = prattMinimaEvidence pkgs;
           runtimeTest = ./pratt-minima-runtime.rs;
         };
-      instructionModuleControlSources = pkgs: (instructionModuleInputs pkgs).controls.sources;
       nativeInstructionModuleControls = pkgs: (instructionModuleInputs pkgs).controls.artifact;
-      nativeInstructionModuleControlsBuildClosure =
-        pkgs: (instructionModuleInputs pkgs).controls.buildClosure;
       nativeInstructionModuleControlsVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-module-controls-verification" { } ''
-          set -euo pipefail
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
-            ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath}; do
-            if grep -Fx "$forbidden" ${nativeInstructionModuleControlsBuildClosure pkgs}/store-paths; then
-              echo "forbidden module controls construction dependency: $forbidden" >&2; exit 1
-            fi
-          done
-          test "$(find ${instructionModuleControlSources pkgs} -type f | wc -l)" -eq 4
-          test "$(find ${specSources pkgs false} -type f | wc -l)" -eq 10
-          mkdir -p "$out" "$PWD/probe/home"
-          cd probe
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          oracle=${pkgs.cue}/bin/cue
-          codegen=${executor pkgs}/bin/bootstrap-codegen
-          driver=${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen
-          jq=${pkgs.jq}/bin/jq
-          rustfmt=${pkgs.rustfmt}/bin/rustfmt
-          for binary in "$exporter" "$oracle" "$codegen" "$driver" "$jq" "$rustfmt"; do
-            test -f "$binary" && test -r "$binary" && test -x "$binary"
-            case "$binary" in /*) ;; *) exit 1 ;; esac
-          done
-          cue() { env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
-          json() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -S .; }
-          format() { env -i HOME="$PWD/home" PATH=/nonexistent "$rustfmt" --edition 2024; }
-          generate() { env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" "$@" | format; }
-          native() { env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$1" "$2"; }
-          place() { cue import -f -p bootstrap -l "#InstructionModule$2:" -o "$3" "$1"; }
-          cp ${instructionModuleControlSources pkgs}/*.cue .
-          schema=${../../bootstrap/schema.cue}
-          bridge=${../../bootstrap/lowering-fragments.cue}
-          text=${../../bootstrap/instruction-module-text.cue}
-          unary=${../../bootstrap/instruction-unary-tables.cue}
-          selector=${../../bootstrap/lowering.cue}
-          first=instruction-module-first.cue
-          step=instruction-module-step.cue
-          cue export ${../../bootstrap/native-policy-package.cue} ${../../bootstrap/instruction-binary-tables.cue} > binary.json
-          cue import -p bootstrap -l '#InstructionBinaryTables:' -o binary-placed.cue binary.json
-          binary_gate() { cue export "$schema" "$bridge" binary-placed.cue -e '#InstructionBinaryTables' > /dev/null; }
-          right=${../../bootstrap/instruction-right-field.cue}
-          ${instructionOperandConsumer}
-          ${instructionCoreConsumer}
-          binary_export() { core_gate || return; right_gate || return; binary_gate || return; runtime_gate binary-placed.cue || return; module_gate "$text" "''${controlProviders[@]}" || return; touch full-export-started; cue export "$module" "$core" "$right" "$operand" "$group" "$runtime" "$@" binary-placed.cue; }
-          base() { binary_export "$schema" "$bridge" "$text" "$unary" "$@"; }
-          raw() { local controlProviders=("$first" "$step"); base "$first" "$step" "$@"; }
-          selected() { local controlProviders=(first-placed.cue step-placed.cue); base first-placed.cue step-placed.cue "$@"; }
-          for kind in first step; do
-            native "instruction-module-$kind.cue" "instruction-module-$kind-export.cue" > "$kind.json"
-            cmp "$kind.json" ${nativeInstructionModuleControls pkgs}/"$kind.json"
-            cue export "instruction-module-$kind.cue" "instruction-module-$kind-export.cue" | json > oracle.json
-            cmp "$kind.json" oracle.json
-          done
-          printf '%s\n' '{"op":"firstRule"}' | json > expected-first.json
-          printf '%s\n' '{"op":"nextRule"}' | json > expected-step.json
-          cmp first.json expected-first.json
-          cmp step.json expected-step.json
-          place first.json First first-placed.cue
-          place step.json Step step-placed.cue
-          consume_right() { selected right-backfill.cue; }
-          ${rightFieldConsumerProbe}
-          consume_operand() { consume_right; }
-          ${instructionOperandConsumerProbe}
-          consume_core() { selected "$selector"; }
-          ${instructionCoreConsumerProbe pkgs}
-          ${instructionRuntimeConsumerProbe}
-          if grep -E '#InstructionModule(First|Step)' "$schema"; then exit 1; fi
-          selected "$selector" | json > canonical.json
-          raw "$selector" | json > raw.json
-          cmp canonical.json raw.json
-          cmp canonical.json ${jsonExports pkgs}/lowering.json
-          controlProviders=(first-placed.cue step-placed.cue)
-          binary_export "$selector" step-placed.cue first-placed.cue "$unary" "$text" "$bridge" "$schema" | json > reversed.json
-          cmp canonical.json reversed.json
-          for control in left-twice reverse; do
-            context=${../../bootstrap/tests/valid}/lowering-"$control.cue"
-            raw "$context" | json > "$control.json"
-            controlProviders=("$first" "$step")
-            binary_export "$context" "$step" "$first" "$unary" "$text" "$bridge" "$schema" | json > reversed.json
-            cmp "$control.json" reversed.json
-            cmp "$control.json" ${jsonExports pkgs}/tests/valid/lowering-"$control.json"
-            generate ${jsonExports pkgs}/evaluation.json "$control.json" > "evaluation-$control.rs"
-            cmp "evaluation-$control.rs" ${../../bootstrap/generated}/evaluation-"$control.rs"
-          done
-          if selected ${../../bootstrap/tests/valid/lowering-reverse.cue} > failed.json 2> failed.err; then exit 1; fi
-          test ! -s failed.json && test -s failed.err
-          grep -F 'conflicting values' failed.err
-          # Missing providers AND missing op slots stay incomplete, never filled
-          # by the literals removed from the bridge.
-          for missing in both first step first-op step-op; do
-            providers=()
-            case "$missing" in
-              first) providers=(step-placed.cue) ;;
-              step) providers=(first-placed.cue) ;;
-              first-op)
-                printf '%s\n' 'package bootstrap' '#InstructionModuleFirst: {}' > shape.cue
-                providers=(shape.cue step-placed.cue) ;;
-              step-op)
-                printf '%s\n' 'package bootstrap' '#InstructionModuleStep: {}' > shape.cue
-                providers=(first-placed.cue shape.cue) ;;
-            esac
-            core_gate
-            binary_gate
-            right_gate
-            runtime_gate binary-placed.cue
-            cue eval "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$text" "$unary" binary-placed.cue "''${providers[@]}" "$selector" > /dev/null
-            controlProviders=("''${providers[@]}")
-            if base "''${providers[@]}" "$selector" > failed.json 2> failed.err; then exit 1; fi
-            test ! -s failed.json && test -s failed.err
-            grep -F 'incomplete value' failed.err
-          done
-          for kind in First Step; do
-            case "$kind" in First) data=first.json; other=step-placed.cue ;; Step) data=step.json; other=first-placed.cue ;; esac
-            for invalid in '.op=1' '.extra=true' '.op="unknownModuleOp"'; do
-              env -i HOME="$PWD/home" PATH=/nonexistent "$jq" "$invalid" "$data" > invalid.json
-              place invalid.json "$kind" invalid.cue
-              controlProviders=(invalid.cue "$other")
-              if base invalid.cue "$other" "$selector" > failed.json 2> failed.err; then exit 1; fi
-              test ! -s failed.json && test -s failed.err
-            done
-          done
-          # Predict the entire tiny evaluator for all four independent cursor
-          # states. No emitted source or committed golden supplies this answer.
-          printf '%s\n' '{"formatVersion":1,"rules":{"a":{"result":{"op":"int"}},"b":{"result":{"op":"bool"}}}}' > tiny.json
-          for state in first-next last-previous last-next first-previous; do
-            case "$state" in
-              first-next) initial=firstRule; advance=nextRule ;;
-              last-previous) initial=lastRule; advance=previousRule ;;
-              last-next) initial=lastRule; advance=nextRule ;;
-              first-previous) initial=firstRule; advance=previousRule ;;
-            esac
-            printf '%s\n' 'package bootstrap' \
-              "#InstructionLowering & {module: [_, {op: \"$initial\"}, {body: [_, _, _, _, {op: \"$advance\"}]}, _]}" > context.cue
-            raw context.cue | json > "$state.json"
-            controlProviders=("$first" "$step")
-            binary_export context.cue "$step" "$first" "$unary" "$text" "$bridge" "$schema" | json > reversed.json
-            cmp "$state.json" reversed.json
-            generate tiny.json "$state.json" > "$state.rs"
-            case "$state" in
-              first-next) arms=$'"a" => Ok::<_, Error>(runtime::Value::Int),\n"b" => Ok::<_, Error>(runtime::Value::Bool),' ;;
-              last-previous) arms=$'"b" => Ok::<_, Error>(runtime::Value::Bool),\n"a" => Ok::<_, Error>(runtime::Value::Int),' ;;
-              last-next) arms='"b" => Ok::<_, Error>(runtime::Value::Bool),' ;;
-              first-previous) arms='"a" => Ok::<_, Error>(runtime::Value::Int),' ;;
-            esac
-            format > "$state-expected.rs" <<RUST
-          // Generated by bootstrap-codegen. Do not edit by hand.
-          use bootstrap_executor::{Error, runtime};
-          use serde_json::Value;
-
-          pub fn execute(input: &str) -> Result<i64, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          pub fn execute_json(input: &str) -> Result<Value, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete_json(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          fn evaluate(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              _context.visit(|_context| evaluate_node(node, _context))
-          }
-
-          fn evaluate_node(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              match runtime::kind(node)? {
-                  $arms
-                  kind => Err(Error::MissingRule { kind: kind.to_string() }),
-              }
-          }
-          RUST
-            cmp "$state.rs" "$state-expected.rs"
-          done
-          # Source-only priority and literal changes must affect native DATA,
-          # standard import, and the complete predicted Rust above.
-          for mutation in priority literal; do
-            substitute "$first" first-variant.cue --replace-fail \
-              'op: *"firstRule" | "lastRule"' \
-              "$(case "$mutation" in priority) printf '%s' 'op: "firstRule" | *"lastRule"' ;; literal) printf '%s' 'op: *"lastRule" | "lastRule"' ;; esac)"
-            native first-variant.cue instruction-module-first-export.cue > variant.json
-            place variant.json First first-placed.cue
-            selected "$selector" > variant-policy.json
-            controlProviders=(first-variant.cue "$step")
-            base first-variant.cue "$step" "$selector" > variant-raw.json
-            cmp variant-policy.json variant-raw.json
-            generate tiny.json variant-policy.json > variant.rs
-            cmp variant.rs last-next-expected.rs
-          done
-          place first.json First first-placed.cue
-          substitute "$step" step-variant.cue --replace-fail \
-            'op: *"nextRule" | "previousRule"' 'op: "nextRule" | *"previousRule"'
-          native step-variant.cue instruction-module-step-export.cue > variant.json
-          place variant.json Step step-placed.cue
-          selected "$selector" > variant-policy.json
-          controlProviders=("$first" step-variant.cue)
-          base "$first" step-variant.cue "$selector" > variant-raw.json
-          cmp variant-policy.json variant-raw.json
-          generate tiny.json variant-policy.json > variant.rs
-          cmp variant.rs first-previous-expected.rs
-          generate ${jsonExports pkgs}/evaluation.json canonical.json > evaluation.rs
-          cmp evaluation.rs ${../../bootstrap/generated/evaluation.rs}
-          generate ${../../bootstrap/executor/tests/fixtures/codegen-escaped-rules.json} canonical.json > escaped.rs
-          cmp escaped.rs ${../../bootstrap/generated/codegen-escaped-rules.rs}
-          for policy in ${loweringNames}; do
-            name=$(basename "$policy")
-            env -i HOME="$PWD/home" PATH=/nonexistent "$driver" ${jsonExports pkgs}/"$policy.json" | format > "$name.rs"
-            cmp "$name.rs" ${../../bootstrap/generated}/"$name.rs"
-          done
-          cp first.json step.json canonical.json left-twice.json reverse.json *-expected.rs first-next.rs last-previous.rs last-next.rs first-previous.rs "$out/"
-          cp ${nativeInstructionModuleControlsBuildClosure pkgs}/store-paths "$out/native-build-paths"
-          cp ${nativeInstructionModuleControlsBuildClosure pkgs}/registration "$out/native-build-registration"
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionModuleControls pkgs).drvPath} > "$out/native-build-roots"
-        '';
+        import ./nix/instruction-module-controls-check.nix {
+          inherit
+            pkgs
+            instructionOperandConsumer
+            instructionCoreConsumer
+            rightFieldConsumerProbe
+            instructionOperandConsumerProbe
+            instructionRuntimeConsumerProbe
+            loweringNames
+            ;
+          bootstrapRoot = ../../bootstrap;
+          controls = (instructionModuleInputs pkgs).controls;
+          exporterSources = specSources pkgs false;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+          defaultTrace = defaultTrace pkgs;
+          specExporter = specExporter pkgs;
+          nativeCodegenCore = nativeCodegenCore pkgs;
+          instructionCoreConsumerProbe = instructionCoreConsumerProbe pkgs;
+        };
       instructionCoreCases =
         pkgs:
         import ./nix/instruction-core-cases.nix {
@@ -2829,289 +1644,36 @@
           bootstrapRoot = ../../bootstrap;
           specExporter = specExporter pkgs;
         };
-      instructionCoreSources = pkgs: (instructionCoreCases pkgs).sources;
       nativeInstructionCoreCases = pkgs: (instructionCoreCases pkgs).artifact;
-      nativeInstructionCoreCasesBuildClosure = pkgs: (instructionCoreCases pkgs).buildClosure;
       nativeInstructionCoreCasesVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-core-cases-verification" { } ''
-          set -euo pipefail
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
-            ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath}; do
-            if grep -Fx "$forbidden" ${nativeInstructionCoreCasesBuildClosure pkgs}/store-paths; then
-              echo "forbidden core-case construction dependency: $forbidden" >&2; exit 1
-            fi
-          done
-          test "$(find ${instructionCoreSources pkgs} -type f | wc -l)" -eq 2
-          test "$(find ${specSources pkgs false} -type f | wc -l)" -eq 10
-          mkdir -p "$out" "$PWD/probe/home"
-          cd probe
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          oracle=${pkgs.cue}/bin/cue
-          codegen=${executor pkgs}/bin/bootstrap-codegen
-          driver=${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen
-          jq=${pkgs.jq}/bin/jq
-          rustfmt=${pkgs.rustfmt}/bin/rustfmt
-          for binary in "$exporter" "$oracle" "$codegen" "$driver" "$jq" "$rustfmt"; do
-            test -f "$binary" && test -r "$binary" && test -x "$binary"
-            case "$binary" in /*) ;; *) exit 1 ;; esac
-          done
-          cue() { env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
-          query() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" "$@"; }
-          json() { query -S .; }
-          format() { env -i HOME="$PWD/home" PATH=/nonexistent "$rustfmt" --edition 2024; }
-          generate() { env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" "$@" | format; }
-          native() { env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" native-policy-package.cue "$1"; }
-          cp ${instructionCoreSources pkgs}/*.cue .
-          schema=${../../bootstrap/schema.cue}
-          bridge=${../../bootstrap/lowering-fragments.cue}
-          selector=${../../bootstrap/lowering.cue}
-          right=${../../bootstrap/instruction-right-field.cue}
-          unary=${../../bootstrap/instruction-unary-tables.cue}
-          text=${../../bootstrap/instruction-module-text.cue}
-          first=${../../bootstrap/instruction-module-first.cue}
-          step=${../../bootstrap/instruction-module-step.cue}
-          cue export ${../../bootstrap/native-policy-package.cue} ${../../bootstrap/instruction-binary-tables.cue} > binary.json
-          cue import -p bootstrap -l '#InstructionBinaryTables:' -o binary-placed.cue binary.json
-          ${instructionCoreConsumer}
-          core=instruction-core-cases.cue
-          ${instructionOperandConsumer}
-          binary_gate() { cue export "$schema" "$bridge" binary-placed.cue -e '#InstructionBinaryTables' > /dev/null; }
-          policy() {
-            core_gate || return
-            right_gate || return
-            binary_gate || return
-            runtime_gate binary-placed.cue || return
-            module_gate "$text" "$first" "$step" || return
-            touch full-export-started
-            if test "$2" = reverse; then
-              cue export "$module" "$1" "$step" "$first" "$text" "$unary" binary-placed.cue "$runtime" "$group" "$operand" "$right" "$core" "$bridge" "$schema"
-            else
-              cue export "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" binary-placed.cue "$unary" "$text" "$first" "$step" "$1"
-            fi
-          }
-          native instruction-core-cases.cue > body.json
-          cmp body.json ${nativeInstructionCoreCases pkgs}/instruction-core-cases.json
-          test "$(wc -c < body.json)" -eq 5298
-          cue export native-policy-package.cue instruction-core-cases.cue | json > oracle.json
-          cmp body.json oracle.json
-          # COMPLETE independent expansion: neither producer output nor schema is an answer.
-          query -n '
-            def path($v): {op:"path",value:$v};
-            def read($op;$field): {op:$op,field:$field};
-            def call($p;$a): {op:"call",path:$p,args:$a};
-            def wrap($op;$v): {op:$op,value:$v};
-            def lower($f): wrap("try";wrap("group";read("lower";$f)));
-            path("node") as $node | read("string";"field") as $field |
-            path("_context") as $ctx | path("evaluate") as $eval |
-            {cases:{
-              "null":wrap("ok";path("runtime::Value::Null")),
-              top:wrap("ok";path("runtime::Value::Top")),
-              int:wrap("ok";path("runtime::Value::Int")),
-              bool:wrap("ok";path("runtime::Value::Bool")),
-              stringType:wrap("ok";path("runtime::Value::String")),
-              text:call("runtime::text";[$node,$field]),
-              list:call("runtime::list";[$node,$field]),
-              record:call("runtime::record";[$node,$field]),
-              recordExpression:call("runtime::record_expression";[$node,$field,$ctx,$eval]),
-              listExpression:call("runtime::list_expression";[$node,$field,$ctx,$eval]),
-              boolean:wrap("ok";call("runtime::Value::Boolean";[read("boolean";"value")])),
-              field:call("runtime::integer";[$node,$field]),
-              evaluate:call("evaluate";[wrap("try";call("runtime::field";[$node,$field])),$ctx]),
-              conjunction:call("runtime::conjunction";[$node,$field,$ctx,$eval]),
-              slice:call("runtime::slice_fields";[$node,read("string";"operandField"),
-                read("string";"lowerField"),read("string";"upperField"),$ctx,$eval]),
-              listSlice:{op:"concat",parts:[{op:"text",value:"(|_context: &mut runtime::EvaluationContext| "},
-                call("runtime::list_slice";[lower("value"),lower("lower"),lower("upper")]),
-                {op:"text",value:")(_context)"}]}
-            }}' | json > expected.json
-          cmp expected.json body.json
-          query -c 'paths(scalars)' expected.json > slots
-          test "$(wc -l < slots)" -eq 118
-          no_shape() {
-            if cue export "$coreShape" "$@" > failed.json 2> failed.err; then exit 1; fi
-            test ! -s failed.json && test -s failed.err
-          }
-          no_policy() {
-            rm -f full-export-started
-            if policy "$selector" forward > failed-policy.json 2> failed-policy.err; then exit 1; fi
-            test ! -s failed-policy.json && test -s failed-policy.err
-            test ! -e full-export-started
-          }
-          # Absence is incomplete, while wrong types/extras/array lengths conflict.
-          cue eval "$coreShape" > /dev/null
-          no_shape
-          grep -F 'incomplete value' failed.err
-          query -r '.cases | keys[]' expected.json > case-names
-          test "$(wc -l < case-names)" -eq 16
-          while read -r name; do
-            query --arg name "$name" 'del(.cases[$name])' expected.json > missing.json
-            cue eval "$coreShape" missing.json > /dev/null
-            no_shape missing.json
-            grep -F 'incomplete value' failed.err
-            core=missing.json; no_policy
-          done < case-names
-          while read -r slot; do
-            query --argjson slot "$slot" 'delpaths([$slot])' expected.json > missing.json
-            cue eval "$coreShape" missing.json > /dev/null
-            no_shape missing.json
-            grep -F 'incomplete value' failed.err
-            core=missing.json; no_policy
-            query --argjson slot "$slot" 'setpath($slot;42)' expected.json > invalid.json
-            no_shape invalid.json
-            grep -F 'conflicting values' failed.err
-            core=invalid.json; no_policy
-          done < slots
-          query -c 'paths(arrays)' expected.json > arrays
-          test "$(wc -l < arrays)" -eq 13
-          while read -r array; do
-            for operation in shorten extend; do
-              case "$operation" in shorten) change='.[0:-1]' ;; extend) change='.+[.[0]]' ;; esac
-              query --argjson array "$array" "getpath(\$array) | $change" expected.json > array.json
-              query --argjson array "$array" --slurpfile value array.json 'setpath($array;$value[0])' expected.json > invalid.json
-              no_shape invalid.json
-              grep -E 'incompatible list lengths|not allowed' failed.err
-              core=invalid.json; no_policy
-            done
-          done < arrays
-          for extra in '.extra="x"' '.cases.extra={}' '.cases.text.extra="x"' \
-            '.cases.text.args[0].extra="x"' '.cases.listSlice.parts[1].args[0].value.value.extra="x"'; do
-            query "$extra" expected.json > invalid.json
-            no_shape invalid.json
-            grep -F 'field not allowed' failed.err
-            core=invalid.json; no_policy
-          done
-          status=0
-          env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" native-policy-package.cue "$coreShape" > native-shape.json 2> native-shape.err || status=$?
-          test "$status" -eq 2 && test ! -s native-shape.json && test -s native-shape.err
-          grep -Fx 'syntax: declaration separator' native-shape.err
-          core=instruction-core-cases.cue
-          consume_core() { policy "$selector" forward; }
-          ${instructionCoreConsumerProbe pkgs}
-          ${instructionRuntimeConsumerProbe}
-          consume_operand() { policy "$selector" forward; }
-          ${instructionOperandConsumerProbe}
-          # Genuine verification-only bypass: the full schema supplies the absent opcode.
-          query 'del(.cases.text.op)' expected.json > missing-op.json
-          no_shape missing-op.json
-          right_gate
-          binary_gate
-          runtime_gate binary-placed.cue
-          module_gate "$text" "$first" "$step"
-          cue export "$module" "$schema" "$bridge" missing-op.json "$right" "$operand" "$group" "$runtime" binary-placed.cue "$unary" "$text" "$first" "$step" "$selector" > bypass.json
-          query -e '.cases.text.op=="call"' bypass.json > /dev/null
-          core=missing-op.json; no_policy
-          # Full policy comparisons preserve raw preferences and all cursor contexts.
-          for context in lowering tests/valid/lowering-left-twice tests/valid/lowering-reverse; do
-            case "$context" in lowering) source="$selector" ;; *) source=${instructionOverrideFixtures pkgs}/"$(basename "$context").cue" ;; esac
-            name=$(basename "$context")
-            for order in forward reverse; do
-              core=instruction-core-cases.cue
-              policy "$source" "$order" | json > "$name-raw-$order.json"
-              core=body.json
-              policy "$source" "$order" | json > "$name-native-$order.json"
-              cmp "$name-raw-$order.json" "$name-native-$order.json"
-              cmp "$name-native-$order.json" ${jsonExports pkgs}/"$context.json"
-            done
-          done
-          for state in last-next first-previous; do
-            case "$state" in last-next) initial=lastRule; advance=nextRule ;; first-previous) initial=firstRule; advance=previousRule ;; esac
-            printf '%s\n' 'package bootstrap' "#InstructionLowering & {module:[_,{op:\"$initial\"},{body:[_,_,_,_,{op:\"$advance\"}]},_]}" > "$state.cue"
-            core=instruction-core-cases.cue
-            policy "$state.cue" forward | json > "$state-raw.json"
-            core=body.json
-            policy "$state.cue" reverse | json > "$state-native.json"
-            cmp "$state-raw.json" "$state-native.json"
-          done
-          # The shape permits strings, not semantic answers: Go and typed phases differ.
-          for invalid in opcode selector-limit; do
-            case "$invalid" in
-              opcode) mutation='.cases.text.op="unknownCoreOp"' ;;
-              selector-limit) mutation='.cases.text.args[1].field=("x"*129)' ;;
-            esac
-            query "$mutation" expected.json > "$invalid.json"
-            core="$invalid.json"
-            core_gate
-            if test "$invalid" = opcode; then
-              if policy "$selector" forward > opcode-policy.json 2> opcode.err; then exit 1; fi
-              test ! -s opcode-policy.json && test -s opcode.err
-            else
-              policy "$selector" forward > selector-policy.json
-              status=0
-              env -i HOME="$PWD/home" PATH=/nonexistent "$driver" selector-policy.json > invalid.rs 2> invalid.err || status=$?
-              test "$status" -eq 2 && test ! -s invalid.rs
-              grep -F 'selector must contain 1..=128 bytes' invalid.err
-            fi
-          done
-          # Source-only case/helper changes reach COMPLETE independently predicted Rust.
-          printf '%s\n' '{"formatVersion":1,"rules":{"a":{"result":{"op":"null"}},"b":{"result":{"op":"text","field":"value"}},"c":{"result":{"op":"field","field":"count"}}}}' > tiny.json
-          for variant in baseline constant helper; do
-            mkdir "$variant"
-            constant=Null; nodePath=node
-            case "$variant" in
-              baseline) cp instruction-core-cases.cue "$variant/source.cue" ;;
-              constant) substitute instruction-core-cases.cue "$variant/source.cue" --replace-fail 'runtime::Value::Null' 'runtime::Value::Top'; constant=Top ;;
-              helper) substitute instruction-core-cases.cue "$variant/source.cue" --replace-fail 'let Node = {op: "path", value: "node"}' 'let Node = {op: "path", value: "different_node"}'; nodePath=different_node ;;
-            esac
-            native "$variant/source.cue" > "$variant/data.json"
-            core="$variant/data.json"
-            policy "$selector" forward | json > "$variant/native-policy.json"
-            core="$variant/source.cue"
-            policy "$selector" reverse | json > "$variant/raw-policy.json"
-            cmp "$variant/native-policy.json" "$variant/raw-policy.json"
-            generate tiny.json "$variant/native-policy.json" > "$variant/actual.rs"
-            format > "$variant/expected.rs" <<RUST
-          // Generated by bootstrap-codegen. Do not edit by hand.
-          use bootstrap_executor::{Error, runtime};
-          use serde_json::Value;
-
-          pub fn execute(input: &str) -> Result<i64, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          pub fn execute_json(input: &str) -> Result<Value, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete_json(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          fn evaluate(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              _context.visit(|_context| evaluate_node(node, _context))
-          }
-
-          fn evaluate_node(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              match runtime::kind(node)? {
-                  "a" => Ok::<_, Error>(runtime::Value::$constant),
-                  "b" => runtime::text($nodePath, "value"),
-                  "c" => runtime::integer($nodePath, "count"),
-                  kind => Err(Error::MissingRule { kind: kind.to_string() }),
-              }
-          }
-          RUST
-            cmp "$variant/actual.rs" "$variant/expected.rs"
-          done
-          for control in lowering lowering-left-twice lowering-reverse; do
-            generate ${jsonExports pkgs}/evaluation.json "$control-native-forward.json" > "$control.rs"
-            case "$control" in lowering) golden=evaluation ;; *) golden=evaluation-''${control#lowering-} ;; esac
-            cmp "$control.rs" ${../../bootstrap/generated}/"$golden.rs"
-          done
-          for policyName in ${loweringNames}; do
-            name=$(basename "$policyName")
-            env -i HOME="$PWD/home" PATH=/nonexistent "$driver" ${jsonExports pkgs}/"$policyName.json" | format > "$name-driver.rs"
-            cmp "$name-driver.rs" ${../../bootstrap/generated}/"$name.rs"
-          done
-          cp -R . "$out/evidence"
-          rm -rf "$out/evidence/home"
-          cp ${nativeInstructionCoreCasesBuildClosure pkgs}/store-paths "$out/native-build-paths"
-          cp ${nativeInstructionCoreCasesBuildClosure pkgs}/registration "$out/native-build-registration"
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionCoreCases pkgs).drvPath} > "$out/native-build-roots"
-        '';
+        import ./nix/instruction-core-cases-check.nix {
+          inherit
+            pkgs
+            loweringNames
+            instructionOperandConsumerProbe
+            instructionRuntimeConsumerProbe
+            ;
+          bootstrapRoot = ../../bootstrap;
+          coreCases = instructionCoreCases pkgs;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+          defaultTrace = defaultTrace pkgs;
+          exporterSources = specSources pkgs false;
+          specExporter = specExporter pkgs;
+          nativeCodegenCore = nativeCodegenCore pkgs;
+          instructionCoreConsumerProbe = instructionCoreConsumerProbe pkgs;
+          overrideFixtures = instructionOverrideFixtures pkgs;
+          oracleComparisons = import ./nix/instruction-core-cases-oracle.nix {
+            inherit instructionCoreConsumer instructionOperandConsumer;
+            bootstrapRoot = ../../bootstrap;
+            coreSources = (instructionCoreCases pkgs).sources;
+          };
+        };
       instructionRightField =
         pkgs:
         import ./nix/instruction-right-field.nix {
@@ -3119,346 +1681,32 @@
           bootstrapRoot = ../../bootstrap;
           specExporter = specExporter pkgs;
         };
-      instructionRightFieldSources = pkgs: (instructionRightField pkgs).sources;
       nativeInstructionRightField = pkgs: (instructionRightField pkgs).artifact;
-      nativeInstructionRightFieldBuildClosure = pkgs: (instructionRightField pkgs).buildClosure;
       nativeInstructionRightFieldVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-right-field-verification" { } ''
-          set -euo pipefail
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
-            ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath}; do
-            if grep -Fx "$forbidden" ${nativeInstructionRightFieldBuildClosure pkgs}/store-paths; then
-              echo "forbidden right-field construction dependency: $forbidden" >&2; exit 1
-            fi
-          done
-          test "$(find ${instructionRightFieldSources pkgs} -type f | wc -l)" -eq 2
-          test "$(find ${specSources pkgs false} -type f | wc -l)" -eq 10
-          mkdir -p "$out" "$PWD/probe/home"
-          cd probe
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          oracle=${pkgs.cue}/bin/cue
-          codegen=${executor pkgs}/bin/bootstrap-codegen
-          driver=${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen
-          jq=${pkgs.jq}/bin/jq
-          rustfmt=${pkgs.rustfmt}/bin/rustfmt
-          for binary in "$exporter" "$oracle" "$codegen" "$driver" "$jq" "$rustfmt"; do
-            test -f "$binary" && test -r "$binary" && test -x "$binary"
-            case "$binary" in /*) ;; *) exit 1 ;; esac
-          done
-          cue() { env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
-          query() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" "$@"; }
-          json() { query -S .; }
-          format() { env -i HOME="$PWD/home" PATH=/nonexistent "$rustfmt" --edition 2024; }
-          generate() { env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" "$@" | format; }
-          native() { env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$@"; }
-          place() { cue import -f -p bootstrap -l '#InstructionRightField:' -o "$2" "$1"; }
-          cp ${instructionRightFieldSources pkgs}/*.cue .
-          schema=${../../bootstrap/schema.cue}
-          bridge=${../../bootstrap/lowering-fragments.cue}
-          unary=${../../bootstrap/instruction-unary-tables.cue}
-          text=${../../bootstrap/instruction-module-text.cue}
-          first=${../../bootstrap/instruction-module-first.cue}
-          step=${../../bootstrap/instruction-module-step.cue}
-          selector=${../../bootstrap/lowering.cue}
-          owner=instruction-right-field.cue
-          rightSelector=instruction-right-field-export.cue
-          cue export ${../../bootstrap/native-policy-package.cue} ${../../bootstrap/instruction-binary-tables.cue} > binary.json
-          cue import -p bootstrap -l '#InstructionBinaryTables:' -o binary-placed.cue binary.json
-          binary_gate() { cue export "$schema" "$bridge" binary-placed.cue -e '#InstructionBinaryTables' > /dev/null; }
-          isolated() { cue "$1" "$schema" "$bridge" "''${@:2}" -e '#InstructionRightField'; }
-          operand=${../../bootstrap/instruction-right-operand.cue}
-          group=${../../bootstrap/instruction-operand-cases.cue}
-          right_gate() {
-            isolated export "$@" > /dev/null || return
-            cue export "$schema" "$bridge" "$operand" "$@" -e '#InstructionRightOperand' > /dev/null || return
-            cue export "$schema" "$bridge" "$operand" "$group" "$@" -e '#InstructionOperandCases' > /dev/null
-          }
-          ${instructionCoreConsumer}
-          ${instructionRuntimeConsumer}
-          # All checks are fail-stop even when the caller uses if or ||.
-          # Raw validation discards selected stdout and reloads the SAME owner.
-          policy() {
-            right=$1; context=$2; order=$3
-            rightInputs=()
-            if test -n "$right"; then rightInputs=("$right"); fi
-            core_gate || return
-            right_gate "''${rightInputs[@]}" || return
-            binary_gate || return
-            runtime_gate binary-placed.cue || return
-            module_gate "$text" "$first" "$step" || return
-            touch full-export-started
-            inputs=("$module" "$schema" "$bridge" "$core" "$operand" "$group" "$runtime" "''${rightInputs[@]}" binary-placed.cue "$unary" "$text" "$first" "$step" "$context")
-            if test "$order" = reverse; then
-              cue export "$module" "$context" "$step" "$first" "$text" "$unary" binary-placed.cue "$runtime" "$group" "$operand" "''${rightInputs[@]}" "$core" "$bridge" "$schema"
-            else
-              cue export "''${inputs[@]}"
-            fi
-          }
-          native "$owner" "$rightSelector" > right.json
-          native "$rightSelector" "$owner" > right-reversed.json
-          native "$owner" "$rightSelector" > right-repeat.json
-          printf '%s\n' '{"field":"right"}' | json > right-expected.json
-          cue export "$owner" "$rightSelector" | json > right-oracle.json
-          for result in right-reversed right-repeat right-expected right-oracle; do cmp right.json "$result.json"; done
-          cmp right.json ${nativeInstructionRightField pkgs}/right-field.json
-          test "$(wc -c < right.json)" -eq 23
-          place right.json selected.cue
-          consume_core() { policy "$owner" "$selector" forward; }
-          ${instructionCoreConsumerProbe pkgs}
-          ${instructionRuntimeConsumerProbe}
-          consume_operand() { policy "$owner" "$selector" forward; }
-          ${instructionOperandConsumerProbe}
-          policy selected.cue "$selector" forward | json > canonical.json
-          policy "$owner" "$selector" reverse | json > canonical-raw.json
-          cmp canonical.json canonical-raw.json
-          cmp canonical.json ${jsonExports pkgs}/lowering.json
-          # Arbitrary names and ordinary literals use the SAME existing profile.
-          printf '%s\n' 'package arbitrary' '#Pick: {answer: "cold" | *"warm"}' > arbitrary.cue
-          printf '%s\n' 'package arbitrary' '#Pick' > arbitrary-export.cue
-          native arbitrary.cue arbitrary-export.cue > arbitrary.json
-          native arbitrary-export.cue arbitrary.cue > arbitrary-reversed.json
-          printf '%s\n' '{"answer":"warm"}' | json > arbitrary-expected.json
-          cmp arbitrary.json arbitrary-expected.json
-          cmp arbitrary.json arbitrary-reversed.json
-          # Independent nine-site inventory: the aliases share binaryRuntime,
-          # but no other use of the Go lexical R may inherit a site's refinement.
-          cat > sites.tsv <<'SITES'
-          binaryRuntime|cases:{binaryRuntime:{parts:[_,_,_,_,{value:{value:{field:"%s"}}},_]}}
-          sum|cases:{sum:{args:[_,{value:{value:{field:"%s"}}}]}}
-          less|cases:{less:{args:[_,{value:{value:{field:"%s"}}}]}}
-          lessEqual|cases:{lessEqual:{args:[_,{value:{value:{field:"%s"}}}]}}
-          greater|cases:{greater:{args:[_,{value:{value:{field:"%s"}}}]}}
-          greaterEqual|cases:{greaterEqual:{args:[_,{value:{value:{field:"%s"}}}]}}
-          notEqual|cases:{notEqual:{args:[_,{value:{value:{field:"%s"}}}]}}
-          remainder|cases:{remainder:{args:[_,{value:{value:{field:"%s"}}}]}}
-          unify|cases:{unify:{parts:[_,{args:[_,{value:{value:{field:"%s"}}}]},_]}}
-          SITES
-          # Independently authored JSON locations, not scraped from policy DATA.
-          cat > paths.json <<'PATHS'
-          [["cases","binaryRuntime","parts",4,"value","value","field"],
-           ["cases","sum","args",1,"value","value","field"],
-           ["cases","less","args",1,"value","value","field"],
-           ["cases","lessEqual","args",1,"value","value","field"],
-           ["cases","greater","args",1,"value","value","field"],
-           ["cases","greaterEqual","args",1,"value","value","field"],
-           ["cases","notEqual","args",1,"value","value","field"],
-           ["cases","remainder","args",1,"value","value","field"],
-           ["cases","unify","parts",1,"args",1,"value","value","field"]]
-          PATHS
-          # COMPLETE tiny instructions cover every R consumer and all eleven
-          # Binary aliases. Left/right produce visibly different complete trees.
-          cat > methods.tsv <<'METHODS'
-          difference difference 0
-          divide divide 0
-          equal equal 0
-          greater greater 4
-          greaterEqual greater_equal 5
-          index index 0
-          less less 2
-          lessEqual less_equal 3
-          listIndex list_index 0
-          logicalAnd logical_and 0
-          logicalOr logical_or 0
-          modulo modulo 0
-          notEqual not_equal 6
-          product product 0
-          quotient quotient 0
-          recordIndex record_index 0
-          remainder remainder 7
-          sum sum 1
-          unify unify 8
-          METHODS
-          query -Rn '[inputs | split(" ") | {key:.[0],value:{result:{op:.[0],left:{op:"int"},right:{op:"bool"}}}}] | {formatVersion:1,rules:from_entries}' < methods.tsv > tiny.json
-          # The full source prediction is handwritten, never a golden/output edit.
-          expected_rust() {
-            fields=$1
-            : > arms.rs
-            while read -r op method slot; do
-              choice=$(query -r --argjson slot "$slot" '.[$slot]' <<< "$fields")
-              case "$choice" in left) value=Int ;; right) value=Bool ;; *) exit 1 ;; esac
-              expression="runtime::$method((Ok::<_, Error>(runtime::Value::Int))?, (Ok::<_, Error>(runtime::Value::$value))?)"
-              if test "$op" = unify; then expression="(|_context: &mut runtime::EvaluationContext| $expression)(_context)"; fi
-              printf '"%s" => %s,\n' "$op" "$expression" >> arms.rs
-            done < methods.tsv
-            arms=$(< arms.rs)
-            format <<RUST
-          // Generated by bootstrap-codegen. Do not edit by hand.
-          use bootstrap_executor::{Error, runtime};
-          use serde_json::Value;
-
-          pub fn execute(input: &str) -> Result<i64, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          pub fn execute_json(input: &str) -> Result<Value, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete_json(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          fn evaluate(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              _context.visit(|_context| evaluate_node(node, _context))
-          }
-
-          fn evaluate_node(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              match runtime::kind(node)? {
-                  $arms
-                  kind => Err(Error::MissingRule { kind: kind.to_string() }),
-              }
-          }
-          RUST
-          }
-          # Keep EVERY variant's source, context, native DATA, raw/native full
-          # policies and complete independently predicted/actual Rust separately.
-          for variant in canonical priority literal; do
-            mkdir "$variant"
-            cp "$rightSelector" "$variant/selector.cue"
-            case "$variant" in
-              canonical) cp "$owner" "$variant/owner.cue"; preferred=right; alternate=left ;;
-              priority)
-                substitute "$owner" "$variant/owner.cue" --replace-fail '*"right" | "left"' '"right" | *"left"'
-                preferred=left; alternate=right ;;
-              literal)
-                substitute "$owner" "$variant/owner.cue" --replace-fail '*"right" | "left"' '*"left" | "left"'
-                preferred=left; alternate=left ;;
-            esac
-            native "$variant/owner.cue" "$variant/selector.cue" > "$variant/native.json"
-            native "$variant/selector.cue" "$variant/owner.cue" > "$variant/native-reversed.json"
-            printf '{"field":"%s"}\n' "$preferred" | json > "$variant/expected.json"
-            cmp "$variant/native.json" "$variant/expected.json"
-            cmp "$variant/native.json" "$variant/native-reversed.json"
-            cue export "$variant/owner.cue" "$variant/selector.cue" | json > "$variant/oracle.json"
-            cmp "$variant/native.json" "$variant/oracle.json"
-            place "$variant/native.json" "$variant/placed.cue"
-            policy "$variant/placed.cue" "$selector" forward | json > "$variant/native-full.json"
-            policy "$variant/owner.cue" "$selector" reverse | json > "$variant/raw-full.json"
-            cmp "$variant/native-full.json" "$variant/raw-full.json"
-            fields=$(query -cn --arg p "$preferred" '[range(9)|$p]')
-            expected_rust "$fields" > "$variant/expected.rs"
-            generate tiny.json "$variant/native-full.json" > "$variant/actual.rs"
-            cmp "$variant/expected.rs" "$variant/actual.rs"
-            # Literal-only mutation has no alternative context to force.
-            if test "$variant" = literal; then continue; fi
-            for mask in none 0 1 2 3 4 5 6 7 8 all even odd; do
-              name="$variant/$mask"
-              mkdir "$name"
-              printf '%s\n' 'package bootstrap' '#InstructionLowering & {' > "$name/context.cue"
-              fields=(); index=0
-              while IFS='|' read -r site constraint; do
-                chosen=$preferred
-                case "$mask:$index" in
-                  all:*|even:0|even:2|even:4|even:6|even:8|odd:1|odd:3|odd:5|odd:7) chosen=$alternate ;;
-                  *) if test "$mask" = "$index"; then chosen=$alternate; fi ;;
-                esac
-                fields+=("$chosen")
-                if test "$chosen" != "$preferred"; then printf "$constraint\n" "$chosen" >> "$name/context.cue"; fi
-                index=$((index + 1))
-              done < sites.tsv
-              printf '%s\n' '}' >> "$name/context.cue"
-              printf '%s\n' "''${fields[@]}" | query -Rn '[inputs]' > "$name/expected-fields.json"
-              for order in forward reverse; do
-                policy "$variant/owner.cue" "$name/context.cue" "$order" | json > "$name/raw-$order.json"
-                query --slurpfile paths paths.json '[getpath($paths[0][])]' "$name/raw-$order.json" > "$name/actual-fields-$order.json"
-                cmp "$name/expected-fields.json" "$name/actual-fields-$order.json"
-                query --slurpfile paths paths.json 'delpaths($paths[0])' "$name/raw-$order.json" | json > "$name/untouched-$order.json"
-                query --slurpfile paths paths.json 'delpaths($paths[0])' canonical.json | json > untouched.json
-                cmp untouched.json "$name/untouched-$order.json"
-                expected_rust "$(< "$name/expected-fields.json")" > "$name/expected-$order.rs"
-                generate tiny.json "$name/raw-$order.json" > "$name/actual-$order.rs"
-                cmp "$name/expected-$order.rs" "$name/actual-$order.rs"
-              done
-              cmp "$name/raw-forward.json" "$name/raw-reverse.json"
-            done
-          done
-          # Missing provider/field: eval succeeds in isolation, export is EMPTY.
-          printf '%s\n' 'package bootstrap' '#InstructionRightField: {}' > missing.cue
-          for missing in owner field; do
-            providers=()
-            if test "$missing" = field; then providers=(missing.cue); fi
-            isolated eval "''${providers[@]}" > "$missing-eval.cue"
-            if isolated export "''${providers[@]}" > "$missing.json" 2> "$missing.err"; then exit 1; fi
-            test ! -s "$missing.json" && test -s "$missing.err"
-          done
-          # Explicit verification-only bypass: all nine contexts backfill R.
-          core_gate
-          binary_gate
-          module_gate "$text" "$first" "$step"
-          cue export "$module" "$schema" "$bridge" "$core" "$operand" "$group" "$runtime" "$text" "$unary" "$first" "$step" binary-placed.cue canonical/all/context.cue | json > bypass-all-left.json
-          cmp bypass-all-left.json canonical/all/raw-forward.json
-          # Exercise the ACTUAL policy wrapper under both if and ||, including
-          # the context that could conceal a missing input without isolation.
-          for missing in missing.cue ""; do
-            rm -f full-export-started
-            if policy "$missing" canonical/all/context.cue forward > stopped.json 2> stopped.err; then exit 1; fi
-            test ! -e full-export-started && test ! -s stopped.json && test -s stopped.err
-            status=0
-            policy "$missing" canonical/all/context.cue reverse > stopped-or.json 2> stopped-or.err || status=$?
-            test "$status" -ne 0
-            test ! -e full-export-started && test ! -s stopped-or.json && test -s stopped-or.err
-          done
-          for invalid in '{field:1}' '{field:"right",extra:true}'; do
-            printf '%s\n' 'package bootstrap' "#InstructionRightField: $invalid" > invalid.cue
-            if policy invalid.cue "$selector" forward > invalid.json 2> invalid.err; then exit 1; fi
-            test ! -s invalid.json && test -s invalid.err
-          done
-          # Empty is accepted by the string-only helper, rejected by full schema.
-          printf '%s\n' 'package bootstrap' '#InstructionRightField:{field:""}' > empty.cue
-          right_gate empty.cue
-          if policy empty.cue "$selector" forward > empty.json 2> empty.err; then exit 1; fi
-          test ! -s empty.json && test -s empty.err
-          # 129 nonempty bytes instead pass Go and reach the REAL typed compiler.
-          query -n '{field:([range(129)|"x"]|join(""))}' > long.json
-          place long.json long.cue
-          policy long.cue "$selector" forward > long-policy.json
-          status=0
-          env -i HOME="$PWD/home" PATH=/nonexistent "$driver" long-policy.json > long.rs 2> long.err || status=$?
-          test "$status" -eq 2 && test ! -s long.rs && test -s long.err
-          grep -F 'selector must contain 1..=128 bytes' long.err
-          for control in left-twice reverse; do
-            context=${../../bootstrap/tests/valid}/lowering-"$control.cue"
-            cp "$context" "$control-context.cue"
-            policy "$owner" "$context" forward | json > "$control.json"
-            policy "$owner" "$context" reverse | json > "$control-reversed.json"
-            cmp "$control.json" "$control-reversed.json"
-            cmp "$control.json" ${jsonExports pkgs}/tests/valid/lowering-"$control.json"
-            generate ${jsonExports pkgs}/evaluation.json "$control.json" > "evaluation-$control.rs"
-            cmp "evaluation-$control.rs" ${../../bootstrap/generated}/evaluation-"$control.rs"
-          done
-          if policy selected.cue ${../../bootstrap/tests/valid/lowering-left-twice.cue} forward > selected-conflict.json 2> selected-conflict.err; then exit 1; fi
-          test ! -s selected-conflict.json && test -s selected-conflict.err
-          grep -F 'conflicting values' selected-conflict.err
-          # Both mixed cursor contexts retain the existing output exactly.
-          for state in last-next first-previous; do
-            case "$state" in last-next) initial=lastRule; advance=nextRule ;; first-previous) initial=firstRule; advance=previousRule ;; esac
-            printf '%s\n' 'package bootstrap' "#InstructionLowering & {module:[_,{op:\"$initial\"},{body:[_,_,_,_,{op:\"$advance\"}]},_]}" > "$state.cue"
-            policy "$owner" "$state.cue" forward | json > "$state.json"
-            policy selected.cue "$state.cue" reverse | json > "$state-selected.json"
-            cmp "$state.json" "$state-selected.json"
-          done
-          generate ${jsonExports pkgs}/evaluation.json canonical.json > evaluation.rs
-          cmp evaluation.rs ${../../bootstrap/generated/evaluation.rs}
-          generate ${jsonExports pkgs}/tests/valid/evaluation-left-twice.json canonical.json > rules-left-twice.rs
-          cmp rules-left-twice.rs ${../../bootstrap/generated/evaluation-left-twice.rs}
-          generate ${../../bootstrap/executor/tests/fixtures/codegen-escaped-rules.json} canonical.json > escaped.rs
-          cmp escaped.rs ${../../bootstrap/generated/codegen-escaped-rules.rs}
-          for policyName in ${loweringNames}; do
-            name=$(basename "$policyName")
-            env -i HOME="$PWD/home" PATH=/nonexistent "$driver" ${jsonExports pkgs}/"$policyName.json" | format > "$name.rs"
-            cmp "$name.rs" ${../../bootstrap/generated}/"$name.rs"
-          done
-          cp -R . "$out/evidence"
-          rm -rf "$out/evidence/home"
-          cp ${nativeInstructionRightFieldBuildClosure pkgs}/store-paths "$out/native-build-paths"
-          cp ${nativeInstructionRightFieldBuildClosure pkgs}/registration "$out/native-build-registration"
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionRightField pkgs).drvPath} > "$out/native-build-roots"
-        '';
+        import ./nix/instruction-right-field-check.nix {
+          inherit
+            pkgs
+            instructionCoreConsumer
+            instructionRuntimeConsumer
+            instructionRuntimeConsumerProbe
+            instructionOperandConsumerProbe
+            loweringNames
+            ;
+          bootstrapRoot = ../../bootstrap;
+          rightField = instructionRightField pkgs;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+          defaultTrace = defaultTrace pkgs;
+          exporterSources = specSources pkgs false;
+          specExporter = specExporter pkgs;
+          nativeCodegenCore = nativeCodegenCore pkgs;
+          instructionCoreConsumerProbe = instructionCoreConsumerProbe pkgs;
+        };
       instructionRightOperand =
         pkgs:
         import ./nix/instruction-right-operand.nix {
@@ -3469,248 +1717,30 @@
         };
       instructionOperandSources = pkgs: (instructionRightOperand pkgs).sources;
       nativeInstructionRightOperand = pkgs: (instructionRightOperand pkgs).artifact;
-      nativeInstructionRightOperandBuildClosure = pkgs: (instructionRightOperand pkgs).buildClosure;
       nativeInstructionRightOperandVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-right-operand-verification" { } ''
-          set -euo pipefail
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
-            ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath}; do
-            if grep -Fx "$forbidden" ${nativeInstructionRightOperandBuildClosure pkgs}/store-paths; then
-              echo "forbidden operand construction dependency: $forbidden" >&2; exit 1
-            fi
-          done
-          test "$(find ${instructionOperandSources pkgs} -type f | wc -l)" -eq 2
-          test "$(find ${specSources pkgs false} -type f | wc -l)" -eq 10
-          mkdir -p "$out" "$PWD/probe/home"
-          cd probe
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          oracle=${pkgs.cue}/bin/cue
-          driver=${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen
-          compiler=${executor pkgs}/bin/bootstrap-codegen
-          jq=${pkgs.jq}/bin/jq
-          rustfmt=${pkgs.rustfmt}/bin/rustfmt
-          for tool in "$exporter" "$oracle" "$driver" "$compiler" "$jq" "$rustfmt"; do
-            test -f "$tool" && test -r "$tool" && test -x "$tool"
-            case "$tool" in /*) ;; *) exit 1 ;; esac
-          done
-          cue() { env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
-          query() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" "$@"; }
-          json() { query -S .; }
-          native() { env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$@"; }
-          format() { env -i HOME="$PWD/home" PATH=/nonexistent "$rustfmt" --edition 2024; }
-          place() { cue import -f -p bootstrap -l "$1:" -o "$3" "$2"; }
-          schema=${../../bootstrap/schema.cue}
-          bridge=${../../bootstrap/lowering-fragments.cue}
-          right=${../../bootstrap/instruction-right-field.cue}
-          operand=${../../bootstrap/instruction-right-operand.cue}
-          root=${../../bootstrap/instruction-right-operand-export.cue}
-          rightRoot=${../../bootstrap/instruction-right-field-export.cue}
-          unary=${../../bootstrap/instruction-unary-tables.cue}
-          text=${../../bootstrap/instruction-module-text.cue}
-          first=${../../bootstrap/instruction-module-first.cue}
-          step=${../../bootstrap/instruction-module-step.cue}
-          selector=${../../bootstrap/lowering.cue}
-          ${instructionCoreConsumer}
-          cue export ${../../bootstrap/native-policy-package.cue} ${../../bootstrap/instruction-binary-tables.cue} > binary.json
-          place '#InstructionBinaryTables' binary.json binary-placed.cue
-          binary_gate() { cue export "$schema" "$bridge" binary-placed.cue -e '#InstructionBinaryTables' > /dev/null; }
-          right_gate() { cue export "$schema" "$bridge" "$right" -e '#InstructionRightField' > /dev/null; }
-          isolated() { cue "$1" "$schema" "$bridge" "$right" "''${@:2}" -e '#InstructionRightOperand'; }
-          operand_gate() { isolated export "$operand" > /dev/null; }
-          group=${../../bootstrap/instruction-operand-cases.cue}
-          group_gate() { cue export "$schema" "$bridge" "$right" "$operand" "$group" -e '#InstructionOperandCases' > /dev/null; }
-          ${instructionRuntimeConsumer}
-          policy() {
-            mode=$1; context=$2; order=$3
-            core_gate || return
-            binary_gate || return
-            providers=()
-            case "$mode" in
-              accepted) right_gate || return; operand_gate || return; group_gate || return; runtime_gate binary-placed.cue || return; providers=("$right" "$operand" "$group" "$runtime") ;;
-              backfill) right_gate || return; providers=("$right" "$group" "$runtime") ;;
-              missing-right) providers=("$operand" "$group" "$runtime") ;;
-              legacy) ;;
-              *) return 1 ;;
-            esac
-            module_gate "$text" "$first" "$step" || return
-            moduleInputs=("$module")
-            if test "$mode" = legacy; then moduleInputs=(); fi
-            touch full-export-started
-            if test "$order" = reverse; then
-              cue export "''${moduleInputs[@]}" "$context" "$step" "$first" "$text" "$unary" binary-placed.cue "''${providers[@]}" "$core" "$bridge" "$schema"
-            else
-              cue export "''${moduleInputs[@]}" "$schema" "$bridge" "$core" "''${providers[@]}" binary-placed.cue "$unary" "$text" "$first" "$step" "$context"
-            fi
-          }
-          # Restore ALL original cases/L before the existing R/Right inverse.
-          ${instructionGroupInverse}
-          restore_module "$bridge" module-original.cue
-          restore_runtime module-original.cue runtime-original.cue
-          restore_group runtime-original.cue group-original.cue
-          body=$(tail -n 1 "$operand"); body="''${body#*: }"
-          substitute group-original.cue old-bridge.cue \
-            --replace-fail "let R = #InstructionRightOperand" "let R = $body" \
-            --replace-fail $'#InstructionRightOperand: close({op: string, value: close({op: string, value: close({op: string, field: string})})})\n' "" \
-            --replace-fail $'#InstructionRightField: close({field: string})\n' "" \
-            --replace-fail '#InstructionRightField.field' '*"right" | "left"'
-          originalBridge=$bridge; originalRight=$right; originalOperand=$operand
-          # Both independently native stages; the adapter retains the WHOLE Right.
-          materialize() {
-            native "$right" "$rightRoot" > "$1/right.json"
-            cp "$root" "$1/adapter.cue"
-            chmod u+w "$1/adapter.cue"
-            printf '\n#InstructionRightField: ' >> "$1/adapter.cue"
-            cat "$1/right.json" >> "$1/adapter.cue"
-            for input in "$right" "$rightRoot" "$operand" "$root" "$1/right.json" "$1/adapter.cue"; do
-              test "$(wc -c < "$input")" -le 65536
-            done
-            native "$operand" "$1/adapter.cue" > "$1/native.json"
-            native "$1/adapter.cue" "$operand" > "$1/reverse.json"
-            native "$operand" "$1/adapter.cue" > "$1/repeat.json"
-            for result in native reverse repeat; do
-              test "$(wc -c < "$1/$result.json")" -le 65536
-              cmp "$1/native.json" "$1/$result.json"
-            done
-          }
-          printf '%s\n' '{"formatVersion":1,"rules":{"sum":{"result":{"op":"sum","left":{"op":"int"},"right":{"op":"bool"}}}}}' > tiny.json
-          expected_rust() {
-            value=$1
-            rightExpression="(Ok::<_, Error>(runtime::Value::$value))?"
-            if test "$2" = group; then rightExpression="((Ok::<_, Error>(runtime::Value::$value)))"; fi
-            format <<RUST
-          // Generated by bootstrap-codegen. Do not edit by hand.
-          use bootstrap_executor::{Error, runtime};
-          use serde_json::Value;
-
-          pub fn execute(input: &str) -> Result<i64, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          pub fn execute_json(input: &str) -> Result<Value, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete_json(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          fn evaluate(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              _context.visit(|_context| evaluate_node(node, _context))
-          }
-
-          fn evaluate_node(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              match runtime::kind(node)? {
-                  "sum" => runtime::sum((Ok::<_, Error>(runtime::Value::Int))?, $rightExpression),
-                  kind => Err(Error::MissingRule { kind: kind.to_string() }),
-              }
-          }
-          RUST
-          }
-          for variant in canonical right-owner operand-owner; do
-            mkdir "$variant"
-            cp "$originalRight" "$variant/right.cue"
-            cp "$originalOperand" "$variant/operand.cue"
-            cp "$root" "$variant/root.cue"
-            cp "$rightRoot" "$variant/right-root.cue"
-            expected=right; rustValue=Bool; wrapperOp=try
-            case "$variant" in
-              right-owner) substituteInPlace "$variant/right.cue" --replace-fail '*"right" | "left"' '"right" | *"left"'; expected=left; rustValue=Int ;;
-              operand-owner) substituteInPlace "$variant/operand.cue" --replace-fail 'op: "try"' 'op: "group"'; wrapperOp=group ;;
-            esac
-            right="$variant/right.cue"; operand="$variant/operand.cue"
-            materialize "$variant"
-            printf '{"op":"%s","value":{"op":"group","value":{"op":"lower","field":"%s"}}}\n' "$wrapperOp" "$expected" | json > "$variant/expected.json"
-            json < "$variant/native.json" > "$variant/sorted.json"
-            cmp "$variant/expected.json" "$variant/sorted.json"
-            cue export "$right" "$operand" "$root" > "$variant/go.json"
-            json < "$variant/go.json" > "$variant/go-sorted.json"
-            cmp "$variant/expected.json" "$variant/go-sorted.json"
-            policy accepted "$selector" forward | json > "$variant/raw-policy.json"
-            place '#InstructionRightOperand' "$variant/native.json" "$variant/placed.cue"
-            operand="$variant/placed.cue"
-            policy accepted "$selector" reverse | json > "$variant/native-policy.json"
-            cmp "$variant/raw-policy.json" "$variant/native-policy.json"
-            query --slurpfile leaf "$variant/expected.json" -e '[.cases.binaryRuntime.parts[4],.cases.sum.args[1],.cases.less.args[1],.cases.lessEqual.args[1],.cases.greater.args[1],.cases.greaterEqual.args[1],.cases.notEqual.args[1],.cases.remainder.args[1],.cases.unify.parts[1].args[1]] == [range(9)|$leaf[0]]' "$variant/native-policy.json" > /dev/null
-            expected_rust "$rustValue" "$wrapperOp" > "$variant/expected.rs"
-            env -i HOME="$PWD/home" PATH=/nonexistent "$compiler" tiny.json "$variant/native-policy.json" | format > "$variant/actual.rs"
-            env -i HOME="$PWD/home" PATH=/nonexistent "$compiler" tiny.json "$variant/raw-policy.json" | format > "$variant/raw-actual.rs"
-            cmp "$variant/expected.rs" "$variant/actual.rs"
-            cmp "$variant/expected.rs" "$variant/raw-actual.rs"
-          done
-          cmp canonical/native.json ${nativeInstructionRightOperand pkgs}/right-operand.json
-          test "$(wc -c < canonical/native.json)" -eq 120
-          test "$(wc -c < canonical/go.json)" -eq 150
-          right=$originalRight; operand=$originalOperand
-          for context in "$selector" ${../../bootstrap/tests/valid/lowering-left-twice.cue} ${../../bootstrap/tests/valid/lowering-reverse.cue}; do
-            policy accepted "$context" forward | json > current.json
-            bridge=old-bridge.cue
-            policy legacy "$context" reverse | json > original.json
-            bridge=$originalBridge
-            cmp current.json original.json
-          done
-          consume_operand() { policy accepted "$selector" forward; }
-          ${instructionOperandConsumerProbe}
-          consume_core() { policy accepted "$selector" forward; }
-          ${instructionRuntimeConsumerProbe}
-          isolated eval > /dev/null
-          if isolated export > absent.json 2> absent.err; then exit 1; fi
-          test ! -s absent.json && test -s absent.err
-          for invalid in '{op:7}' '{op:"unknownInstructionOpcode",value:{op:"group",value:{op:"lower",field:"right"}}}' '{op:"try",value:{op:"group",value:{op:"lower",field:"right",extra:1}}}'; do
-            printf '%s\n' 'package bootstrap' "#InstructionRightOperand: $invalid" > invalid.cue
-            operand=invalid.cue
-            rm -f full-export-started
-            if policy accepted "$selector" forward > invalid.json 2> invalid.err; then exit 1; fi
-            test ! -s invalid.json && test -s invalid.err
-          done
-          operand=$originalOperand
-          cp "$right" raw-marked.cue
-          chmod u+w raw-marked.cue
-          printf '\n#InstructionRightOperand\n' >> raw-marked.cue
-          status=0
-          native raw-marked.cue "$operand" > unsupported.json 2> unsupported.err || status=$?
-          test "$status" -eq 2 && test ! -s unsupported.json && test -s unsupported.err
-          grep -F 'scalar projection document profile' unsupported.err
-          native "$operand" canonical/adapter.cue > recovered.json
-          cmp recovered.json canonical/native.json
-          for leaf in '[]' '["op"]' '["value","op"]' '["value","value","op"]' '["value","value","field"]'; do
-            query --argjson leaf "$leaf" 'if $leaf==[] then {} else delpaths([$leaf]) end' canonical/expected.json > missing.json
-            place '#InstructionRightOperand' missing.json missing.cue
-            isolated eval missing.cue > /dev/null
-            if isolated export missing.cue > missing.out 2> missing.err; then exit 1; fi
-            test ! -s missing.out && test -s missing.err
-          done
-          # Genuine whole-body backfill and missing Right: explicitly bypass BOTH
-          # dependent gates, keeping independent Core/Binary isolation live.
-          query -n '{op:"try",value:{op:"group",value:{op:"lower",field:"left"}}}' > left.json
-          leaf=$(query -c . left.json)
-          printf '%s\n' 'package bootstrap' '#InstructionLowering & {cases:{' \
-            "binaryRuntime:{parts:[_,_,_,_,$leaf,_]}" \
-            "sum:{args:[_,$leaf]},less:{args:[_,$leaf]},lessEqual:{args:[_,$leaf]}" \
-            "greater:{args:[_,$leaf]},greaterEqual:{args:[_,$leaf]},notEqual:{args:[_,$leaf]}" \
-            "remainder:{args:[_,$leaf]},unify:{parts:[_,{args:[_,$leaf]},_]}" '}}' > all.cue
-          policy backfill all.cue forward | json > backfill.json
-          policy missing-right all.cue reverse | json > missing-right.json
-          cmp backfill.json missing-right.json
-          query --slurpfile leaf left.json -e '[.cases.binaryRuntime.parts[4],.cases.sum.args[1],.cases.less.args[1],.cases.lessEqual.args[1],.cases.greater.args[1],.cases.greaterEqual.args[1],.cases.notEqual.args[1],.cases.remainder.args[1],.cases.unify.parts[1].args[1]] == [range(9)|$leaf[0]]' backfill.json > /dev/null
-          query -n '{op:"try",value:{op:"group",value:{op:"lower",field:([range(129)|"x"]|join(""))}}}' > long.json
-          place '#InstructionRightOperand' long.json long.cue
-          operand=long.cue
-          policy accepted "$selector" forward > long-policy.json
-          status=0
-          env -i HOME="$PWD/home" PATH=/nonexistent "$driver" long-policy.json > long.rs 2> long.err || status=$?
-          test "$status" -eq 2 && test ! -s long.rs && test -s long.err
-          grep -F 'selector must contain 1..=128 bytes' long.err
-          cp -R . "$out/evidence"
-          rm -rf "$out/evidence/home"
-          cp ${nativeInstructionRightOperandBuildClosure pkgs}/store-paths "$out/native-build-paths"
-          cp ${nativeInstructionRightOperandBuildClosure pkgs}/registration "$out/native-build-registration"
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionRightOperand pkgs).drvPath} > "$out/native-build-roots"
-        '';
+        import ./nix/instruction-right-operand-check.nix {
+          inherit
+            pkgs
+            instructionCoreConsumer
+            instructionRuntimeConsumer
+            instructionGroupInverse
+            instructionOperandConsumerProbe
+            instructionRuntimeConsumerProbe
+            ;
+          bootstrapRoot = ../../bootstrap;
+          rightOperand = instructionRightOperand pkgs;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+          defaultTrace = defaultTrace pkgs;
+          exporterSources = specSources pkgs false;
+          specExporter = specExporter pkgs;
+          nativeCodegenCore = nativeCodegenCore pkgs;
+        };
       instructionOperandCases =
         pkgs:
         import ./nix/instruction-operand-cases.nix {
@@ -3721,242 +1751,31 @@
         };
       instructionOperandCaseSources = pkgs: (instructionOperandCases pkgs).sources;
       nativeInstructionOperandCases = pkgs: (instructionOperandCases pkgs).artifact;
-      nativeInstructionOperandCasesBuildClosure = pkgs: (instructionOperandCases pkgs).buildClosure;
       nativeInstructionOperandCasesVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-operand-cases-verification" { } ''
-          set -euo pipefail
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
-            ${../../bootstrap/schema.cue} ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath}; do
-            if grep -Fx "$forbidden" ${nativeInstructionOperandCasesBuildClosure pkgs}/store-paths; then
-              echo "forbidden Group construction dependency: $forbidden" >&2; exit 1
-            fi
-          done
-          test "$(find ${instructionOperandCaseSources pkgs} -type f | wc -l)" -eq 2
-          test "$(find ${specSources pkgs false} -type f | wc -l)" -eq 10
-          mkdir -p "$out" "$PWD/probe/home"
-          cd probe
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          oracle=${pkgs.cue}/bin/cue
-          compiler=${executor pkgs}/bin/bootstrap-codegen
-          driver=${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen
-          jq=${pkgs.jq}/bin/jq
-          rustfmt=${pkgs.rustfmt}/bin/rustfmt
-          for tool in "$exporter" "$oracle" "$compiler" "$driver" "$jq" "$rustfmt"; do
-            test -f "$tool" && test -r "$tool" && test -x "$tool"
-            case "$tool" in /*) ;; *) exit 1 ;; esac
-          done
-          native() { env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$@"; }
-          cue() { env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
-          query() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" "$@"; }
-          json() { query -S .; }
-          format() { env -i HOME="$PWD/home" PATH=/nonexistent "$rustfmt" --edition 2024; }
-          place() { cue import -f -p bootstrap -l "$1:" -o "$3" "$2"; }
-          bounded() { for input in "$@"; do test "$(wc -c < "$input")" -le 65536; done; }
-          schema=${../../bootstrap/schema.cue}
-          bridge=${../../bootstrap/lowering-fragments.cue}
-          groupRoot=${instructionOperandCaseSources pkgs}/instruction-operand-cases-export.cue
-          operandRoot=${instructionOperandSources pkgs}/instruction-right-operand-export.cue
-          rightRoot=${../../bootstrap/instruction-right-field-export.cue}
-          ${instructionCoreConsumer}
-          place '#InstructionBinaryTables' ${nativeInstructionBinaryTables pkgs}/instruction-binary-tables.json binary.cue
-          # Independent complete Group expansion, never read back from a producer.
-          expected_group() {
-            query -n --arg left "$1" --arg right "$2" '
-              def wrap($f): {op:"try",value:{op:"group",value:{op:"lower",field:$f}}};
-              def call($p): {op:"call",path:$p,args:[wrap($left),wrap($right)]};
-              {leftOperand:wrap($left),cases:{
-                sum:call("runtime::sum"),less:call("runtime::less"),
-                lessEqual:call("runtime::less_equal"),greater:call("runtime::greater"),
-                greaterEqual:call("runtime::greater_equal"),notEqual:call("runtime::not_equal"),
-                remainder:call("runtime::remainder"),unify:{op:"concat",parts:[
-                  {op:"text",value:"(|_context: &mut runtime::EvaluationContext| "},
-                  call("runtime::unify"),{op:"text",value:")(_context)"}]}}}' | json
-          }
-          materialize() {
-            native "$right" "$rightRoot" > "$variant/right.json"
-            printf '%s\n' '{"field":"right"}' | json > "$variant/expected-right.json"
-            json < "$variant/right.json" > "$variant/sorted-right.json"
-            cmp "$variant/expected-right.json" "$variant/sorted-right.json"
-            cp "$operandRoot" "$variant/operand-adapter.cue"
-            chmod u+w "$variant/operand-adapter.cue"
-            printf '\n#InstructionRightField: ' >> "$variant/operand-adapter.cue"
-            cat "$variant/right.json" >> "$variant/operand-adapter.cue"
-            bounded "$right" "$rightRoot" "$operand" "$operandRoot" "$variant/right.json" "$variant/operand-adapter.cue"
-            for order in forward reverse; do
-              for repeat in first second; do
-                inputs=("$operand" "$variant/operand-adapter.cue")
-                if test "$order" = reverse; then inputs=("$variant/operand-adapter.cue" "$operand"); fi
-                native "''${inputs[@]}" > "$variant/operand-$order-$repeat.json"
-                bounded "$variant/operand-$order-$repeat.json"
-                cmp "$variant/operand-forward-first.json" "$variant/operand-$order-$repeat.json"
-              done
-            done
-            cp "$variant/operand-forward-first.json" "$variant/operand.json"
-            printf '{"op":"try","value":{"op":"group","value":{"op":"lower","field":"%s"}}}\n' "$rightField" | json > "$variant/expected-operand.json"
-            json < "$variant/operand.json" > "$variant/sorted-operand.json"
-            cmp "$variant/expected-operand.json" "$variant/sorted-operand.json"
-            cp "$groupRoot" "$variant/group-adapter.cue"
-            chmod u+w "$variant/group-adapter.cue"
-            printf '\n#InstructionRightOperand: ' >> "$variant/group-adapter.cue"
-            cat "$variant/operand.json" >> "$variant/group-adapter.cue"
-            bounded "$group" "$groupRoot" "$variant/operand.json" "$variant/group-adapter.cue"
-            for order in forward reverse; do
-              for repeat in first second; do
-                inputs=("$group" "$variant/group-adapter.cue")
-                if test "$order" = reverse; then inputs=("$variant/group-adapter.cue" "$group"); fi
-                native "''${inputs[@]}" > "$variant/$order-$repeat.json"
-                bounded "$variant/$order-$repeat.json"
-                cmp "$variant/forward-first.json" "$variant/$order-$repeat.json"
-              done
-            done
-            expected_group "$leftField" "$rightField" > "$variant/expected-group.json"
-            json < "$variant/forward-first.json" > "$variant/sorted-group.json"
-            cmp "$variant/expected-group.json" "$variant/sorted-group.json"
-            cue export "$right" "$operand" "$group" "$groupRoot" > "$variant/go-group.json"
-            json < "$variant/go-group.json" > "$variant/sorted-go-group.json"
-            cmp "$variant/expected-group.json" "$variant/sorted-go-group.json"
-          }
-          ${instructionRuntimeConsumer}
-          policy() {
-            core_gate || return
-            cue export "$schema" "$bridge" binary.cue -e '#InstructionBinaryTables' > /dev/null || return
-            cue export "$schema" "$bridge" "$right" -e '#InstructionRightField' > /dev/null || return
-            cue export "$schema" "$bridge" "$right" "$operand" -e '#InstructionRightOperand' > /dev/null || return
-            cue export "$schema" "$bridge" "$right" "$operand" "$group" -e '#InstructionOperandCases' > /dev/null || return
-            runtime_gate binary.cue || return
-            module_gate ${../../bootstrap/instruction-module-text.cue} ${../../bootstrap/instruction-module-first.cue} ${../../bootstrap/instruction-module-step.cue} || return
-            touch full-export-started
-            inputs=("$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" binary.cue
-              ${../../bootstrap/instruction-unary-tables.cue} ${../../bootstrap/instruction-module-text.cue}
-              ${../../bootstrap/instruction-module-first.cue} ${../../bootstrap/instruction-module-step.cue} "$context")
-            if test "$1" = reverse; then
-              reversed=(); for input in "''${inputs[@]}"; do reversed=("$input" "''${reversed[@]}"); done
-              inputs=("''${reversed[@]}")
-            fi
-            cue export "''${inputs[@]}"
-          }
-          expected_rust() {
-            format <<RUST
-          // Generated by bootstrap-codegen. Do not edit by hand.
-          use bootstrap_executor::{Error, runtime};
-          use serde_json::Value;
-
-          pub fn execute(input: &str) -> Result<i64, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          pub fn execute_json(input: &str) -> Result<Value, Error> {
-              let mut _context = runtime::EvaluationContext::default();
-              runtime::concrete_json(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          fn evaluate(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              _context.visit(|_context| evaluate_node(node, _context))
-          }
-
-          fn evaluate_node(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-              match runtime::kind(node)? {
-                  "sum" => runtime::sum((Ok::<_, Error>(runtime::Value::$leftValue))?, (Ok::<_, Error>(runtime::Value::$rightValue))?),
-                  kind => Err(Error::MissingRule { kind: kind.to_string() }),
-              }
-          }
-          RUST
-          }
-          printf '%s\n' '{"formatVersion":1,"rules":{"sum":{"result":{"op":"sum","left":{"op":"int"},"right":{"op":"bool"}}}}}' > tiny.json
-          for variant in canonical group-owner operand-owner; do
-            mkdir "$variant"
-            cp ${../../bootstrap/instruction-right-field.cue} "$variant/right.cue"
-            cp ${../../bootstrap/instruction-right-operand.cue} "$variant/operand.cue"
-            cp ${instructionOperandCaseSources pkgs}/instruction-operand-cases.cue "$variant/group.cue"
-            cp ${../../bootstrap/lowering.cue} "$variant/context.cue"
-            leftField=left; rightField=right; leftValue=Int; rightValue=Bool
-            case "$variant" in
-              group-owner)
-                substituteInPlace "$variant/group.cue" --replace-fail 'field: "left"' 'field: "right"'
-                leftField=right; leftValue=Bool ;;
-              operand-owner)
-                substituteInPlace "$variant/operand.cue" --replace-fail 'field: #InstructionRightField.field' 'field: "left"'
-                rightField=left; rightValue=Int ;;
-            esac
-            right="$variant/right.cue"; operand="$variant/operand.cue"; group="$variant/group.cue"; context="$variant/context.cue"
-            materialize
-            for order in forward reverse; do policy "$order" | json > "$variant/raw-$order.json"; done
-            place '#InstructionRightField' "$variant/right.json" "$variant/placed-right.cue"
-            place '#InstructionRightOperand' "$variant/operand.json" "$variant/placed-operand.cue"
-            place '#InstructionOperandCases' "$variant/forward-first.json" "$variant/placed-group.cue"
-            right="$variant/placed-right.cue"; operand="$variant/placed-operand.cue"; group="$variant/placed-group.cue"
-            for order in forward reverse; do
-              policy "$order" | json > "$variant/native-$order.json"
-              cmp "$variant/raw-forward.json" "$variant/raw-$order.json"
-              cmp "$variant/raw-forward.json" "$variant/native-$order.json"
-            done
-            # The unchanged remainder comes from the canonical control; ALL changed
-            # subtrees and the expected emitted module are independently specified.
-            query --slurpfile g "$variant/expected-group.json" --slurpfile r "$variant/expected-operand.json" \
-              '.cases += $g[0].cases | .cases.binaryRuntime.parts[2] = $g[0].leftOperand | .cases.binaryRuntime.parts[4] = $r[0]' \
-              canonical/raw-forward.json | json > "$variant/expected-policy.json"
-            cmp "$variant/expected-policy.json" "$variant/raw-forward.json"
-            expected_rust > "$variant/expected.rs"
-            for provider in raw native; do
-              env -i HOME="$PWD/home" PATH=/nonexistent "$compiler" tiny.json "$variant/$provider-forward.json" | format > "$variant/$provider-actual.rs"
-              cmp "$variant/expected.rs" "$variant/$provider-actual.rs"
-            done
-          done
-          cmp canonical/forward-first.json ${nativeInstructionOperandCases pkgs}/operand-cases.json
-          test "$(wc -c < canonical/forward-first.json)" -eq 4549
-          test "$(wc -c < canonical/go-group.json)" -eq 6821
-          json < ${jsonExports pkgs}/lowering.json > canonical/bundle.json
-          cmp canonical/bundle.json canonical/native-forward.json
-          right=canonical/placed-right.cue; operand=canonical/placed-operand.cue; group=canonical/placed-group.cue; context=canonical/context.cue
-          consume_operand() { policy forward; }
-          ${instructionGroupConsumerProbe}
-          consume_core() { policy forward; }
-          ${instructionRuntimeConsumerProbe}
-          for invalid in opcode type shape; do
-            case "$invalid" in
-              opcode) expression='.cases.sum.op = "notAnInstructionOpcode"' ;;
-              type) expression='.cases.sum.op = 7' ;;
-              shape) expression='.cases.sum.args = []' ;;
-            esac
-            query "$expression" canonical/expected-group.json > "$invalid.json"
-            place '#InstructionOperandCases' "$invalid.json" "$invalid.cue"
-            group="$invalid.cue"
-            rm -f full-export-started
-            status=0
-            policy forward > "$invalid-policy.json" 2> "$invalid.err" || status=$?
-            test "$status" -eq 1 && test ! -s "$invalid-policy.json" && test -s "$invalid.err"
-            if test "$invalid" = opcode; then test -e full-export-started; else test ! -e full-export-started; fi
-          done
-          # Raw Group must consume the SAME long R, not a selected right fixture.
-          query '.value.value.field = ([range(129)|"x"]|join(""))' canonical/expected-operand.json > long.json
-          place '#InstructionRightOperand' long.json long.cue
-          operand=long.cue; group=canonical/group.cue
-          policy forward > long-policy.json
-          status=0
-          env -i HOME="$PWD/home" PATH=/nonexistent "$driver" long-policy.json > long.rs 2> long.err || status=$?
-          test "$status" -eq 2 && test ! -s long.rs && test -s long.err
-          grep -F 'selector must contain 1..=128 bytes' long.err
-          operand=canonical/placed-operand.cue; group=canonical/placed-group.cue
-          policy reverse | json > recovered.json
-          cmp recovered.json canonical/native-forward.json
-          env -i HOME="$PWD/home" PATH=/nonexistent "$driver" recovered.json > recovered-driver.rs
-          test -s recovered-driver.rs
-          native canonical/group.cue canonical/group-adapter.cue > recovered-native.json
-          cmp recovered-native.json canonical/forward-first.json
-          cp -R . "$out/evidence"
-          rm -rf "$out/evidence/home"
-          cp ${nativeInstructionOperandCasesBuildClosure pkgs}/store-paths "$out/native-build-paths"
-          cp ${nativeInstructionOperandCasesBuildClosure pkgs}/registration "$out/native-build-registration"
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionOperandCases pkgs).drvPath} > "$out/native-build-roots"
-        '';
+        import ./nix/instruction-operand-cases-check.nix {
+          inherit
+            pkgs
+            instructionCoreConsumer
+            instructionRuntimeConsumer
+            instructionGroupConsumerProbe
+            instructionRuntimeConsumerProbe
+            ;
+          bootstrapRoot = ../../bootstrap;
+          group = instructionOperandCases pkgs;
+          operandSources = instructionOperandSources pkgs;
+          binaryTables = nativeInstructionBinaryTables pkgs;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+          defaultTrace = defaultTrace pkgs;
+          exporterSources = specSources pkgs false;
+          specExporter = specExporter pkgs;
+          nativeCodegenCore = nativeCodegenCore pkgs;
+        };
       instructionBinaryRuntime =
         pkgs:
         import ./nix/instruction-binary-runtime.nix {
@@ -3967,281 +1786,31 @@
           nativeInstructionOperandCases = nativeInstructionOperandCases pkgs;
           nativeInstructionRightOperand = nativeInstructionRightOperand pkgs;
         };
-      instructionBinaryRuntimeSources = pkgs: (instructionBinaryRuntime pkgs).sources;
       nativeInstructionBinaryRuntime = pkgs: (instructionBinaryRuntime pkgs).artifact;
-      nativeInstructionBinaryRuntimeBuildClosure = pkgs: (instructionBinaryRuntime pkgs).buildClosure;
       nativeInstructionBinaryRuntimeVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-instruction-binary-runtime-verification" { } ''
-          set -euo pipefail
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
-            ${../../bootstrap/schema.cue} ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath}; do
-            if grep -Fx "$forbidden" ${nativeInstructionBinaryRuntimeBuildClosure pkgs}/store-paths; then
-              echo "forbidden Runtime construction dependency: $forbidden" >&2; exit 1
-            fi
-          done
-          test "$(find ${instructionBinaryRuntimeSources pkgs} -type f | wc -l)" -eq 2
-          test "$(find ${specSources pkgs false} -type f | wc -l)" -eq 10
-          mkdir -p "$out" "$PWD/probe/home"
-          cd probe
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          oracle=${pkgs.cue}/bin/cue
-          compiler=${executor pkgs}/bin/bootstrap-codegen
-          driver=${nativeCodegenCore pkgs}/bin/bootstrap-lower-codegen
-          jq=${pkgs.jq}/bin/jq
-          rustfmt=${pkgs.rustfmt}/bin/rustfmt
-          for tool in "$exporter" "$oracle" "$compiler" "$driver" "$jq" "$rustfmt"; do
-            test -f "$tool" && test -r "$tool" && test -x "$tool"
-            case "$tool" in /*) ;; *) exit 1 ;; esac
-          done
-          native() { env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$@"; }
-          cue() { env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
-          query() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" "$@"; }
-          json() { query -S .; }
-          place() { cue import -f -p bootstrap -l "$1:" -o "$3" "$2"; }
-          bounded() { for input in "$@"; do test "$(wc -c < "$input")" -le 65536; done; }
-          pair() {
-            bounded "$1" "$2"
-            test "$(($(wc -c < "$1") + $(wc -c < "$2")))" -le 65536
-            for order in forward reverse; do
-              for repeat in first second; do
-                inputs=("$1" "$2")
-                if test "$order" = reverse; then inputs=("$2" "$1"); fi
-                native "''${inputs[@]}" > "$3-$order-$repeat.json"
-                bounded "$3-$order-$repeat.json"
-                cmp "$3-forward-first.json" "$3-$order-$repeat.json"
-              done
-            done
-          }
-          adapter() {
-            local target=$2
-            cp "$1" "$target"
-            chmod u+w "$target"
-            shift 2
-            for provider in "$@"; do
-              printf '\n#Instruction%s: ' "''${provider%%=*}" >> "$target"
-              cat "''${provider#*=}" >> "$target"
-            done
-          }
-          schema=${../../bootstrap/schema.cue}
-          bridge=${../../bootstrap/lowering-fragments.cue}
-          root=${instructionBinaryRuntimeSources pkgs}/instruction-binary-runtime-export.cue
-          groupRoot=${instructionOperandCaseSources pkgs}/instruction-operand-cases-export.cue
-          operandRoot=${instructionOperandSources pkgs}/instruction-right-operand-export.cue
-          rightRoot=${../../bootstrap/instruction-right-field-export.cue}
-          ${instructionCoreConsumer}
-          ${instructionModuleConsumer}
-          # Every answer below is independently specified; none seeds native input.
-          expected_runtime() {
-            query -n --arg left "$runtimeLeft" --arg right "$rightField" --arg opening "$opening" \
-              --arg difference "$differenceMethod" --arg index "$indexMethod" '
-              def wrap($f): {op:"try",value:{op:"group",value:{op:"lower",field:$f}}};
-              def text($s): {op:"text",value:$s};
-              {op:"concat",parts:[{op:"select",field:"op",cases:{
-                index:text("runtime::"+$index),difference:text("runtime::"+$difference),
-                product:text("runtime::product"),divide:text("runtime::divide"),
-                modulo:text("runtime::modulo"),quotient:text("runtime::quotient"),
-                recordIndex:text("runtime::record_index"),listIndex:text("runtime::list_index"),
-                logicalAnd:text("runtime::logical_and"),logicalOr:text("runtime::logical_or"),
-                equal:text("runtime::equal")}},text($opening),wrap($left),text(", "),wrap($right),text(")")]}' | json
-          }
-          policy() {
-            core_gate || return
-            cue export "$schema" "$bridge" "$right" -e '#InstructionRightField' > /dev/null || return
-            cue export "$schema" "$bridge" "$right" "$operand" -e '#InstructionRightOperand' > /dev/null || return
-            cue export "$schema" "$bridge" "$right" "$operand" "$group" -e '#InstructionOperandCases' > /dev/null || return
-            cue export "$schema" "$bridge" "$binary" -e '#InstructionBinaryTables' > /dev/null || return
-            cue export "$schema" "$bridge" "$right" "$operand" "$group" "$binary" "$runtime" \
-              -e '#InstructionBinaryRuntime' > /dev/null || return
-            module_gate ${../../bootstrap/instruction-module-text.cue} ${../../bootstrap/instruction-module-first.cue} ${../../bootstrap/instruction-module-step.cue} || return
-            touch full-export-started
-            inputs=("$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$binary" "$runtime"
-              ${../../bootstrap/instruction-unary-tables.cue} ${../../bootstrap/instruction-module-text.cue}
-              ${../../bootstrap/instruction-module-first.cue} ${../../bootstrap/instruction-module-step.cue}
-              ${../../bootstrap/lowering.cue})
-            if test "$1" = reverse; then
-              reversed=(); for input in "''${inputs[@]}"; do reversed=("$input" "''${reversed[@]}"); done
-              inputs=("''${reversed[@]}")
-            fi
-            cue export "''${inputs[@]}"
-          }
-          materialize() {
-            pair "$right" "$rightRoot" "$variant/right"
-            adapterPath="$variant/operand-adapter.cue"
-            adapter "$operandRoot" "$adapterPath" "RightField=$variant/right-forward-first.json"
-            pair "$operand" "$adapterPath" "$variant/operand"
-            adapterPath="$variant/group-adapter.cue"
-            adapter "$groupRoot" "$adapterPath" "RightOperand=$variant/operand-forward-first.json"
-            pair "$group" "$adapterPath" "$variant/group"
-            pair ${../../bootstrap/native-policy-package.cue} "$variant/binary-owner.cue" "$variant/binary"
-            place '#InstructionBinaryTables' "$variant/binary-forward-first.json" "$variant/binary.cue"
-            binary="$variant/binary.cue"
-            adapterPath="$variant/runtime-adapter.cue"
-            adapter "$root" "$adapterPath" "BinaryTables=$variant/binary-forward-first.json" \
-              "OperandCases=$variant/group-forward-first.json" "RightOperand=$variant/operand-forward-first.json"
-            pair "$runtime" "$adapterPath" "$variant/runtime"
-            expected_runtime > "$variant/expected-runtime.json"
-            json < "$variant/runtime-forward-first.json" > "$variant/sorted-runtime.json"
-            cmp "$variant/expected-runtime.json" "$variant/sorted-runtime.json"
-            for order in forward reverse; do
-              inputs=("$runtime" "$adapterPath")
-              if test "$order" = reverse; then inputs=("$adapterPath" "$runtime"); fi
-              cue export "''${inputs[@]}" > "$variant/go-$order.json"
-              json < "$variant/go-$order.json" > "$variant/go-sorted.json"
-              cmp "$variant/expected-runtime.json" "$variant/go-sorted.json"
-            done
-          }
-          # The unformatted module follows the ORIGINAL header/footer and statement
-          # program, including all four blank lines; rustfmt cannot erase the proof.
-          expected_rust() {
-            cat <<RUST
-          // Generated by bootstrap-codegen. Do not edit by hand.
-          use bootstrap_executor::{Error, runtime};
-          use serde_json::Value;
-
-          pub fn execute(input: &str) -> Result<i64, Error> {
-          let mut _context = runtime::EvaluationContext::default();
-          runtime::concrete(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          pub fn execute_json(input: &str) -> Result<Value, Error> {
-          let mut _context = runtime::EvaluationContext::default();
-          runtime::concrete_json(evaluate(&runtime::program(input)?, &mut _context)?)
-          }
-
-          fn evaluate(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-          _context.visit(|_context| evaluate_node(node, _context))
-          }
-
-          fn evaluate_node(node: &Value, _context: &mut runtime::EvaluationContext) -> Result<runtime::Value, Error> {
-          match runtime::kind(node)? {
-          "binary" => runtime::$differenceMethod$opening(Ok::<_, Error>(runtime::Value::$binaryLeftValue))?, (Ok::<_, Error>(runtime::Value::$rightValue))?),
-          "sum" => runtime::sum((Ok::<_, Error>(runtime::Value::$groupLeftValue))?, (Ok::<_, Error>(runtime::Value::$rightValue))?),
-          kind => Err(Error::MissingRule { kind: kind.to_string() }),
-          }
-          }
-          RUST
-          }
-          printf '%s\n' '{"formatVersion":1,"rules":{"binary":{"result":{"op":"difference","left":{"op":"int"},"right":{"op":"bool"}}},"sum":{"result":{"op":"sum","left":{"op":"int"},"right":{"op":"bool"}}}}}' > tiny.json
-          for variant in canonical runtime-punctuation runtime-left binary-method binary-keyswap group-left r-selector; do
-            mkdir "$variant"
-            cp ${../../bootstrap/instruction-right-field.cue} "$variant/right.cue"
-            cp ${../../bootstrap/instruction-right-operand.cue} "$variant/operand.cue"
-            cp ${../../bootstrap/instruction-operand-cases.cue} "$variant/group.cue"
-            cp ${../../bootstrap/instruction-binary-tables.cue} "$variant/binary-owner.cue"
-            cp ${instructionBinaryRuntimeSources pkgs}/instruction-binary-runtime.cue "$variant/runtime.cue"
-            runtimeLeft=left; groupLeft=left; rightField=right; opening='('
-            binaryLeftValue=Int; groupLeftValue=Int; rightValue=Bool
-            differenceMethod=difference; indexMethod=index
-            case "$variant" in
-              runtime-punctuation)
-                substituteInPlace "$variant/runtime.cue" --replace-fail 'value: "("' 'value: "( "'
-                opening='( ' ;;
-              runtime-left)
-                substituteInPlace "$variant/runtime.cue" --replace-fail '#InstructionOperandCases.leftOperand' '#InstructionRightOperand'
-                runtimeLeft=right; binaryLeftValue=Bool ;;
-              binary-method)
-                substituteInPlace "$variant/binary-owner.cue" --replace-fail 'difference:       "difference"' 'difference:       "sum"'
-                differenceMethod=sum ;;
-              binary-keyswap)
-                substituteInPlace "$variant/binary-owner.cue" --replace-fail 'index:       "index"' 'difference:       "index"' \
-                  --replace-fail 'difference:       "difference"' 'index:       "difference"'
-                differenceMethod=index; indexMethod=difference ;;
-              group-left)
-                substituteInPlace "$variant/group.cue" --replace-fail 'field: "left"' 'field: "right"'
-                runtimeLeft=right; groupLeft=right; binaryLeftValue=Bool; groupLeftValue=Bool ;;
-              r-selector)
-                substituteInPlace "$variant/operand.cue" --replace-fail '#InstructionRightField.field' '"left"'
-                rightField=left; rightValue=Int ;;
-            esac
-            right="$variant/right.cue"; operand="$variant/operand.cue"; group="$variant/group.cue"; runtime="$variant/runtime.cue"
-            materialize
-            for order in forward reverse; do policy "$order" | json > "$variant/raw-$order.json"; done
-            place '#InstructionRightField' "$variant/right-forward-first.json" "$variant/placed-right.cue"
-            place '#InstructionRightOperand' "$variant/operand-forward-first.json" "$variant/placed-operand.cue"
-            place '#InstructionOperandCases' "$variant/group-forward-first.json" "$variant/placed-group.cue"
-            place '#InstructionBinaryRuntime' "$variant/runtime-forward-first.json" "$variant/placed-runtime.cue"
-            right="$variant/placed-right.cue"; operand="$variant/placed-operand.cue"
-            group="$variant/placed-group.cue"; runtime="$variant/placed-runtime.cue"
-            # Preserve every unaffected sibling from the full canonical control;
-            # predict ALL changed subtrees independently, never from variant output.
-            query --slurpfile rt "$variant/expected-runtime.json" --arg l "$groupLeft" --arg r "$rightField" '
-              def wrap($f): {op:"try",value:{op:"group",value:{op:"lower",field:$f}}};
-              .cases.binaryRuntime=$rt[0] |
-              (.cases.sum,.cases.less,.cases.lessEqual,.cases.greater,.cases.greaterEqual,
-                .cases.notEqual,.cases.remainder,.cases.unify.parts[1]).args=[wrap($l),wrap($r)]' \
-              canonical/raw-forward.json | json > "$variant/expected-policy.json"
-            for order in forward reverse; do
-              policy "$order" | json > "$variant/native-$order.json"
-              cmp "$variant/expected-policy.json" "$variant/raw-$order.json"
-              cmp "$variant/expected-policy.json" "$variant/native-$order.json"
-            done
-            expected_rust > "$variant/expected-unformatted.rs"
-            if test "$variant" != canonical; then
-              if cmp -s canonical/expected-unformatted.rs "$variant/expected-unformatted.rs"; then
-                echo "unobservable Runtime source effect: $variant" >&2; exit 1
-              fi
-            fi
-            for provider in raw native; do
-              env -i HOME="$PWD/home" PATH=/nonexistent "$compiler" tiny.json "$variant/$provider-forward.json" > "$variant/$provider-unformatted.rs"
-              cmp "$variant/expected-unformatted.rs" "$variant/$provider-unformatted.rs"
-              env -i HOME="$PWD/home" PATH=/nonexistent "$rustfmt" --edition 2024 \
-                < "$variant/$provider-unformatted.rs" > "$variant/$provider-formatted.rs"
-            done
-          done
-          cmp canonical/runtime-forward-first.json ${nativeInstructionBinaryRuntime pkgs}/binary-runtime.json
-          test "$(wc -c < canonical/runtime-forward-first.json)" -eq 1652
-          test "$(wc -c < canonical/go-forward.json)" -eq 2286
-          json < ${jsonExports pkgs}/lowering.json > canonical/bundle.json
-          cmp canonical/bundle.json canonical/native-forward.json
-          right=canonical/placed-right.cue; operand=canonical/placed-operand.cue
-          group=canonical/placed-group.cue; binary=canonical/binary.cue; runtime=canonical/placed-runtime.cue
-          consume_core() { policy forward; }
-          ${instructionRuntimeConsumerProbe}
-          for invalid in opcode type shape; do
-            case "$invalid" in
-              opcode) expression='.op = "notAnInstructionOpcode"' ;;
-              type) expression='.op = 7' ;;
-              shape) expression='.parts = []' ;;
-            esac
-            query "$expression" canonical/expected-runtime.json > "$invalid.json"
-            place '#InstructionBinaryRuntime' "$invalid.json" "$invalid.cue"
-            runtime="$invalid.cue"
-            rm -f full-export-started
-            status=0
-            policy forward > "$invalid-policy.json" 2> "$invalid.err" || status=$?
-            test "$status" -eq 1 && test ! -s "$invalid-policy.json" && test -s "$invalid.err"
-            if test "$invalid" = opcode; then test -e full-export-started; else test ! -e full-export-started; fi
-          done
-          # A new long R must reach BOTH Group and Runtime: selected old DATA would
-          # conceal the dependency. Go accepts this; the REAL typed driver rejects.
-          query '.value.value.field = ([range(129)|"x"]|join(""))' canonical/operand-forward-first.json > long.json
-          place '#InstructionRightOperand' long.json long.cue
-          operand=long.cue; group=canonical/group.cue; runtime=canonical/runtime.cue
-          policy forward > long-policy.json
-          status=0
-          env -i HOME="$PWD/home" PATH=/nonexistent "$driver" long-policy.json > long.rs 2> long.err || status=$?
-          test "$status" -eq 2 && test ! -s long.rs && test -s long.err
-          grep -F 'selector must contain 1..=128 bytes' long.err
-          operand=canonical/placed-operand.cue; group=canonical/placed-group.cue; runtime=canonical/placed-runtime.cue
-          policy reverse | json > recovered.json
-          cmp recovered.json canonical/native-forward.json
-          env -i HOME="$PWD/home" PATH=/nonexistent "$driver" recovered.json > recovered-driver.rs
-          test -s recovered-driver.rs
-          native canonical/runtime.cue canonical/runtime-adapter.cue > recovered-native.json
-          cmp recovered-native.json canonical/runtime-forward-first.json
-          cp -R . "$out/evidence"
-          rm -rf "$out/evidence/home"
-          cp ${nativeInstructionBinaryRuntimeBuildClosure pkgs}/store-paths "$out/native-build-paths"
-          cp ${nativeInstructionBinaryRuntimeBuildClosure pkgs}/registration "$out/native-build-registration"
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeInstructionBinaryRuntime pkgs).drvPath} > "$out/native-build-roots"
-        '';
+        import ./nix/instruction-binary-runtime-check.nix {
+          inherit
+            pkgs
+            instructionCoreConsumer
+            instructionModuleConsumer
+            instructionRuntimeConsumerProbe
+            ;
+          bootstrapRoot = ../../bootstrap;
+          runtime = instructionBinaryRuntime pkgs;
+          groupSources = instructionOperandCaseSources pkgs;
+          operandSources = instructionOperandSources pkgs;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+          defaultTrace = defaultTrace pkgs;
+          exporterSources = specSources pkgs false;
+          specExporter = specExporter pkgs;
+          nativeCodegenCore = nativeCodegenCore pkgs;
+        };
       prattTables =
         pkgs:
         import ./nix/pratt-tables.nix {
@@ -4251,142 +1820,22 @@
         };
       prattTableSources = pkgs: (prattTables pkgs).sources;
       nativePrattTables = pkgs: (prattTables pkgs).artifact;
-      nativePrattTablesBuildClosure = pkgs: (prattTables pkgs).buildClosure;
       nativePrattTablesVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-pratt-tables-verification" { } ''
-          set -euo pipefail
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} \
-            ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath}; do
-            if grep -Fx "$forbidden" ${nativePrattTablesBuildClosure pkgs}/store-paths; then
-              echo "forbidden Pratt table construction dependency: $forbidden" >&2; exit 1
-            fi
-          done
-          test "$(find ${prattTableSources pkgs} -type f | wc -l)" -eq 2
-          test "$(find ${specSources pkgs false} -type f | wc -l)" -eq 10
-          mkdir -p "$out" "$PWD/probe/home"
-          cd probe
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          oracle=${pkgs.cue}/bin/cue
-          codegen=${executor pkgs}/bin/bootstrap-pratt-codegen
-          jq=${pkgs.jq}/bin/jq
-          rustfmt=${pkgs.rustfmt}/bin/rustfmt
-          for binary in "$exporter" "$oracle" "$codegen" "$jq" "$rustfmt"; do
-            test -r "$binary" && test -x "$binary"
-            case "$binary" in /*) ;; *) exit 1 ;; esac
-          done
-          native() { env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" native-policy-package.cue "$1"; }
-          cue() { env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
-          json() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -S .; }
-          format() { env -i HOME="$PWD/home" PATH=/nonexistent "$rustfmt" --edition 2024; }
-          generate() { env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" "$@" | format; }
-          schema=${../../bootstrap/schema.cue}
-          bridge=${../../bootstrap/pratt-lowering-fragments.cue}
-          selector=${../../bootstrap/pratt-lowering.cue}
-          cp ${prattTableSources pkgs}/*.cue .
-          body=${../../bootstrap/pratt-lowering-body.cue}
-          add=${../../bootstrap/pratt-add-policy.cue}
-          raw() { cue export "$schema" "$bridge" "$selector" "$body" "$add" pratt-lowering-tables.cue "$@"; }
-          complete() { cue export "$schema" "$bridge" "$selector" "$body" "$add" "$@"; }
-          native pratt-lowering-tables.cue > tables.json
-          cmp tables.json ${nativePrattTables pkgs}/pratt-lowering-tables.json
-          cue export native-policy-package.cue pratt-lowering-tables.cue | json > oracle-tables.json
-          cmp tables.json oracle-tables.json
-          raw | json > raw.json
-          complete tables.json | json > complete.json
-          cmp raw.json complete.json
-          cmp complete.json ${jsonExports pkgs}/pratt-lowering.json
-          for control in ${prattNames}; do
-            generate ${jsonExports pkgs}/"$control.json" complete.json > control.rs
-            cmp control.rs ${../../bootstrap/generated}/"$(basename "$control").rs"
-          done
-          override=${../../bootstrap/tests/valid/pratt-lowering-no-increment.cue}
-          raw "$override" | json > raw-override.json
-          complete tables.json "$override" | json > override.json
-          cmp raw-override.json override.json
-          cmp override.json ${jsonExports pkgs}/tests/valid/pratt-lowering-no-increment.json
-          generate ${jsonExports pkgs}/pratt.json override.json > override.rs
-          cmp override.rs ${../../bootstrap/generated/pratt-no-increment.rs}
-          no_export() {
-            if complete "$@" > failed.json 2> failed.err; then exit 1; fi
-            test ! -s failed.json && test -s failed.err
-          }
-          no_export
-          grep -F 'incomplete value' failed.err
-          cue eval "$schema" "$bridge" "$selector" "$body" "$add" > /dev/null
-          env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -c \
-            '([.aliases | keys[] | ["aliases", .]] + [.cases | keys[] | ["cases", .]])[]' tables.json > slots
-          test "$(wc -l < slots)" -eq 9
-          while read -r slot; do
-            env -i HOME="$PWD/home" PATH=/nonexistent "$jq" --argjson slot "$slot" 'delpaths([$slot])' tables.json > missing.json
-            no_export missing.json
-            grep -F 'incomplete value' failed.err
-            cue eval "$schema" "$bridge" "$selector" "$body" "$add" missing.json > /dev/null
-          done < slots
-          printf '%s\n' '{"formatVersion":1,"body":[{"op":"scanSelector"},{"op":"parseGroup","minimum":{"op":"integer","value":0}}]}' > tiny.json
-          # Each variant changes raw source, native DATA and the real compiler's
-          # COMPLETE output, predicted independently rather than captured.
-          for variant in key method template; do
-            group=parse_group; scan=scan_selector
-            case "$variant" in
-              key) substitute pratt-lowering-tables.cue variant.cue --replace-fail 'parseGroup:' 'temporaryKey:' --replace-fail 'parseNot:' 'parseGroup:' --replace-fail 'temporaryKey:' 'parseNot:'; group=parse_not ;;
-              method) substitute pratt-lowering-tables.cue variant.cue --replace-fail '"parse_group"' '"parse_group_changed"'; group=parse_group_changed ;;
-              template) substitute pratt-lowering-tables.cue variant.cue --replace-fail 'value: method' 'value: "table_template"'; group=table_template; scan=table_template ;;
-            esac
-            native variant.cue > variant.json
-            if cmp -s variant.json tables.json; then exit 1; fi
-            complete variant.json | json > variant-policy.json
-            complete variant.cue | json > variant-raw.json
-            cmp variant-policy.json variant-raw.json
-            generate tiny.json variant-policy.json > "$variant.rs"
-            format > "$variant-expected.rs" <<RUST
-          // Generated by bootstrap-pratt-codegen. Do not edit by hand.
-          use crate::parser::{Error, Frame};
-          pub fn execute(_frame: &mut Frame<'_, '_>) -> Result<(), Error> {
-              _frame.step()?;
-              _frame.$scan()?;
-              _frame.step()?;
-              _frame.$group(0u8)?;
-              Ok(())
-          }
-          RUST
-            cmp "$variant.rs" "$variant-expected.rs"
-          done
-          substitute pratt-lowering-tables.cue invalid.cue --replace-fail 'value: method' 'value: int'
-          if native invalid.cue > invalid.json 2> invalid.err; then exit 1; fi
-          test ! -s invalid.json && test -s invalid.err
-          for invalid in opcode shape unbound; do
-            case "$invalid" in
-              opcode) substitute pratt-lowering-tables.cue invalid.cue --replace-fail 'op: "text", value: method' 'op: "unknownTableOp", value: method' ;;
-              shape) substitute pratt-lowering-tables.cue invalid.cue --replace-fail 'value: method' 'value: true' ;;
-              unbound) substitute pratt-lowering-tables.cue invalid.cue --replace-fail 'op: "text", value: method' 'op: "get", "name": method' ;;
-            esac
-            native invalid.cue > invalid.json
-            if test "$invalid" = unbound; then complete invalid.json > schema-valid.json
-            else no_export invalid.json; cp failed.err "$out/$invalid-schema.err"; fi
-            # Replace only these cases in a known COMPLETE policy, so absence of
-            # formatVersion or other required slots cannot fake typed rejection.
-            env -i HOME="$PWD/home" PATH=/nonexistent "$jq" --slurpfile m invalid.json '.cases.selectorAction=$m[0].cases.selectorAction | .cases.parseMinimum=$m[0].cases.parseMinimum' complete.json > malformed.json
-            if env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" tiny.json malformed.json > invalid.rs 2> invalid.err; then exit 1; fi
-            test ! -s invalid.rs && test -s invalid.err
-            case "$invalid" in
-              opcode) grep -F 'unknown variant `unknownTableOp`' invalid.err ;;
-              shape) grep -F 'invalid type: boolean `true`, expected a string' invalid.err ;;
-              unbound) grep -F 'unknown binding' invalid.err ;;
-            esac
-            cp invalid.err "$out/$invalid-typed.err"
-          done
-          cp tables.json complete.json override.json *-expected.rs key.rs method.rs template.rs "$out/"
-          cp ${nativePrattTablesBuildClosure pkgs}/store-paths "$out/native-build-paths"
-          cp ${nativePrattTablesBuildClosure pkgs}/registration "$out/native-build-registration"
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativePrattTables pkgs).drvPath} > "$out/native-build-roots"
-        '';
+        import ./nix/pratt-tables-check.nix {
+          inherit pkgs prattNames;
+          bootstrapRoot = ../../bootstrap;
+          tables = prattTables pkgs;
+          specExporter = specExporter pkgs;
+          exporterSources = specSources pkgs false;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+          defaultTrace = defaultTrace pkgs;
+        };
       scanLoweringPolicy =
         pkgs:
         import ./nix/scan-lowering-policy.nix {
@@ -4661,40 +2110,17 @@
           pratt-minima-runtime-slice = prattMinimaRuntime pkgs "slice";
           native-pratt-tables = nativePrattTablesVerification pkgs;
           native-pratt-lowering-policy = nativePrattLoweringPolicyVerification pkgs;
-          native-pratt-profile-policies =
-            let
-              sources = pkgs.lib.fileset.toSource {
-                root = ../../bootstrap;
-                fileset = pkgs.lib.fileset.unions [
-                  ../../bootstrap/compose-policy.jq
-                  ../../bootstrap/native-policy-package.cue
-                  ../../bootstrap/schema.cue
-                  ../../bootstrap/pratt-profile-oracle.cue
-                  ../../bootstrap/file-pratt-lowering.cue
-                  ../../bootstrap/vet-pratt-lowering.cue
-                ];
-              };
-            in
-            pkgs.runCommand "cuestacean-pratt-profile-verification" { } ''
-              set -euo pipefail
-              schema=${../../bootstrap/schema.cue}
-              gate=${../../bootstrap/pratt-profile-oracle.cue}
-              base=${nativePrattLoweringPolicy pkgs}/pratt-lowering.json
-              verify() {
-                local owner=$1 assembled=$2
-                ${pkgs.cue}/bin/cue export "$schema" "$gate" "$owner" "$base" > first.json
-                ${pkgs.cue}/bin/cue export "$base" "$owner" "$gate" "$schema" > reverse.json
-                cmp "$assembled" first.json
-                ${pkgs.jq}/bin/jq --indent 4 -S . reverse.json > reverse-sorted.json
-                cmp "$assembled" reverse-sorted.json
-              }
-              verify ${../../bootstrap/file-pratt-lowering.cue} ${nativePrattProfilePolicy pkgs "file"}/file-pratt-lowering.json
-              verify ${../../bootstrap/vet-pratt-lowering.cue} ${nativePrattProfilePolicy pkgs "vet"}/vet-pratt-lowering.json
-              ${pkgs.bash}/bin/bash ${./test-pratt-profile-overlays.sh} \
-                ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq ${specExporter pkgs}/bin/cuestacean-spec-export \
-                ${nativePrattCodegen pkgs}/bin/bootstrap-pratt-codegen \
-                "$base" ${sources} ${jsonExports pkgs}/file-pratt.json ${jsonExports pkgs}/vet-primary.json "$out"
-            '';
+          native-pratt-profile-policies = import ./nix/pratt-profile-check.nix {
+            inherit pkgs;
+            bootstrapRoot = ../../bootstrap;
+            testScript = ./test-pratt-profile-overlays.sh;
+            loweringPolicy = nativePrattLoweringPolicy pkgs;
+            fileProfile = nativePrattProfilePolicy pkgs "file";
+            vetProfile = nativePrattProfilePolicy pkgs "vet";
+            specExporter = specExporter pkgs;
+            prattCodegen = nativePrattCodegen pkgs;
+            jsonExports = jsonExports pkgs;
+          };
           native-codegen-core = nativeCoreVerification pkgs;
           native-scan-codegen = nativeScannerVerification pkgs;
           native-unify-codegen = nativeUnifierVerification pkgs;

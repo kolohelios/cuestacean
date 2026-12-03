@@ -62,7 +62,9 @@ so tests use fresh build inputs.
   [`nix/unify-lowering-policy-check.nix`](nix/unify-lowering-policy-check.nix)
   runs those comparisons, closure exclusions, and negative and mutation checks.
 - [`nix/pratt-lowering-policy.nix`](nix/pratt-lowering-policy.nix) constructs
-  canonical Pratt policy DATA and the file/vet overlays. Each overlay keeps its
+  canonical Pratt policy DATA and the file/vet overlays.
+  [`nix/pratt-profile-check.nix`](nix/pratt-profile-check.nix) verifies both
+  overlays against the independent Go oracle. Each overlay keeps its
   own two-file source set. [`nix/pratt-lowering-policy-check.nix`](nix/pratt-lowering-policy-check.nix)
   separately verifies the canonical policy, raw override, and source mutations.
 - [`nix/scan-lowering-policy.nix`](nix/scan-lowering-policy.nix) assembles
@@ -85,6 +87,9 @@ so tests use fresh build inputs.
   bounded composition helper is also used by the separate verifier.
   [`nix/instruction-lowering-policy-check.nix`](nix/instruction-lowering-policy-check.nix)
   checks the producer closure and runs the canonical Go comparison and independent proof.
+  [`nix/instruction-canonical-checks.nix`](nix/instruction-canonical-checks.nix)
+  runs the verification-only publication probes and compares the exact gate
+  arguments without changing the production consumer.
   [`nix/instruction-policy-expectations.nix`](nix/instruction-policy-expectations.nix)
   defines the complete expected policy and emitted Rust for that proof.
   [`nix/instruction-policy-rebuild.nix`](nix/instruction-policy-rebuild.nix)
@@ -99,18 +104,137 @@ so tests use fresh build inputs.
   checks provider omissions, typed rejection, and recovery.
   [`nix/instruction-tables.nix`](nix/instruction-tables.nix) retains the
   binary and unary table producers as separate source cuts and derivations.
+  [`nix/instruction-binary-tables-oracle.nix`](nix/instruction-binary-tables-oracle.nix)
+  defines the binary verifier's Go routes and gates each table provider before
+  full policy export. [`nix/instruction-binary-tables-mutations.nix`](nix/instruction-binary-tables-mutations.nix)
+  checks key, method, and affix source mutations against independently predicted Rust.
+  [`nix/instruction-binary-tables-gates.nix`](nix/instruction-binary-tables-gates.nix)
+  checks raw refinement, provider completeness and gate ordering, and typed rejection.
+  [`nix/instruction-binary-tables-check.nix`](nix/instruction-binary-tables-check.nix)
+  runs these checks, compares the independent expected tree and Rust baselines,
+  and checks the producer's build closure.
+  [`nix/instruction-unary-tables-oracle.nix`](nix/instruction-unary-tables-oracle.nix)
+  compares the native unary tables against the independent Go route and runs
+  the provider probes. [`nix/instruction-unary-tables-controls.nix`](nix/instruction-unary-tables-controls.nix)
+  retains the independent source-mutation and schema and compiler rejection checks.
+  [`nix/instruction-unary-tables-check.nix`](nix/instruction-unary-tables-check.nix)
+  runs these checks, compares generated baselines, and checks required slots and
+  the native producer's build closure.
   [`nix/instruction-module.nix`](nix/instruction-module.nix) assembles the
   module from the independent text and control artifacts defined in
-  [`nix/instruction-module-inputs.nix`](nix/instruction-module-inputs.nix), while
+  [`nix/instruction-module-inputs.nix`](nix/instruction-module-inputs.nix).
+  [`nix/instruction-module-controls-oracle.nix`](nix/instruction-module-controls-oracle.nix)
+  defines the controls verifier's raw and selected Go routes and provider gates.
+  [`nix/instruction-module-controls-rejection-checks.nix`](nix/instruction-module-controls-rejection-checks.nix)
+  checks missing providers and opcode slots, and rejects malformed controls.
+  [`nix/instruction-module-controls-mutations.nix`](nix/instruction-module-controls-mutations.nix)
+  compares all four cursor states and control-source mutations against
+  independently specified Rust.
+  [`nix/instruction-module-controls-check.nix`](nix/instruction-module-controls-check.nix)
+  runs these checks, compares canonical and reversed exports and generated
+  Rust baselines, and records the producer's build closure.
+  [`nix/instruction-module-text-oracle.nix`](nix/instruction-module-text-oracle.nix)
+  defines the text verifier's raw and materialized Go routes and provider gates.
+  [`nix/instruction-module-text-rejection-checks.nix`](nix/instruction-module-text-rejection-checks.nix)
+  distinguishes missing or incomplete text from schema conflicts, and
+  [`nix/instruction-module-text-mutations.nix`](nix/instruction-module-text-mutations.nix)
+  checks header and footer mutations against independently specified Rust.
+  [`nix/instruction-module-text-check.nix`](nix/instruction-module-text-check.nix)
+  compares canonical and reversed exports and generated Rust baselines, and
+  records the producer's build closure.
   [`nix/instruction-core-cases.nix`](nix/instruction-core-cases.nix) preserves
   the independent two-file core case producer.
+  [`nix/instruction-module-oracle.nix`](nix/instruction-module-oracle.nix)
+  defines the module verifier's Go export routes and provider placement.
+  [`nix/instruction-module-materialize.nix`](nix/instruction-module-materialize.nix)
+  defines independent module and Rust expectations and checks bounded
+  whole-provider materialization in both input orders.
+  [`nix/instruction-module-mutations.nix`](nix/instruction-module-mutations.nix)
+  checks module and provider mutations against complete policy comparisons
+  and exact unformatted Rust expectations.
+  [`nix/instruction-module-canonical-checks.nix`](nix/instruction-module-canonical-checks.nix)
+  verifies the zero-argument canonical consumer and the exact arguments to
+  every gate and the full export.
+  [`nix/instruction-module-rejection-checks.nix`](nix/instruction-module-rejection-checks.nix)
+  checks missing providers and phase-specific rejection, including the
+  verification-only backfill witness and recovery through the canonical route.
+  [`nix/instruction-module-check.nix`](nix/instruction-module-check.nix)
+  runs these checks, compares canonical artifacts, and records the producer's
+  build closure.
+  [`nix/instruction-core-cases-oracle.nix`](nix/instruction-core-cases-oracle.nix)
+  defines the verifier's Go export route and its provider gates.
+  [`nix/instruction-core-cases-shape-checks.nix`](nix/instruction-core-cases-shape-checks.nix)
+  owns the independent expected tree and completeness and shape checks.
+  [`nix/instruction-core-cases-controls.nix`](nix/instruction-core-cases-controls.nix)
+  preserves the gate-bypass witness, cursor contexts, typed rejection, and
+  independent Rust expectations for source mutations.
+  [`nix/instruction-core-cases-check.nix`](nix/instruction-core-cases-check.nix)
+  runs those controls, compares generated baselines, and records the producer's
+  build closure.
   [`nix/instruction-operand-cases.nix`](nix/instruction-operand-cases.nix) and
   [`nix/instruction-binary-runtime.nix`](nix/instruction-binary-runtime.nix)
   retain their separate source sets and bounded adapters for native inputs.
+  [`nix/instruction-binary-runtime-oracle.nix`](nix/instruction-binary-runtime-oracle.nix)
+  defines the binary-runtime verifier's Go export routes and isolated provider gates.
+  [`nix/instruction-binary-runtime-materialize.nix`](nix/instruction-binary-runtime-materialize.nix)
+  compares bounded whole-provider materialization and both Go input orders
+  against an independent runtime expectation.
+  [`nix/instruction-binary-runtime-mutations.nix`](nix/instruction-binary-runtime-mutations.nix)
+  checks owner mutations against independent policy subtrees and exact
+  unformatted Rust output.
+  [`nix/instruction-binary-runtime-rejection-checks.nix`](nix/instruction-binary-runtime-rejection-checks.nix)
+  checks where invalid inputs are rejected and verifies recovery through the
+  Go, typed compiler, and native exporter routes.
+  [`nix/instruction-binary-runtime-check.nix`](nix/instruction-binary-runtime-check.nix)
+  runs these checks, compares canonical outputs, and records the producer's
+  build closure.
+  [`nix/instruction-operand-cases-oracle.nix`](nix/instruction-operand-cases-oracle.nix)
+  defines the operand-cases verifier's Go export routes and isolated provider gates.
+  [`nix/instruction-operand-cases-materialize.nix`](nix/instruction-operand-cases-materialize.nix)
+  checks bounded whole-provider materialization against an independent Group
+  expectation and the Go oracle.
+  [`nix/instruction-operand-cases-mutations.nix`](nix/instruction-operand-cases-mutations.nix)
+  compares raw and materialized owner mutations and checks independently
+  predicted Rust output.
+  [`nix/instruction-operand-cases-rejection-checks.nix`](nix/instruction-operand-cases-rejection-checks.nix)
+  checks which phase rejects invalid inputs and verifies recovery through the
+  Go, typed compiler, and native exporter routes.
+  [`nix/instruction-operand-cases-check.nix`](nix/instruction-operand-cases-check.nix)
+  runs these checks, compares canonical outputs, and records the producer's
+  build closure.
   [`nix/instruction-right-field.nix`](nix/instruction-right-field.nix) exports
   the field DATA used by [`nix/instruction-right-operand.nix`](nix/instruction-right-operand.nix).
+  [`nix/instruction-right-operand-oracle.nix`](nix/instruction-right-operand-oracle.nix)
+  defines the operand verifier's accepted, counterfactual, and legacy Go routes.
+  [`nix/instruction-right-operand-materialize.nix`](nix/instruction-right-operand-materialize.nix)
+  reconstructs the legacy source for comparison and verifies that the native
+  adapter retains the whole Right value.
+  [`nix/instruction-right-operand-mutations.nix`](nix/instruction-right-operand-mutations.nix)
+  compares raw and materialized owner mutations against independent JSON and
+  Rust expectations.
+  [`nix/instruction-right-operand-rejection-checks.nix`](nix/instruction-right-operand-rejection-checks.nix)
+  preserves isolated rejection, recovery, and the verification-only whole-body
+  backfill witness.
+  [`nix/instruction-right-operand-check.nix`](nix/instruction-right-operand-check.nix)
+  runs these checks, compares legacy policy output, and records the producer's
+  build closure.
+  [`nix/instruction-right-field-oracle.nix`](nix/instruction-right-field-oracle.nix)
+  defines the right-field verifier's Go routes and isolated provider gates.
+  [`nix/instruction-right-field-expectations.nix`](nix/instruction-right-field-expectations.nix)
+  defines the independent nine-site inventory and complete Rust expectations.
+  [`nix/instruction-right-field-mutations.nix`](nix/instruction-right-field-mutations.nix)
+  checks source mutations and raw refinements in both input orders.
+  [`nix/instruction-right-field-rejection-checks.nix`](nix/instruction-right-field-rejection-checks.nix)
+  preserves the verification-only bypass witness and tests rejection at the
+  isolated provider gate, full schema, and typed compiler.
+  [`nix/instruction-right-field-check.nix`](nix/instruction-right-field-check.nix)
+  runs these checks, compares generated baselines, and records the producer's
+  build closure.
   [`nix/pratt-tables.nix`](nix/pratt-tables.nix) supplies the independent
-  two-file Pratt table export.
+  two-file Pratt table export. [`nix/pratt-tables-oracle.nix`](nix/pratt-tables-oracle.nix)
+  compares raw and materialized table routes, including the no-increment override.
+  [`nix/pratt-tables-check.nix`](nix/pratt-tables-check.nix) runs those comparisons,
+  closure checks, required-slot checks, and source mutation and rejection tests.
 - `exports` assembles build-only JSON. Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,
