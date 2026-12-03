@@ -72,12 +72,31 @@ so tests use fresh build inputs.
   [`nix/scan-lowering-policy-check.nix`](nix/scan-lowering-policy-check.nix).
 - [`nix/ast-lowering-policy.nix`](nix/ast-lowering-policy.nix) composes
   the native AST body and integer policy DATA without consuming raw override
-  or verifier inputs.
+  or verifier inputs. [`nix/ast-lowering-policy-check.nix`](nix/ast-lowering-policy-check.nix)
+  separately checks both routes, source mutations, and the build closure.
 - [`nix/meta-lowering-policy.nix`](nix/meta-lowering-policy.nix) composes
   the native meta body and both alias modules, with a separate build closure.
+  [`nix/meta-policy-oracle.nix`](nix/meta-policy-oracle.nix) checks the canonical
+  and raw policy routes and the missing-provider cases.
+  [`nix/meta-lowering-policy-check.nix`](nix/meta-lowering-policy-check.nix)
+  runs those comparisons, mutation and rejection tests, and closure checks.
 - [`nix/instruction-lowering-policy.nix`](nix/instruction-lowering-policy.nix)
   assembles the canonical instruction policy from its native providers. Its
   bounded composition helper is also used by the separate verifier.
+  [`nix/instruction-lowering-policy-check.nix`](nix/instruction-lowering-policy-check.nix)
+  checks the producer closure and runs the canonical Go comparison and independent proof.
+  [`nix/instruction-policy-expectations.nix`](nix/instruction-policy-expectations.nix)
+  defines the complete expected policy and emitted Rust for that proof.
+  [`nix/instruction-policy-rebuild.nix`](nix/instruction-policy-rebuild.nix)
+  rebuilds both policy routes from staged sources for comparison.
+  [`nix/instruction-policy-mutations.nix`](nix/instruction-policy-mutations.nix)
+  runs the source variants and checks complete policy and emitted Rust outputs.
+  [`nix/instruction-policy-composition-checks.nix`](nix/instruction-policy-composition-checks.nix)
+  checks every composition order and association, plus failure and recovery.
+  [`nix/instruction-policy-context-checks.nix`](nix/instruction-policy-context-checks.nix)
+  checks raw refinement, required slots, and compiler protocol failures.
+  [`nix/instruction-policy-rejection-checks.nix`](nix/instruction-policy-rejection-checks.nix)
+  checks provider omissions, typed rejection, and recovery.
   [`nix/instruction-tables.nix`](nix/instruction-tables.nix) retains the
   binary and unary table producers as separate source cuts and derivations.
   [`nix/instruction-module.nix`](nix/instruction-module.nix) assembles the
