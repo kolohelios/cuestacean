@@ -241,6 +241,9 @@ so tests use fresh build inputs.
   Go consumer, places native DATA, and loads the existing provider scripts.
   [`nix/bootstrap-export-native-copies.nix`](nix/bootstrap-export-native-copies.nix)
   routes canonical policies and builder artifacts directly into the bundle.
+  [`nix/bootstrap-export-fixture-selection.nix`](nix/bootstrap-export-fixture-selection.nix)
+  selects the schema and fragments for each Go fixture and copies the native
+  file and vet Pratt overlays.
   Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,
