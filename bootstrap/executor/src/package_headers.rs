@@ -339,16 +339,7 @@ fn import_spec(
     Ok(())
 }
 
-/// Parse a required package and zero or more single/grouped import declarations.
-/// Declarations end at LF or EOF; grouped specs use LF or commas. Comments are
-/// `//` only. Effective aliases must be unique across the file. At most
-/// MAX_IMPORTS imports and MAX_HEADER_BYTES consumed prefix bytes are admitted.
-///
-/// `body_offset` points to the first nontrivia byte after these declarations,
-/// or source.len(). The remaining source is completely opaque, with no body
-/// validation, size limit, declaration search or expression preprocessing.
-pub fn parse_header(source: &str) -> Result<Header, Error> {
-    let mut c = Cursor::new(source);
+fn package_clause<'a>(c: &mut Cursor<'a>) -> Result<&'a str, Error> {
     c.trivia()?;
     if !c.keyword(b"package") {
         return Err(c.error("expected package declaration"));
@@ -361,8 +352,38 @@ pub fn parse_header(source: &str) -> Result<Header, Error> {
     if c.offset == start {
         return Err(c.error("expected trivia after package keyword"));
     }
-    let package = c.name()?.to_owned();
+    let package = c.name()?;
     c.declaration_end()?;
+    Ok(package)
+}
+
+/// Classify a potential ancestor file without parsing its imports or body.
+pub(crate) fn ancestor_package_name(source: &str) -> Result<Option<&str>, Error> {
+    let mut c = Cursor::new(source);
+    c.trivia()?;
+    if c.rest().starts_with(b"package") {
+        return package_clause(&mut c).map(Some);
+    }
+    // An identifier other than `package` in the first token position cannot
+    // introduce a package clause. Don't skip leading attributes or try to
+    // recover from an unrecognized prefix: either could conceal membership.
+    if c.peek().is_none() || c.peek().is_some_and(|byte| byte.is_ascii_alphabetic()) {
+        return Ok(None);
+    }
+    Err(c.error("unsupported ancestor package prefix"))
+}
+
+/// Parse a required package and zero or more single/grouped import declarations.
+/// Declarations end at LF or EOF; grouped specs use LF or commas. Comments are
+/// `//` only. Effective aliases must be unique across the file. At most
+/// MAX_IMPORTS imports and MAX_HEADER_BYTES consumed prefix bytes are admitted.
+///
+/// `body_offset` points to the first nontrivia byte after these declarations,
+/// or source.len(). The remaining source is completely opaque, with no body
+/// validation, size limit, declaration search or expression preprocessing.
+pub fn parse_header(source: &str) -> Result<Header, Error> {
+    let mut c = Cursor::new(source);
+    let package = package_clause(&mut c)?.to_owned();
     let mut imports = Vec::new();
     let mut aliases = BTreeSet::new();
     loop {

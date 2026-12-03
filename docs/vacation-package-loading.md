@@ -6,14 +6,13 @@ JSON and silent vet success for City and Coast, and checks seven rejection cases
 
 ## Source discovery boundary
 
-The native `package_sources` module inventories one directory inside the nearest
-local module, starting from an explicit working directory. Loading `.` from a
-package directory and loading its relative path from the module root return the
-same files. Source buffers remain separate, in deterministic filename order;
-module metadata is returned as source, not interpreted. This layer neither
-concatenates source nor discards sibling files. It does no import resolution,
-package selection by declaration, evaluation, or I/O beyond local source
-inventory. No CLI invocation selects it yet.
+Package `export` and `vet` inventory the target directory inside the nearest
+local module. Loading `.` from a package directory and loading its relative
+path from the module root select the same files. Discovery skips directories,
+files beginning with `.` or `_`, non-`.cue` files, and `*_test.cue` and
+`*_tool.cue`. Explicit file operands do not use this filter. Eligible source
+entries and module markers must be regular, non-symlink files. Source buffers
+remain separate, in deterministic filename order.
 
 ## Declaration boundary
 
@@ -22,6 +21,19 @@ package/import header. It requires one package name across the directory, keeps
 aliases local to their declaring file, and returns the original buffers plus
 body offsets. It does not parse or rewrite those bodies. Malformed declarations
 report their source path and byte location rather than dropping a file.
+
+For each entry or imported package, preparation also checks eligible files in
+parent directories up to and including the module root, nearest first. It
+rejects same-package ancestor files as unsupported rather than evaluating only
+the target's files. An ancestor file with a recognized different package name
+is ignored without parsing its imports or body. Empty or comment-only files,
+and files beginning with an ASCII letter but not the `package` prefix, are
+classified as anonymous and ignored. Other unrecognized prefixes (including
+leading attributes) fail closed. Discovery never inspects directories
+above the module root. The 4,096 directory entries, 256 source files, and 8 MiB
+of reads (including module metadata) are shared across the target and ancestor
+checks for each package, with the existing 1 MiB per-file and 128 ancestor-probe
+limits.
 
 The bounded profile accepts `module: "path@vN"` (or a domain-qualified
 `module: "path"` with implicit `@v0`) and `language: version:

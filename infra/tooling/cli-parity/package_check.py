@@ -67,6 +67,56 @@ def check(rust, cue):
                     b"expected canonical language vX.Y.Z" in proc.stderr, proc)
         language("v0.14.0")
 
+        package_invocations = (
+            (root, ("export", "./trip"), ("vet", "-c", "./trip")),
+            (package, ("export",), ("vet",)),
+        )
+
+        def package_outcome(result, args, output, rejection=None):
+            if rejection:
+                require(result.returncode != 0 and not result.stdout and
+                        all(marker in result.stderr for marker in rejection), result)
+            elif args[0] == "export":
+                require(result.returncode == 0 and not result.stderr and
+                        json.loads(result.stdout) == output, result)
+            else:
+                require((result.returncode, result.stdout, result.stderr) == (0, b"", b""), result)
+
+        policy = root / "policy.cue"
+        for name in ("trip", "other"):
+            policy.write_text(f"package {name}\nnights: >=3\n", encoding="utf-8")
+            for cwd, export, vet in package_invocations:
+                for tool in (rust, cue):
+                    rejection = None
+                    if name == "trip":
+                        rejection = ((b"unsupported ancestor source for package trip", b"policy.cue")
+                                     if tool == rust else (b"nights", b"out of bound", b"policy.cue"))
+                    for args in (export, vet):
+                        package_outcome(run(tool, cwd, *args), args, expected, rejection)
+        policy.unlink()
+
+        for filename in ("features_test.cue", "features_tool.cue", "features.cue"):
+            feature = package / filename
+            ordinary = filename == "features.cue"
+            for field in ("debug: true", "nights: 9"):
+                feature.write_text(f"package trip\n{field}\n", encoding="utf-8")
+                conflict = ordinary and field == "nights: 9"
+                output = dict(expected, debug=True) if ordinary else expected
+                for cwd, export, vet in package_invocations:
+                    for tool in (rust, cue):
+                        rejection = None
+                        if conflict:
+                            rejection = ((b"conflicting integer values 2 and 9",) if tool == rust
+                                         else (b"conflict", b"nights"))
+                        for args in (export, vet):
+                            package_outcome(run(tool, cwd, *args), args, output, rejection)
+            if not ordinary:
+                # Preserve the native explicit-file profile; this isn't a parity claim.
+                feature.write_text("debug: true\n", encoding="utf-8")
+                args = ("export", filename)
+                package_outcome(run(rust, package, *args), args, {"debug": True})
+            feature.unlink()
+
         for left, right in ((2, 3), (3, 2)):
             (package / "a.cue").write_text(f"package trip\nnights: {left}\n", encoding="utf-8")
             (package / "b.cue").write_text(f"package trip\nnights: {right}\n", encoding="utf-8")
