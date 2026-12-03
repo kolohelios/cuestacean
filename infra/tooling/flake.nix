@@ -4875,171 +4875,22 @@
           bootstrapRoot = ../../bootstrap;
           specExporter = specExporter pkgs;
         };
-      scanLoweringPolicySources = pkgs: (scanLoweringPolicy pkgs).sources;
-      scanPolicyComposition = pkgs: (scanLoweringPolicy pkgs).composition;
       nativeScanLoweringPolicy = pkgs: (scanLoweringPolicy pkgs).artifact;
-      nativeScanLoweringPolicyBuildClosure = pkgs: (scanLoweringPolicy pkgs).buildClosure;
       nativeScanLoweringPolicyVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-scan-lowering-policy-verification" { } ''
-          set -euo pipefail
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} \
-            ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath}; do
-            if grep -Fx "$forbidden" ${nativeScanLoweringPolicyBuildClosure pkgs}/store-paths; then
-              echo "forbidden scanner construction dependency: $forbidden" >&2; exit 1
-            fi
-          done
-          mkdir -p "$out" "$PWD/probe/home"
-          cd probe
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          oracle=${pkgs.cue}/bin/cue
-          codegen=${executor pkgs}/bin/bootstrap-scan-codegen
-          jq=${pkgs.jq}/bin/jq
-          rustfmt=${pkgs.rustfmt}/bin/rustfmt
-          for binary in "$exporter" "$oracle" "$codegen" "$jq" "$rustfmt"; do
-            test -r "$binary" && test -x "$binary"
-            case "$binary" in /*) ;; *) exit 1 ;; esac
-          done
-          native() { env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" "$@"; }
-          cue() { env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
-          json() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -S .; }
-          format() { env -i HOME="$PWD/home" PATH=/nonexistent "$rustfmt" --edition 2024; }
-          generate() { env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" "$@" | format; }
-          ${scanPolicyComposition pkgs}
-          schema=${../../bootstrap/schema.cue}
-          bridge=${../../bootstrap/scan-lowering-fragments.cue}
-          selector=${../../bootstrap/scan-lowering.cue}
-          cp ${scanLoweringPolicySources pkgs}/*.cue .
-          helpers=scan-lowering-helpers.cue
-          flow=scan-lowering-flow.cue
-          predicates=scan-lowering-predicates.cue
-          advance=scan-advance-policy.cue
-          raw() { cue export "$schema" "$bridge" "$selector" "$helpers" "$flow" "$predicates" "$advance" "$@"; }
-          no_export() {
-            if cue export "$@" > failed.json 2> failed.err; then exit 1; fi
-            test ! -s failed.json && test -s failed.err
-          }
-          native "$helpers" "$flow" > flow.json
-          native "$helpers" "$predicates" > predicates.json
-          native native-policy-package.cue "$advance" > advance.json
-          assemble flow.json predicates.json advance.json policy.json
-          cmp policy.json ${nativeScanLoweringPolicy pkgs}/scan-lowering.json
-          cmp policy.json ${jsonExports pkgs}/scan-lowering.json
-          raw | json > raw.json
-          cmp policy.json raw.json
-          cue export "$schema" "$bridge" "$selector" policy.json | json > validated.json
-          cmp policy.json validated.json
-          for missing in "$flow" "$predicates" "$advance"; do
-            providers=("$helpers")
-            for source in "$flow" "$predicates" "$advance"; do
-              if test "$source" != "$missing"; then providers+=("$source"); fi
-            done
-            no_export "$schema" "$bridge" "$selector" "''${providers[@]}"
-            grep -F 'incomplete value' failed.err
-            cue eval "$schema" "$bridge" "$selector" "''${providers[@]}" > /dev/null
-            cp failed.err "$missing-missing.err"
-          done
-          no_export "$schema" "$bridge" "$selector" "$flow" "$predicates" "$advance"
-          grep -E 'reference .*not found|undefined' failed.err
-          cp failed.err helpers-missing.err
-          raw ${../../bootstrap/tests/valid/scan-lowering-unicode.cue} | json > unicode.json
-          cmp unicode.json ${jsonExports pkgs}/tests/valid/scan-lowering-unicode.json
-          no_export "$schema" "$bridge" "$selector" policy.json ${../../bootstrap/tests/valid/scan-lowering-unicode.cue}
-          cp failed.err late-override.err
-          for machine in ${scannerNames}; do
-            generate ${jsonExports pkgs}/"$machine.json" policy.json > scanner.rs
-            cmp scanner.rs ${../../bootstrap/generated}/"$(basename "$machine").rs"
-          done
-          generate ${jsonExports pkgs}/tests/valid/scanner-advance.json unicode.json > unicode.rs
-          cmp unicode.rs ${../../bootstrap/generated}/scan-unicode-advance.rs
-          # Complete independent expected source; these controls emit, not execute.
-          printf '%s\n' '{"formatVersion":1,"body":[{"op":"if","condition":{"op":"hasByte"},"then":[{"op":"setFlag","value":true}],"else":[]},{"op":"advance"}]}' > tiny.json
-          for owner in helper flow predicate advance; do
-            banner='// Generated by bootstrap-scan-codegen. Do not edit by hand.'
-            step='cursor.step()?;'
-            condition='cursor.peek().is_some()'
-            advancement='cursor.advance()?;'
-            case "$owner" in
-              helper)
-                substitute "$helpers" variant.cue --replace-fail 'cursor.step()?;' '// Helper control.\ncursor.step()?;'
-                native variant.cue "$flow" > variant-flow.json
-                assemble variant-flow.json predicates.json advance.json variant.json
-                step=$'// Helper control.\ncursor.step()?;' ;;
-              flow)
-                substitute "$flow" variant.cue --replace-fail '// Generated by bootstrap-scan-codegen.' '// Flow control.\n// Generated by bootstrap-scan-codegen.'
-                native "$helpers" variant.cue > variant-flow.json
-                assemble variant-flow.json predicates.json advance.json variant.json
-                banner=$'// Flow control.\n'"$banner" ;;
-              predicate)
-                substitute "$predicates" variant.cue --replace-fail 'cursor.peek().is_some()' 'cursor.peek().is_none()'
-                native "$helpers" variant.cue > variant-predicates.json
-                assemble flow.json variant-predicates.json advance.json variant.json
-                condition='cursor.peek().is_none()' ;;
-              advance)
-                substitute "$advance" variant.cue --replace-fail 'cursor.advance()' 'cursor.advance_char()'
-                native native-policy-package.cue variant.cue > variant-advance.json
-                assemble flow.json predicates.json variant-advance.json variant.json
-                advancement='cursor.advance_char()?;' ;;
-            esac
-            case "$owner" in
-              helper) cue export "$schema" "$bridge" "$selector" variant.cue "$flow" "$predicates" "$advance" ;;
-              flow) cue export "$schema" "$bridge" "$selector" "$helpers" variant.cue "$predicates" "$advance" ;;
-              predicate) cue export "$schema" "$bridge" "$selector" "$helpers" "$flow" variant.cue "$advance" ;;
-              advance) cue export "$schema" "$bridge" "$selector" "$helpers" "$flow" "$predicates" variant.cue ;;
-            esac | json > variant-raw.json
-            cmp variant.json variant-raw.json
-            generate tiny.json variant.json > "$owner.rs"
-            format > "$owner-expected.rs" <<RUST
-          $banner
-          use crate::scanner::{Cursor, Error, Scan};
-          pub fn scan(source: &str, offset: usize) -> Result<Scan, Error> {
-              let mut cursor = Cursor::new(source, offset)?;
-              $step
-              if $condition {
-                  $step
-                  cursor.set_flag(true);
-              }
-              cursor.step()?;
-              $advancement
-              Ok(cursor.finish())
-          }
-          RUST
-            cmp "$owner.rs" "$owner-expected.rs"
-          done
-          for invalid in opcode shape; do
-            if test "$invalid" = opcode; then
-              substitute "$flow" invalid.cue --replace-fail 'op: "concat"' 'op: "unknownNativeControl"'
-            else
-              substitute "$flow" invalid.cue --replace-fail 'formatVersion: 1' 'formatVersion: "wrong"'
-            fi
-            native "$helpers" invalid.cue > invalid-flow.json
-            assemble invalid-flow.json predicates.json advance.json invalid.json
-            no_export "$schema" "$bridge" "$selector" "$helpers" invalid.cue "$predicates" "$advance"
-            cp failed.err "$invalid-schema.err"
-            if env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" tiny.json invalid.json > invalid.rs 2> invalid.err; then exit 1; fi
-            test ! -s invalid.rs && test -s invalid.err
-            cp invalid.err "$invalid-typed.err"
-          done
-          # Shape-valid DATA can still violate the consumer's lexical scope.
-          substitute "$helpers" unbound.cue --replace-fail 'name: "then"' 'name: "unbound"'
-          native unbound.cue "$flow" > unbound-flow.json
-          assemble unbound-flow.json predicates.json advance.json unbound.json
-          cue export "$schema" "$bridge" "$selector" unbound.cue "$flow" "$predicates" "$advance" | json > unbound-raw.json
-          cmp unbound.json unbound-raw.json
-          if env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" tiny.json unbound.json > unbound.rs 2> unbound-typed.err; then exit 1; fi
-          test ! -s unbound.rs && test -s unbound-typed.err
-          grep -F 'unknown binding' unbound-typed.err
-          cp policy.json unicode.rs *-expected.rs helper.rs flow.rs predicate.rs advance.rs *-missing.err late-override.err *-schema.err *-typed.err "$out/"
-          cp ${nativeScanLoweringPolicyBuildClosure pkgs}/store-paths "$out/native-build-paths"
-          cp ${nativeScanLoweringPolicyBuildClosure pkgs}/registration "$out/native-build-registration"
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativeScanLoweringPolicy pkgs).drvPath} > "$out/native-build-roots"
-        '';
+        import ./nix/scan-lowering-policy-check.nix {
+          inherit pkgs scannerNames;
+          bootstrapRoot = ../../bootstrap;
+          nativePolicy = scanLoweringPolicy pkgs;
+          specExporter = specExporter pkgs;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+          defaultTrace = defaultTrace pkgs;
+        };
       metaLoweringPolicy =
         pkgs:
         import ./nix/meta-lowering-policy.nix {
