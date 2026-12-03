@@ -14,582 +14,77 @@
       ...
     }:
     let
-      filePrattFixtures = [
-        "file-primary"
-        "file-pratt"
-      ];
-      filePrattNames = builtins.concatStringsSep " " filePrattFixtures;
-      # Vet overlay is a consumer input, not canonical native-policy evidence.
-      vetPrattFixtures = [
-        "vet-primary"
-        "vet-primary-high-minimum"
-      ];
-      vetPrattNames = builtins.concatStringsSep " " vetPrattFixtures;
-      scannerFixtures = [
-        "file-label"
-        "package-label"
-        "package-reference"
-        "package-disjunction"
-        "package-preference"
-        "file-colon"
-        "file-boundary"
-        "file-tail"
-        "selector-open"
-        "slice-separator"
-        "selector-identifier"
-        "record-open"
-        "conjunction-open"
-        "record-close"
-        "record-label"
-        "record-colon"
-        "record-tail"
-        "tests/valid/bound-inclusive-only"
-        "index-close"
-        "list-open"
-        "list-close"
-        "list-tail"
-        "list-ellipsis"
-        "list-ellipsis-close"
-        "call-open"
-        "whitespace"
-        "after-operand"
-        "after-word-operator"
-        "group-open"
-        "group-close"
-        "negation-prefix"
-        "not-prefix"
-        "bound-prefix"
-        "infix"
-        "decimal"
-        "integer-literal"
-        "identifier"
-        "string-literal"
-        "tests/valid/string-no-unicode"
-        "tests/valid/string-no-wide"
-        "tests/valid/string-nested"
-        "tests/valid/scanner-predicates"
-        "tests/valid/scanner-repeat"
-        "tests/valid/repeat-scopes"
-        "tests/valid/repeat-zero"
-        "tests/valid/repeat-fuel"
-        "tests/valid/repeat-fuel-over"
-        "tests/valid/string-unrolled"
-        "tests/valid/scanner-horizontal"
-        "tests/valid/scanner-stalled"
-        "tests/valid/scanner-advance"
-        "tests/valid/scanner-decimal-permissive"
-        "tests/valid/scanner-reject"
-        "tests/valid/scanner-state"
-        "tests/valid/scanner-lookahead"
-        "tests/valid/scanner-char-break"
-      ];
-      scannerNames = builtins.concatStringsSep " " scannerFixtures;
-      builderFixtures = [
-        "ast-program"
-        "ast-atom"
-        "ast-integer"
-        "ast-text"
-        "ast-binary"
-        "ast-ternary"
-        "ast-unary"
-        "ast-record-field"
-        "tests/valid/ast-program-v2"
-        "tests/valid/ast-escaped"
-        "tests/valid/ast-duplicate"
-      ];
-      builderNames = builtins.concatStringsSep " " builderFixtures;
-      builderExportFixtures = builderFixtures ++ [ "tests/valid/ast-literal" ];
-      builderExportNames = builtins.concatStringsSep " " builderExportFixtures;
-      prattFixtures = [
-        "slice-control"
-        "tests/valid/slice-control-lower-one"
-        "tests/valid/slice-control-tail"
-        "conjunction-control"
-        "tests/valid/conjunction-control-reverse"
-        "tests/valid/conjunction-control-tail"
-        "list-control"
-        "tests/valid/list-control-homogeneous"
-        "record-control"
-        "tests/valid/record-control-homogeneous"
-        "tests/valid/record-control-reverse"
-        "tests/valid/record-control-scalars"
-        "tests/valid/list-control-reverse"
-        "tests/valid/list-control-scalars"
-        "tests/valid/list-control-stalled"
-        "tests/valid/list-control-unfinished"
-        "primary"
-        "record-primary"
-        "conjunction-primary"
-        "tests/valid/conjunction-primary-high-minimum"
-        "tests/valid/primary-no-conjunction"
-        "tests/valid/record-primary-high-minimum"
-        "tests/valid/primary-no-records"
-        "tests/valid/primary-nested"
-        "tests/valid/primary-return"
-        "tests/valid/primary-return-empty"
-        "tests/valid/pratt-return-loop"
-        "tests/valid/primary-bound-high-minimum"
-        "tests/valid/primary-no-calls"
-        "tests/valid/primary-call-high-minimum"
-        "tests/valid/primary-no-lists"
-        "tests/valid/primary-no-atoms"
-        "tests/valid/primary-high-minimum"
-        "tests/valid/primary-low-negation"
-        "tests/valid/primary-cross-phase"
-        "pratt"
-        "tests/valid/pratt-no-selectors"
-        "tests/valid/pratt-no-slices"
-        "tests/valid/pratt-slice-high-minimum"
-        "tests/valid/pratt-no-index"
-        "tests/valid/pratt-index-high-minimum"
-        "tests/valid/pratt-right"
-        "tests/valid/pratt-stalled"
-        "tests/valid/pratt-invalid-state"
-        "tests/valid/pratt-overflow"
-      ];
-      prattNames = builtins.concatStringsSep " " prattFixtures;
-      unifyFixtures = [
-        "list-slice"
-        "tests/valid/list-slice-identity"
-        "index"
-        "tests/valid/index-zero"
-        "record-index"
-        "record-length"
-        "tests/valid/record-index-zero"
-        "lower-exclusive-bound"
-        "upper-exclusive-bound"
-        "tests/valid/exclusive-reversed"
-        "list-index"
-        "tests/valid/list-index-zero"
-        "length-control"
-        "list-length-control"
-        "tests/valid/list-length-zero"
-        "string-length-control"
-        "tests/valid/length-zero"
-        "unify"
-        "sum"
-        "equal"
-        "not-equal"
-        "less"
-        "less-equal"
-        "greater"
-        "greater-equal"
-        "logical-and"
-        "logical-or"
-        "logical-not"
-        "json-output"
-        "integer-output"
-        "tests/valid/output-zero"
-        "lower-bound"
-        "upper-bound"
-        "tests/valid/bound-reversed"
-        "tests/valid/unary-bound-endpoints"
-        "negate-control"
-        "difference-control"
-        "product-control"
-        "divide-control"
-        "modulo-control"
-        "quotient-control"
-        "remainder-control"
-        "tests/valid/not-true"
-        "tests/valid/control-default"
-        "tests/valid/unary-conditions"
-        "tests/valid/integer-literals"
-        "tests/valid/logic-false"
-        "tests/valid/less-false"
-        "tests/valid/equal-false"
-        "tests/valid/sum-right"
-        "tests/valid/unify-right"
-        "tests/valid/unify-scoped"
-      ];
-      unifyNames = builtins.concatStringsSep " " unifyFixtures;
-      loweringFixtures = [
-        "lowering"
-        "pratt-lowering"
-        "unify-lowering"
-        "ast-lowering"
-        "scan-lowering"
-        "meta-lowering"
-        "tests/valid/lowering-bindings"
-        "tests/valid/lowering-identifier"
-        "tests/valid/meta-driver-keys"
-        "tests/valid/lowering-numbers"
-        "tests/valid/lowering-select"
-        "tests/valid/lowering-left-twice"
-        "tests/valid/lowering-escaped"
-        "tests/valid/lowering-reverse"
-        "tests/valid/lowering-module-escaped"
-        "tests/valid/lowering-collections"
-      ];
-      loweringNames = builtins.concatStringsSep " " loweringFixtures;
-      exportFixtures = [
-        "literal"
-        "addition"
-        "subtraction"
-        "negation"
-        "multiplication"
-        "division"
-        "unification"
-        "int-constraint"
-        "bounds"
-        "exclusive-bounds"
-        "booleans"
-        "strings"
-        "string-length"
-        "lists"
-        "list-length"
-        "list-expressions"
-        "conjunction"
-        "conjunction-conflict"
-        "record-expressions"
-        "mixed-collections"
-        "mixed-unify"
-        "mixed-conflict"
-        "nested-records"
-        "nested-records-unify"
-        "nested-records-conflict"
-        "nested-records-scalar-conflict"
-        "nested-lists"
-        "records"
-        "records-unify"
-        "records-index"
-        "records-length"
-        "records-equal"
-        "records-logical"
-        "records-conflict"
-        "records-fields-conflict"
-        "list-indexing"
-        "list-slicing"
-        "optional-slices"
-        "optional-slices-domain"
-        "optional-slices-range"
-        "list-slicing-range"
-        "list-slicing-domain"
-        "collection-index"
-        "selectors"
-        "collection-index-record"
-        "tests/valid/lists-unify"
-        "tests/valid/lists-capacity"
-        "tests/valid/lists-equal"
-        "concatenation"
-        "equality"
-        "inequality"
-        "ordering"
-        "ordering-text"
-        "logic-and"
-        "logic-or"
-        "not"
-        "null"
-        "top"
-        "top-null"
-        "tests/valid/equality-mixed"
-        "tests/valid/strings-empty"
-        "tests/valid/strings-equal"
-        "tests/valid/strings-incomplete"
-        "tests/valid/strings-conflict"
-        "tests/valid/strings-mixed"
-        "evaluation"
-        "grammar"
-        "vet-grammar"
-        "tests/valid/grammar-no-brackets"
-        "tests/valid/evaluation-left-twice"
-        "tests/valid/pratt-lowering-no-increment"
-        "tests/valid/unify-lowering-permissive"
-        "tests/valid/integer-kernel-alternate"
-        "tests/valid/division-kernel-alternate"
-        "tests/valid/unify-equality-probe"
-        "tests/valid/ast-lowering-forced"
-        "tests/valid/scan-lowering-unicode"
-        "tests/valid/meta-lowering-forced"
-        "tests/valid/meta-driver-previous"
-        "tests/valid/ast-literal"
-      ]
-      ++ filePrattFixtures
-      ++ [
-        "file-pratt-lowering"
-        "vet-pratt-lowering"
-      ]
-      ++ vetPrattFixtures
-      ++ scannerFixtures
-      ++ builderFixtures
-      ++ prattFixtures
-      ++ unifyFixtures
-      ++ loweringFixtures;
+      inherit (import ./nix/lowering-fixtures.nix)
+        filePrattFixtures
+        filePrattNames
+        vetPrattFixtures
+        vetPrattNames
+        prattFixtures
+        prattNames
+        unifyFixtures
+        unifyNames
+        loweringFixtures
+        loweringNames
+        ;
+      inherit (import ./nix/scanner-builder-fixtures.nix)
+        scannerFixtures
+        scannerNames
+        builderFixtures
+        builderNames
+        builderExportFixtures
+        builderExportNames
+        ;
+      exportFixtures = import ./nix/bootstrap-export-fixtures.nix {
+        inherit
+          filePrattFixtures
+          vetPrattFixtures
+          scannerFixtures
+          builderFixtures
+          prattFixtures
+          unifyFixtures
+          loweringFixtures
+          ;
+      };
       fixtureNames = builtins.concatStringsSep " " exportFixtures;
-      # Verification of the real consumer functions, not a native input/seed.
-      # The all-left context would conceal an absent provider without isolation.
-      rightFieldConsumerProbe = ''
-        printf '%s\n' 'package bootstrap' '#InstructionLowering & {' \
-          'cases:{binaryRuntime:{parts:[_,_,_,_,{value:{value:{field:"left"}}},_]}}' \
-          'cases:{sum:{args:[_,{value:{value:{field:"left"}}}]}}' \
-          'cases:{less:{args:[_,{value:{value:{field:"left"}}}]}}' \
-          'cases:{lessEqual:{args:[_,{value:{value:{field:"left"}}}]}}' \
-          'cases:{greater:{args:[_,{value:{value:{field:"left"}}}]}}' \
-          'cases:{greaterEqual:{args:[_,{value:{value:{field:"left"}}}]}}' \
-          'cases:{notEqual:{args:[_,{value:{value:{field:"left"}}}]}}' \
-          'cases:{remainder:{args:[_,{value:{value:{field:"left"}}}]}}' \
-          'cases:{unify:{parts:[_,{args:[_,{value:{value:{field:"left"}}}]},_]}}' \
-          '}' > right-backfill.cue
-        savedRight=$right
-        right=${../../bootstrap/instruction-right-field.cue}
-        consume_right > right-backfill-positive.json
-        test -s right-backfill-positive.json
-        printf '%s\n' 'package bootstrap' '#InstructionRightField:{}' > right-missing.cue
-        right=right-missing.cue
-        if consume_right > right-stopped.json 2> right-stopped.err; then exit 1; fi
-        test ! -s right-stopped.json && test -s right-stopped.err
-        rightStatus=0
-        consume_right > right-stopped-or.json 2> right-stopped-or.err || rightStatus=$?
-        test "$rightStatus" -ne 0
-        test ! -s right-stopped-or.json && test -s right-stopped-or.err
-        right=$savedRight
-      '';
+      inherit
+        (import ./nix/instruction-operand-consumer-probes.nix {
+          bootstrapRoot = ../../bootstrap;
+          inherit instructionGroupConsumerProbe;
+        })
+        rightFieldConsumerProbe
+        instructionOperandConsumerProbe
+        ;
       # The dependent operand must be complete before ANY policy/context is loaded.
-      instructionOperandConsumer = ''
-        group=${../../bootstrap/instruction-operand-cases.cue}
-        group_gate() { cue export "$schema" "$bridge" "$right" "$operand" "$group" -e '#InstructionOperandCases' > /dev/null; }
-        operand=${../../bootstrap/instruction-right-operand.cue}
-        operand_gate() { cue export "$schema" "$bridge" "$right" "$operand" -e '#InstructionRightOperand' > /dev/null; }
-        right_gate() {
-          cue export "$schema" "$bridge" "$right" -e '#InstructionRightField' > /dev/null || return
-          operand_gate || return
-          group_gate
-        }
-        ${instructionRuntimeConsumer}
-      '';
-      # Only completeness/types: identity comes from closed selection or raw owners.
-      instructionModuleConsumer = ''
-        module=${../../bootstrap/instruction-module.cue}
-        module_gate() {
-          local helper
-          for helper in InstructionModuleText InstructionModuleFirst InstructionModuleStep InstructionModule; do
-            cue export ${../../bootstrap/instruction-module-schema.cue} "$module" "$@" \
-              -e "#$helper" > /dev/null || return
-          done
-        }
-      '';
-      instructionModuleConsumerProbe = ''
-        savedModule=$module; savedText=$text; savedFirst=$first; savedStep=$step
-        printf '%s\n' 'package bootstrap' > absent.cue
-        for absent in Text First Step Module; do
-          module=$savedModule; text=$savedText; first=$savedFirst; step=$savedStep
-          case "$absent" in Text) text=absent.cue ;; First) first=absent.cue ;; Step) step=absent.cue ;; Module) module=absent.cue ;; esac
-          rm -f full-export-started
-          set +e
-          consume_module > "$absent-normal.json" 2> "$absent-normal.err"
-          moduleStatus=$?
-          set -e
-          test "$moduleStatus" -eq 1
-          moduleStatus=0
-          (if consume_module; then exit 99; else exit 17; fi) > "$absent-if.json" 2> "$absent-if.err" || moduleStatus=$?
-          test "$moduleStatus" -eq 17
-          moduleStatus=0
-          (consume_module || exit 17) > "$absent-or.json" 2> "$absent-or.err" || moduleStatus=$?
-          test "$moduleStatus" -eq 17
-          for mode in normal if or; do
-            test ! -s "$absent-$mode.json" && test -s "$absent-$mode.err"
-          done
-          test ! -e full-export-started
-        done
-        module=$savedModule; text=$savedText; first=$savedFirst; step=$savedStep
-        consume_module > module-recovered.json
-        test -s module-recovered.json && test -e full-export-started
-      '';
-      instructionModuleInverse = ''
-        restore_module() {
-          awk -v owner=${../../bootstrap/instruction-module.cue} '
-            BEGIN {
-              while ((getline line < owner) > 0) {
-                if (line ~ /^\tmodule:/) copying = 1
-                if (copying) body = body line "\n"
-                if (copying && line == "\t}]") break
-              }
-            }
-            /^#InstructionModule: close\(\{module: _\}\)$/ { skip = 1; next }
-            skip && /^$/ { skip = 0; next }
-            /^\tmodule: #InstructionModule.module$/ { printf "%s", body; next }
-            { print }
-          ' "$1" > "$2"
-        }
-      '';
-      instructionRuntimeConsumer = ''
-        ${instructionModuleConsumer}
-        runtime=${../../bootstrap/instruction-binary-runtime.cue}
-        runtime_gate() { cue export "$schema" "$bridge" "$right" "$operand" "$group" "$1" "$runtime" -e '#InstructionBinaryRuntime' > /dev/null; }
-      '';
-      instructionRuntimeConsumerProbe = ''
-        savedRuntime=$runtime
-        printf '%s\n' 'package bootstrap' '#InstructionBinaryRuntime:{}' > runtime-missing.cue
-        runtime=runtime-missing.cue
-        rm -f full-export-started
-        set +e
-        consume_core > runtime-stopped-normal.json 2> runtime-stopped-normal.err
-        runtimeStatus=$?
-        set -e
-        test "$runtimeStatus" -eq 1
-        runtimeStatus=0
-        (if consume_core; then exit 99; else exit 17; fi) > runtime-stopped-if.json 2> runtime-stopped-if.err || runtimeStatus=$?
-        test "$runtimeStatus" -eq 17
-        runtimeStatus=0
-        (consume_core || exit 17) > runtime-stopped-or.json 2> runtime-stopped-or.err || runtimeStatus=$?
-        test "$runtimeStatus" -eq 17
-        for mode in normal if or; do
-          test ! -s "runtime-stopped-$mode.json" && test -s "runtime-stopped-$mode.err"
-        done
-        test ! -e full-export-started
-        runtime=$savedRuntime
-        consume_core > runtime-recovery.json
-        test -s runtime-recovery.json && test -e full-export-started
-      '';
-      instructionGroupConsumerProbe = ''
-        savedGroup=$group
-        printf '%s\n' 'package bootstrap' '#InstructionOperandCases:{}' > group-missing.cue
-        group=group-missing.cue
-        rm -f full-export-started
-        set +e
-        consume_operand > group-stopped-normal.json 2> group-stopped-normal.err
-        groupStatus=$?
-        set -e
-        test "$groupStatus" -ne 0
-        if consume_operand > group-stopped-if.json 2> group-stopped-if.err; then exit 1; fi
-        groupStatus=0
-        consume_operand > group-stopped-or.json 2> group-stopped-or.err || groupStatus=$?
-        test "$groupStatus" -ne 0
-        for mode in normal if or; do
-          test ! -s "group-stopped-$mode.json" && test -s "group-stopped-$mode.err"
-        done
-        test ! -e full-export-started
-        group=$savedGroup
-      '';
-      # Verification-only source inverse; never a constructor or answer provider.
-      instructionGroupInverse = ''
-        ${instructionModuleInverse}
-        restore_runtime() {
-          awk -v owner=${../../bootstrap/instruction-binary-runtime.cue} '
-            BEGIN {
-              while ((getline line < owner) > 0) {
-                if (line ~ /^\tlet L = /) forward = 1
-                if (line ~ /^\top: /) {
-                  forward = 0; body = "\t\tbinaryRuntime: {" substr(line, 2) "\n"; continue
-                }
-                if (forward) declarations = declarations line "\n"
-                if (line == "\t]") { body = body "\t\t]}\n"; break }
-                if (body != "") body = body "\t" line "\n"
-              }
-            }
-            /^#InstructionBinaryRuntimeShape:/ { shape = 1; next }
-            shape && /^\/\/ Executable recursion/ { shape = 0 }
-            shape { next }
-            /^#InstructionLowering: / { print; printf "%s", declarations; next }
-            /^\tcases: \{/ { cases = 1 }
-            cases && /^\t\tbinaryRuntime:/ { printf "%s", body; next }
-            cases && /^\t\t[^:]+:[[:space:]]*_$/ { sub(/:[[:space:]]*_$/, ": _") }
-            { print }
-          ' "$1" > "$2"
-        }
-        restore_group() {
-          awk -v owner=${../../bootstrap/instruction-operand-cases.cue} '
-            BEGIN {
-              while ((getline line < owner) > 0) {
-                if (line ~ /^\tlet L = /) left = line
-                if (line == "\tcases: {") { cases = 1; continue }
-                if (line == "\t}") cases = 0
-                if (cases) {
-                  if (line ~ /^\t\t[a-zA-Z]+:/) { key = line; sub(/:.*/, "", key); sub(/^\t\t/, "", key) }
-                  body[key] = body[key] line "\n"
-                }
-              }
-            }
-            /^#InstructionOperandCases: close\(\{/ { shape = 1; next }
-            shape && /^\/\/ Executable recursion/ { shape = 0 }
-            shape { next }
-            /^\tlet L = #InstructionOperandCases.leftOperand$/ { print left; next }
-            /^\t\t#InstructionOperandCases.cases$/ { next }
-            /^\t\t(sum|less|lessEqual|greater|greaterEqual|notEqual|remainder|unify):[[:space:]]*_$/ {
-              key = $0; sub(/:.*/, "", key); sub(/^\t\t/, "", key); printf "%s", body[key]; next
-            }
-            { print }
-          ' "$1" > "$2"
-        }
-      '';
-      instructionOperandConsumerProbe = ''
-        savedOperand=$operand
-        printf '%s\n' 'package bootstrap' '#InstructionRightOperand:{}' > operand-missing.cue
-        operand=operand-missing.cue
-        rm -f full-export-started
-        set +e
-        consume_operand > operand-stopped-normal.json 2> operand-stopped-normal.err
-        operandStatus=$?
-        set -e
-        test "$operandStatus" -ne 0
-        if consume_operand > operand-stopped-if.json 2> operand-stopped-if.err; then exit 1; fi
-        operandStatus=0
-        consume_operand > operand-stopped-or.json 2> operand-stopped-or.err || operandStatus=$?
-        test "$operandStatus" -ne 0
-        for mode in normal if or; do
-          test ! -s "operand-stopped-$mode.json" && test -s "operand-stopped-$mode.err"
-        done
-        test ! -e full-export-started
-        operand=$savedOperand
-        ${instructionGroupConsumerProbe}
-      '';
-      # Consumer-only validation: no policy schema/context may complete core DATA.
-      instructionCoreConsumer = ''
-        core=${../../bootstrap/instruction-core-cases.cue}
-        coreShape=${../../bootstrap/instruction-core-cases-schema.cue}
-        core_gate() { cue export "$coreShape" "$core" > /dev/null; }
-      '';
-      instructionCoreConsumerProbe = pkgs: ''
-        savedCore=$core
-        core=${nativeInstructionCoreCases pkgs}/instruction-core-cases.json
-        consume_core > core-present.json
-        test -s core-present.json
-        ${pkgs.jq}/bin/jq 'del(.cases.text.op)' "$core" > core-missing.json
-        core="$PWD/core-missing.json"
-        set +e
-        consume_core > core-stopped-normal.json 2> core-stopped-normal.err
-        coreStatus=$?
-        set -e
-        test "$coreStatus" -ne 0
-        if consume_core > core-stopped-if.json 2> core-stopped-if.err; then exit 1; fi
-        coreStatus=0
-        consume_core > core-stopped-or.json 2> core-stopped-or.err || coreStatus=$?
-        test "$coreStatus" -ne 0
-        for mode in normal if or; do
-          test ! -s "core-stopped-$mode.json" && test -s "core-stopped-$mode.err"
-        done
-        core=$savedCore
-      '';
-      # Shared actual production boundary, also executed by the independent verifier.
-      instructionCanonicalConsumer = pkgs: sources: ''
-        policy_gates() {
-          module_gate "''${moduleProviders[@]}" || return
-          core_gate || return
-          cue export ${sources}/schema.cue ${sources}/lowering-fragments.cue "$rightProvider" -e '#InstructionRightField' > /dev/null || return
-          cue export ${sources}/schema.cue ${sources}/lowering-fragments.cue "$rightProvider" "$operand" -e '#InstructionRightOperand' > /dev/null || return
-          cue export ${sources}/schema.cue ${sources}/lowering-fragments.cue "$rightProvider" "$operand" "$group" -e '#InstructionOperandCases' > /dev/null || return
-          cue export ${sources}/schema.cue ${sources}/lowering-fragments.cue "$PWD/instruction-binary-tables.cue" -e '#InstructionBinaryTables' > /dev/null || return
-          cue export ${sources}/schema.cue ${sources}/lowering-fragments.cue "$rightProvider" "$operand" "$group" "$PWD/instruction-binary-tables.cue" "$runtime" -e '#InstructionBinaryRuntime' > /dev/null || return
-        }
-        export_instruction() {
-          test "$#" -eq 0 || return 2
-          local module="$PWD/instruction-module.cue"
-          local core=${nativeInstructionCoreCases pkgs}/instruction-core-cases.json
-          local coreShape=${../../bootstrap/instruction-core-cases-schema.cue}
-          local rightProvider="$PWD/instruction-right-field.cue"
-          local operand="$PWD/instruction-right-operand.cue"
-          local group="$PWD/instruction-operand-cases.cue"
-          local runtime="$PWD/instruction-binary-runtime.cue"
-          local moduleProviders=("$PWD/instruction-module-text.cue" "$PWD/instruction-module-first.cue" "$PWD/instruction-module-step.cue")
-          local inputs=(${sources}/schema.cue ${sources}/lowering-fragments.cue
-            "$core" "$rightProvider" "$operand" "$group" "$runtime"
-            "$PWD/instruction-binary-tables.cue" ${nativeInstructionUnaryTables pkgs}/instruction-unary-tables.json
-            "$module" "''${moduleProviders[@]}" ${sources}/lowering.cue)
-          policy_gates || return
-          touch full-export-started
-          cue export "''${inputs[@]}"
-        }
-      '';
+      inherit (import ./nix/instruction-consumer-gates.nix { bootstrapRoot = ../../bootstrap; })
+        instructionOperandConsumer
+        instructionModuleConsumer
+        instructionRuntimeConsumer
+        instructionCoreConsumer
+        ;
+      moduleCoreProbes = import ./nix/instruction-module-core-consumer-probes.nix;
+      inherit (moduleCoreProbes) instructionModuleConsumerProbe;
+      inherit (import ./nix/instruction-legacy-inverses.nix { bootstrapRoot = ../../bootstrap; })
+        instructionModuleInverse
+        instructionGroupInverse
+        ;
+      inherit (import ./nix/instruction-group-runtime-consumer-probes.nix)
+        instructionRuntimeConsumerProbe
+        instructionGroupConsumerProbe
+        ;
+      instructionCoreConsumerProbe =
+        pkgs:
+        moduleCoreProbes.instructionCoreConsumerProbe {
+          inherit (pkgs) jq;
+          coreCases = nativeInstructionCoreCases pkgs;
+        };
+      instructionCanonicalConsumer =
+        pkgs: sources:
+        import ./nix/instruction-canonical-consumer.nix {
+          inherit sources;
+          bootstrapRoot = ../../bootstrap;
+          coreCases = nativeInstructionCoreCases pkgs;
+          unaryTables = nativeInstructionUnaryTables pkgs;
+        };
       instructionCanonicalVerification =
         pkgs: sources:
         import ./nix/instruction-canonical-checks.nix {
@@ -666,14 +161,7 @@
         defaultObserverVerification
         ;
 
-      # Delete only staged build copies, never the working tree. Neither stage
-      # may consume leftover working-tree JSON or committed Rust intermediates.
-      clearArtifacts = ''
-        for fixture in ${fixtureNames}; do
-          rm -f "../$fixture.json"
-        done
-        rm -f ../generated/*.rs
-      '';
+      clearArtifacts = import ./nix/clear-staged-artifacts.nix { inherit fixtureNames; };
 
       coreCodegenFor =
         pkgs:
@@ -1029,12 +517,9 @@
       nativeInstructionBinaryTables = pkgs: (instructionTables pkgs).binary.artifact;
       instructionOverrideFixtures =
         pkgs:
-        pkgs.lib.fileset.toSource {
-          root = ../../bootstrap/tests/valid;
-          fileset = pkgs.lib.fileset.unions [
-            ../../bootstrap/tests/valid/lowering-left-twice.cue
-            ../../bootstrap/tests/valid/lowering-reverse.cue
-          ];
+        import ./nix/instruction-override-fixtures.nix {
+          inherit (pkgs) lib;
+          validRoot = ../../bootstrap/tests/valid;
         };
       nativeInstructionBinaryTablesVerification =
         pkgs:
@@ -1711,9 +1196,10 @@
       executor = pkgs: (sharedFor pkgs).executor;
       cli =
         pkgs:
-        pkgs.runCommand "cuestacean" { meta.mainProgram = "cuestacean"; } ''
-          install -Dm755 ${executor pkgs}/bin/cuestacean "$out/bin/cuestacean"
-        '';
+        import ./nix/cli-package.nix {
+          inherit pkgs;
+          executor = executor pkgs;
+        };
     in
     {
       packages = kolohelios-nix.lib.forEachSupportedSystem (
@@ -1807,23 +1293,11 @@
         {
           bootstrap-executor = executor pkgs;
           inherit (cliChecks) upstream-corpus-inventory upstream-conformance cuestacean-cli;
-          markdown-links =
-            let
-              root = ../..;
-              markdown = pkgs.lib.fileset.toSource {
-                inherit root;
-                fileset = pkgs.lib.fileset.fileFilter (file: file.hasExt "md") root;
-              };
-              paths = pkgs.writeText "markdown-target-paths.json" (
-                builtins.toJSON (
-                  map (path: pkgs.lib.removePrefix "${toString root}/" (toString path)) (pkgs.lib.fileset.toList root)
-                )
-              );
-            in
-            pkgs.runCommand "cuestacean-markdown-links" { } ''
-              ${pkgs.python3}/bin/python3 -I -B ${./check-markdown-links.py} ${markdown} ${paths}
-              touch "$out"
-            '';
+          markdown-links = import ./nix/markdown-links-check.nix {
+            inherit pkgs;
+            root = ../..;
+            checker = ./check-markdown-links.py;
+          };
           native-spec-tests = specTests pkgs;
           default-observer = defaultObserverVerification pkgs;
           native-spec-closure = nativeVerification pkgs;
