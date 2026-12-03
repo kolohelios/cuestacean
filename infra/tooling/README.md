@@ -68,7 +68,8 @@ so tests use fresh build inputs.
 - [`nix/scan-lowering-policy.nix`](nix/scan-lowering-policy.nix) assembles
   the native scanner policy from its flow, predicate, and advance modules.
   Its exact source set, composition helper, and build closure remain separate
-  from PROGRAM verification.
+  from PROGRAM verification, which lives in
+  [`nix/scan-lowering-policy-check.nix`](nix/scan-lowering-policy-check.nix).
 - [`nix/ast-lowering-policy.nix`](nix/ast-lowering-policy.nix) composes
   the native AST body and integer policy DATA without consuming raw override
   or verifier inputs.
