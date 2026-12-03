@@ -56,6 +56,26 @@ also supply canonical [slice lower](native-slice-lower-default.md),
 [index/slice Pratt minima](native-pratt-minima.md).
 Those helper cuts do not make their enclosing PROGRAMs or schemas native.
 
+**Post-build AST atom probe ([#427](https://github.com/kolohelios/cuestacean/issues/427)).**
+The required `cuestacean-cli` check stages the unchanged `ast-schema.cue` and
+`ast-atom.cue` under one local module and invokes the installed frontend with a
+package operand, bypassing the two-explicit-file CLI limitation. The production
+path is `package::value` → `package_graph::resolve` (including package-header
+admission) → `parser::parse_counted_fields_file`. The sorted first body,
+`ast-atom.cue`, starts with the root embedding `#BuildProgram & {...}`. The
+package field parser rejects it at body byte zero (`ordinary file fields
+required`) before `generated::execute_json`. A two-file control isolates the
+same boundary without definitions: an ordinary field succeeds, but wrapping
+it in a literal root struct fails natively and succeeds in pinned Go CUE.
+[Issue #468](https://github.com/kolohelios/cuestacean/issues/468) tracks that
+smaller parser/assembly prerequisite, not recursive schema evaluation.
+
+The built-frontend round trip remains **unmet**: there is no native builder
+output from this route to compile. Pinned Go's builder output and the handwritten
+shape are verifier-only. The separate `bootstrap/spec-export` construction and
+its compiler/byte checks are unchanged; this probe supplies no seed input and
+removes no Go dependency.
+
 **Remaining Go dependencies:** `makeJsonExports` still uses pinned Go CUE for
 scanner and other PROGRAMs, grammar, evaluation/specification inputs, schema
 validation and raw override fixtures. It copies native policies/builders into
