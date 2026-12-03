@@ -31,6 +31,12 @@ paths are plain quoted ASCII components with no escapes, parent segments,
 version or package suffixes on imports. The header consumes at most 64 KiB and
 256 import specs per file. This is not the complete CUE declaration grammar.
 
+Module admission accepts canonical numeric language versions through `v0.16.1`
+(the native ceiling), independently of the module path's `@vN`. Newer versions
+are rejected before body evaluation. Admission only covers the documented
+language subset, not every feature of the declared version. Revisit this
+ceiling when reviewing a Go CUE pin update; the oracle pin does not set it.
+
 ## Import resolution boundary
 
 `package_graph::resolve` follows imports of the module's exact path or its

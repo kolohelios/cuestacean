@@ -3,11 +3,15 @@
 //! Only ASCII regular names, canonical simple paths, plain quoted strings and
 //! line-comment trivia are admitted. This is not a general CUE module parser.
 //! Source bodies are returned by byte offset, never tokenized or rewritten.
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt;
 
 pub const MAX_HEADER_BYTES: usize = 64 * 1024;
 pub const MAX_IMPORTS: usize = 256;
+
+// Native admission ceiling, independent of the Go verification pin.
+const MAX_MODULE_LANGUAGE: (u32, u32, u32) = (0, 16, 1);
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Module {
@@ -32,7 +36,7 @@ pub struct Import {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Error {
     offset: usize,
-    message: &'static str,
+    message: Cow<'static, str>,
 }
 
 impl fmt::Display for Error {
@@ -56,10 +60,10 @@ impl<'a> Cursor<'a> {
         Self { source, offset: 0 }
     }
 
-    fn error(&self, message: &'static str) -> Error {
+    fn error(&self, message: impl Into<Cow<'static, str>>) -> Error {
         Error {
             offset: self.offset,
-            message,
+            message: message.into(),
         }
     }
 
@@ -205,12 +209,14 @@ fn decimal(value: &str) -> Option<u32> {
     value.parse().ok()
 }
 
-fn valid_language(value: &str) -> bool {
-    let Some(version) = value.strip_prefix('v') else {
-        return false;
-    };
-    let mut parts = version.split('.');
-    (0..3).all(|_| parts.next().and_then(decimal).is_some()) && parts.next().is_none()
+fn language_version(value: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = value.strip_prefix('v')?.split('.');
+    let version = (
+        decimal(parts.next()?)?,
+        decimal(parts.next()?)?,
+        decimal(parts.next()?)?,
+    );
+    parts.next().is_none().then_some(version)
 }
 
 /// Admit exactly module and language metadata, in either order. Decimal
@@ -259,10 +265,9 @@ pub fn parse_module(source: &str) -> Result<Module, Error> {
                 }
                 c.colon()?;
                 let value = c.quoted()?;
-                if !valid_language(value) {
-                    return Err(c.error("expected canonical language vX.Y.Z"));
-                }
-                language = Some(value.to_owned());
+                let version = language_version(value)
+                    .ok_or_else(|| c.error("expected canonical language vX.Y.Z"))?;
+                language = Some((value, version));
                 if braced {
                     c.trivia()?;
                     if c.peek() == Some(b',') {
@@ -283,11 +288,17 @@ pub fn parse_module(source: &str) -> Result<Module, Error> {
         }
     }
     let (path, major) = module.ok_or_else(|| c.error("missing module field"))?;
-    let language = language.ok_or_else(|| c.error("missing language field"))?;
+    let (language, version) = language.ok_or_else(|| c.error("missing language field"))?;
+    if version > MAX_MODULE_LANGUAGE {
+        let (major, minor, patch) = MAX_MODULE_LANGUAGE;
+        return Err(c.error(format!(
+            "unsupported module language version {language}; maximum supported is v{major}.{minor}.{patch}"
+        )));
+    }
     Ok(Module {
         path,
         major,
-        language,
+        language: language.to_owned(),
     })
 }
 

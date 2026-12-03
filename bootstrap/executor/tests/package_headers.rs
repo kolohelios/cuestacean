@@ -66,20 +66,42 @@ fn vacation_declarations_have_independent_exact_answers() {
 #[test]
 fn metadata_orders_braces_versions_and_comments() {
     for source in [
-        "module: \"example.org/p@v12\"\nlanguage: version: \"v1.2.3\"",
-        "language: {version: \"v1.2.3\"}, module: \"example.org/p@v12\",",
-        "//λ\r\nlanguage: { // v\nversion: \"v1.2.3\"\n}\r\nmodule: \"example.org/p@v12\" //tail",
+        "module: \"example.org/p@v12\"\nlanguage: version: \"v0.16.1\"",
+        "language: {version: \"v0.16.1\"}, module: \"example.org/p@v12\",",
+        "//λ\r\nlanguage: { // v\nversion: \"v0.16.1\"\n}\r\nmodule: \"example.org/p@v12\" //tail",
     ] {
         let parsed = parse_module(source).expect(source);
         assert_eq!(parsed.path, "example.org/p");
         assert_eq!(parsed.major, 12);
-        assert_eq!(parsed.language, "v1.2.3");
+        assert_eq!(parsed.language, "v0.16.1");
     }
-    let parsed =
-        parse_module("module: \"x@v4294967295\"\nlanguage: version: \"v4294967295.0.4294967295\"")
-            .expect("u32 endpoints");
+    let parsed = parse_module("module: \"x@v4294967295\"\nlanguage: version: \"v0.14.0\"")
+        .expect("module path major is independent of language");
     assert_eq!(parsed.major, u32::MAX);
-    assert_eq!(parsed.language, "v4294967295.0.4294967295");
+    assert_eq!(parsed.language, "v0.14.0");
+}
+
+#[test]
+fn module_language_ceiling_compares_numeric_components() {
+    for version in ["v0.9.99", "v0.15.4294967295", "v0.16.0", "v0.16.1"] {
+        let source = format!("module: \"x@v0\"\nlanguage: version: \"{version}\"");
+        assert_eq!(
+            parse_module(&source).expect("supported language").language,
+            version
+        );
+    }
+    for version in ["v0.16.2", "v0.17.0", "v1.0.0", "v4294967295.0.0"] {
+        let source = format!("module: \"x@v0\"\nlanguage: version: \"{version}\"");
+        let error = parse_module(&source)
+            .expect_err("newer language")
+            .to_string();
+        assert!(
+            error.ends_with(&format!(
+                "unsupported module language version {version}; maximum supported is v0.16.1"
+            )),
+            "{error}"
+        );
+    }
 }
 
 #[test]
@@ -218,14 +240,14 @@ fn rejected_module_syntax_and_out_of_profile_metadata() {
     for source in [
         "",
         "module: \"x@v0\"",
-        "language: version: \"v1.2.3\"",
-        "{module: \"x@v0\", language: version: \"v1.2.3\"}",
-        "module: \"x@v0\" language: version: \"v1.2.3\"",
-        "module: \"x@v0\"; language: version: \"v1.2.3\"",
-        "module: \"x@v0\"\nlanguage: version: \"v1.2.3\"\nextra: 1",
-        "module: \"x@v0\"\nmodule: \"x@v0\"\nlanguage: version: \"v1.2.3\"",
-        "module: \"x@v0\"\nlanguage: {version: \"v1.2.3\", version: \"v1.2.3\"}",
-        "//bad\0\nmodule: \"x@v0\"\nlanguage: version: \"v1.2.3\"",
+        "language: version: \"v0.16.1\"",
+        "{module: \"x@v0\", language: version: \"v0.16.1\"}",
+        "module: \"x@v0\" language: version: \"v0.16.1\"",
+        "module: \"x@v0\"; language: version: \"v0.16.1\"",
+        "module: \"x@v0\"\nlanguage: version: \"v0.16.1\"\nextra: 1",
+        "module: \"x@v0\"\nmodule: \"x@v0\"\nlanguage: version: \"v0.16.1\"",
+        "module: \"x@v0\"\nlanguage: {version: \"v0.16.1\", version: \"v0.16.1\"}",
+        "//bad\0\nmodule: \"x@v0\"\nlanguage: version: \"v0.16.1\"",
     ] {
         assert!(parse_module(source).is_err(), "metadata: {source:?}");
     }
@@ -240,7 +262,7 @@ fn rejected_module_syntax_and_out_of_profile_metadata() {
         "../x@v0",
         "/x@v0",
     ] {
-        let source = format!("module: \"{module}\"\nlanguage: version: \"v1.2.3\"");
+        let source = format!("module: \"{module}\"\nlanguage: version: \"v0.16.1\"");
         assert!(parse_module(&source).is_err(), "module identity: {module}");
     }
     for version in [
@@ -254,7 +276,13 @@ fn rejected_module_syntax_and_out_of_profile_metadata() {
         "v4294967296.0.0",
     ] {
         let source = format!("module: \"x@v0\"\nlanguage: version: \"{version}\"");
-        assert!(parse_module(&source).is_err(), "version: {version}");
+        let error = parse_module(&source)
+            .expect_err("malformed language")
+            .to_string();
+        assert!(
+            error.ends_with("expected canonical language vX.Y.Z"),
+            "{version}: {error}"
+        );
     }
 }
 
@@ -275,7 +303,7 @@ fn exact_byte_and_import_caps() {
     assert!(parse_header(&format!("{comment}a")).is_err());
     assert!(parse_header(&format!("{}package p\n", " ".repeat(MAX_HEADER_BYTES))).is_err());
 
-    let module = "module: \"x@v0\"\nlanguage: version: \"v1.2.3\"\n";
+    let module = "module: \"x@v0\"\nlanguage: version: \"v0.16.1\"\n";
     let exact = format!("{module}{}", " ".repeat(MAX_HEADER_BYTES - module.len()));
     assert!(parse_module(&exact).is_ok());
     assert!(parse_module(&format!("{exact} ")).is_err());

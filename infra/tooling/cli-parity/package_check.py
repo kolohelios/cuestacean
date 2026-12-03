@@ -13,10 +13,13 @@ def check(rust, cue):
         root = Path(scratch)
         (root / "home").mkdir()
         (root / "cue.mod").mkdir()
-        (root / "cue.mod/module.cue").write_text(
-            'module: "example.org/package-probe@v0"\nlanguage: version: "v0.14.0"\n',
-            encoding="utf-8",
-        )
+        def language(version):
+            (root / "cue.mod/module.cue").write_text(
+                f'module: "example.org/package-probe@v0"\nlanguage: version: "{version}"\n',
+                encoding="utf-8",
+            )
+
+        language("v0.14.0")
         package = root / "trip"
         package.mkdir()
         (package / "b.cue").write_text('package trip\nnights: 2\ncost: 15000 * 2\n', encoding="utf-8")
@@ -42,6 +45,27 @@ def check(rust, cue):
             for cwd, args in ((root, ("vet", "-c", "./trip")), (package, ("vet",))):
                 proc = run(tool, cwd, *args)
                 require((proc.returncode, proc.stdout, proc.stderr) == (0, b"", b""), proc)
+
+        for version in ("v0.16.1", "v0.16.2", "v0.17.0"):
+            language(version)
+            for tool in (rust, cue):
+                for args in (("export", "./trip"), ("vet", "-c", "./trip")):
+                    proc = run(tool, root, *args)
+                    if version == "v0.16.1":
+                        require(proc.returncode == 0 and not proc.stderr, proc)
+                        require(json.loads(proc.stdout) == expected if args[0] == "export"
+                                else not proc.stdout, proc)
+                    else:
+                        marker = (b"maximum supported is v0.16.1" if tool == rust
+                                  else b"too new")
+                        require(proc.returncode != 0 and not proc.stdout and
+                                version.encode() in proc.stderr and marker in proc.stderr, proc)
+        language("v0.016.1")
+        for args in (("export", "./trip"), ("vet", "-c", "./trip")):
+            proc = run(rust, root, *args)
+            require(proc.returncode != 0 and not proc.stdout and
+                    b"expected canonical language vX.Y.Z" in proc.stderr, proc)
+        language("v0.14.0")
 
         for left, right in ((2, 3), (3, 2)):
             (package / "a.cue").write_text(f"package trip\nnights: {left}\n", encoding="utf-8")
