@@ -255,6 +255,8 @@ so tests use fresh build inputs.
   [unifier](nix/unifier-codegen-check.nix), [Pratt](nix/pratt-codegen-check.nix),
   and [instruction](nix/instruction-codegen-check.nix) verifiers own provenance
   checks and generated-source comparisons, not construction.
+  [`nix/bootstrap-source-check.nix`](nix/bootstrap-source-check.nix) compares
+  source execution and rejection with pinned Go CUE, preserving exact integers.
   [`nix/source-codegen-tests.nix`](nix/source-codegen-tests.nix) defines the
   separate AST/meta and scanner feature-test builds, keeping their source
   regeneration inputs and debug/release feature matrices explicit.
