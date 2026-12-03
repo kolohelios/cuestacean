@@ -259,6 +259,8 @@ so tests use fresh build inputs.
   source execution and rejection with pinned Go CUE, preserving exact integers.
   [`nix/bootstrap-values-check.nix`](nix/bootstrap-values-check.nix) compares
   interpreted and generated values and diagnostics against the pinned Go oracle.
+  [`nix/bootstrap-codegen-check.nix`](nix/bootstrap-codegen-check.nix) checks
+  repeatability and compares emitted Rust against committed drift baselines.
   [`nix/source-codegen-tests.nix`](nix/source-codegen-tests.nix) defines the
   separate AST/meta and scanner feature-test builds, keeping their source
   regeneration inputs and debug/release feature matrices explicit.
