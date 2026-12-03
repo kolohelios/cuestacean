@@ -633,32 +633,15 @@
             ];
           }
           ''
-            set -euo pipefail
-            export LC_ALL=C TZ=UTC
-            # Import concrete native DATA into the existing Go-backed consumer,
-            # never into the independent native constructor.
-            cue import -p bootstrap -l '#InstructionBinaryTables:' \
-              -o "$PWD/instruction-binary-tables.cue" \
-              ${nativeInstructionBinaryTables pkgs}/instruction-binary-tables.json
-            ${instructionCoreConsumer}
-            ${instructionModuleConsumer}
-            ${instructionCanonicalConsumer pkgs cueSources}
-            export_policy() {
-              case "$fixture" in
-                lowering|tests/valid/lowering-left-twice|tests/valid/lowering-reverse) policy_gates || return ;;
-              esac
-              touch full-export-started
-              cue export "$@"
-            }
-            cue import -p bootstrap -l '#InstructionModuleText:' \
-              -o "$PWD/instruction-module-text.cue" \
-              ${nativeInstructionModuleText pkgs}/instruction-module-text.json
-            cue() { ${pkgs.cue}/bin/cue "$@"; }
-            jq() { ${pkgs.jq}/bin/jq "$@"; }
-            source ${./slice-lower-provider.sh}
-            source ${./primary-minimum-provider.sh}
-            source ${./primary-control-minima-provider.sh}
-            source ${./pratt-minima-provider.sh}
+            ${pkgs.lib.removeSuffix "\n" (
+              import ./nix/bootstrap-export-setup.nix {
+                inherit pkgs instructionCoreConsumer instructionModuleConsumer;
+                toolingRoot = ./.;
+                binaryTables = nativeInstructionBinaryTables pkgs;
+                moduleText = nativeInstructionModuleText pkgs;
+                canonicalConsumer = instructionCanonicalConsumer pkgs cueSources;
+              }
+            )}
             for fixture in ${fixtureNames}; do
               echo "exporting $fixture"
               case "$fixture" in
