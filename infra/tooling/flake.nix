@@ -619,78 +619,10 @@
       makeJsonExports =
         pkgs:
         let
-          cueSources = pkgs.lib.fileset.toSource {
-            root = ../../bootstrap;
-            fileset = pkgs.lib.fileset.unions (
-              [
-                ../../bootstrap/schema.cue
-                ../../bootstrap/scanner-schema.cue
-                ../../bootstrap/ast-schema.cue
-                ../../bootstrap/scanner-fragments.cue
-                ../../bootstrap/file-scanner-fragments.cue
-                ../../bootstrap/decimal-fragments.cue
-                ../../bootstrap/primary-fragments.cue
-                ../../bootstrap/primary-bound-minimum-input.cue
-                ../../bootstrap/primary-call-minimum-input.cue
-                ../../bootstrap/primary-list-minimum-input.cue
-                ../../bootstrap/pratt-fragments.cue
-                ../../bootstrap/pratt-index-minimum-input.cue
-                ../../bootstrap/pratt-slice-minimum-input.cue
-                ../../bootstrap/list-control-fragments.cue
-                ../../bootstrap/record-control-fragments.cue
-                ../../bootstrap/conjunction-control-fragments.cue
-                ../../bootstrap/slice-control-fragments.cue
-                ../../bootstrap/slice-lower-default.cue
-                ../../bootstrap/record-primary-fragments.cue
-                ../../bootstrap/conjunction-primary-fragments.cue
-                ../../bootstrap/record-minimum-input.cue
-                ../../bootstrap/conjunction-minimum-input.cue
-                ../../bootstrap/string-literal-fragments.cue
-                ../../bootstrap/equality-fragments.cue
-                ../../bootstrap/ordering-fragments.cue
-                ../../bootstrap/logic-fragments.cue
-                ../../bootstrap/integer-control-fragments.cue
-                ../../bootstrap/division-control-fragments.cue
-                ../../bootstrap/output-control-fragments.cue
-                ../../bootstrap/bound-control-fragments.cue
-                ../../bootstrap/exclusive-bound-fragments.cue
-                ../../bootstrap/lowering-fragments.cue
-                ../../bootstrap/instruction-module.cue
-                ../../bootstrap/instruction-operand-cases.cue
-                ../../bootstrap/instruction-binary-runtime.cue
-                ../../bootstrap/instruction-core-cases.cue
-                ../../bootstrap/instruction-core-cases-schema.cue
-                ../../bootstrap/instruction-right-field.cue
-                ../../bootstrap/instruction-right-operand.cue
-                ../../bootstrap/instruction-module-first.cue
-                ../../bootstrap/instruction-module-step.cue
-                ../../bootstrap/pratt-lowering-fragments.cue
-                ../../bootstrap/pratt-lowering-body.cue
-                ../../bootstrap/pratt-add-policy.cue
-                ../../bootstrap/pratt-lowering-tables.cue
-                ../../bootstrap/unify-lowering-fragments.cue
-                ../../bootstrap/unify-lowering-helpers.cue
-                ../../bootstrap/unify-lowering-values.cue
-                ../../bootstrap/unify-lowering-control.cue
-                ../../bootstrap/unify-difference-policy.cue
-                ../../bootstrap/unify-divide-policy.cue
-                ../../bootstrap/unify-same-policy.cue
-                ../../bootstrap/ast-lowering-fragments.cue
-                ../../bootstrap/ast-lowering-body.cue
-                ../../bootstrap/ast-integer-policy.cue
-                ../../bootstrap/scan-lowering-fragments.cue
-                ../../bootstrap/scan-lowering-helpers.cue
-                ../../bootstrap/scan-lowering-flow.cue
-                ../../bootstrap/scan-lowering-predicates.cue
-                ../../bootstrap/scan-advance-policy.cue
-                ../../bootstrap/meta-lowering-fragments.cue
-                ../../bootstrap/meta-lowering-body.cue
-                ../../bootstrap/meta-text-alias.cue
-                ../../bootstrap/meta-next-rule-alias.cue
-                ../../bootstrap/tests/invalid
-              ]
-              ++ map (fixture: ../../bootstrap + "/${fixture}.cue") exportFixtures
-            );
+          cueSources = import ./nix/bootstrap-export-sources.nix {
+            inherit (pkgs) lib;
+            inherit exportFixtures;
+            bootstrapRoot = ../../bootstrap;
           };
         in
         pkgs.runCommand "cuestacean-bootstrap-json"
