@@ -1286,6 +1286,7 @@
         let
           cliChecks = import ./nix/cli-checks.nix {
             inherit pkgs;
+            bootstrapRoot = ../../bootstrap;
             cli = cli pkgs;
             toolingRoot = ./.;
           };

@@ -3,6 +3,7 @@
   pkgs,
   cli,
   toolingRoot,
+  bootstrapRoot,
 }:
 {
   upstream-corpus-inventory =
@@ -33,6 +34,9 @@
     ${pkgs.bash}/bin/bash ${toolingRoot + "/test-cli.sh"} ${cli}/bin/cuestacean ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq
     mkdir cli-parity
     (cd cli-parity; ${pkgs.python3}/bin/python3 -I -B ${toolingRoot + "/cli-parity"}/check.py ${cli}/bin/cuestacean ${pkgs.cue}/bin/cue)
+    ${pkgs.python3}/bin/python3 -I -B ${toolingRoot + "/ast-atom-frontend-probe.py"} \
+      ${cli}/bin/cuestacean ${pkgs.cue}/bin/cue \
+      ${bootstrapRoot + "/ast-schema.cue"} ${bootstrapRoot + "/ast-atom.cue"}
     status=0
     grep -Fx ${pkgs.cue} ${pkgs.closureInfo { rootPaths = [ cli ]; }}/store-paths || status=$?
     test "$status" -eq 1
