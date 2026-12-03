@@ -59,6 +59,8 @@ so tests use fresh build inputs.
   closure. The independent verifier still uses the same composition helper.
   [`nix/unify-policy-oracle.nix`](nix/unify-policy-oracle.nix) owns the raw
   Go CUE comparisons and the exact override fixture set.
+  [`nix/unify-lowering-policy-check.nix`](nix/unify-lowering-policy-check.nix)
+  runs those comparisons, closure exclusions, and negative and mutation checks.
 - [`nix/pratt-lowering-policy.nix`](nix/pratt-lowering-policy.nix) constructs
   canonical Pratt policy DATA and the file/vet overlays. Each overlay keeps its
   own two-file source set; the canonical verifier remains separate.
