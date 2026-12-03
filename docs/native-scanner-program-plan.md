@@ -34,7 +34,27 @@ For the unambiguous `else: *[] | [...#ScanStatement]` at a demanded `if`, verify
 
 The CUE source remains the owner of executable cursor control, op order, literal operands, and the schema constraints/default. The native exporter owns bounded parsing, finite scoped reference/constraint handling, and checked encoding. The existing scanner decoder validates the resulting typed PROGRAM independently. The native compiler and generated/interpreted scanner routes retain their current policy selection, cursor checks and fuel semantics. Do not add a second scanner interpreter, hardwire a delimiter recognizer, or use native runtime validation as a replacement for schema evaluation.
 
-Keep the exporter's aggregate 64 KiB input, 4,096 syntax nodes/work units and 64 KiB output ceilings, and existing depth, string-copy and scanner decoder/runtime guards; charge recursive demand and trying alternatives to the same ledger, with tests for the exact limit and one beyond. Report setup and syntax, unsupported profile, invalid/schema conflict, incomplete demanded data, and limit failures as distinct phases; no partial published JSON. Keep the raw inputs and artifact naming out of semantic dispatch, and verify order/rename invariance.
+Keep the exporter's aggregate 64 KiB input, 4,096 tokens, 2,048 syntax nodes,
+4,096 evaluation work units, and 64 KiB output ceilings, and existing depth, string-copy and scanner decoder/runtime guards; charge recursive demand and trying alternatives to the same ledger, with tests for the exact limit and one beyond. Report setup and syntax, unsupported profile, invalid/schema conflict, incomplete demanded data, and limit failures as distinct phases; no partial published JSON. Keep the raw inputs and artifact naming out of semantic dispatch, and verify order/rename invariance.
+
+## First #471 probe: syntax and shallow tags
+
+The test-only parser path reads both original files for every delimiter PROGRAM,
+in both orders. It preserves optional fields, `uint`, literal upper bounds, the
+single-scalar pattern, and both raw `else` alternatives in the existing syntax
+arena. It does not run the new syntax through the ordinary exporter. The
+required `native-spec-tests` check also compares the five original pairs with
+independently written complete PROGRAMs using pinned Go CUE.
+
+The scanner predicate and statement unions have disjoint literal `op` tags in
+the parsed schema, including multiple literal tags on one predicate branch.
+The proof stops at the record boundary instead of traversing recursive payloads;
+an overlapping tag or cyclic alias cannot yield an index. In a later demand
+implementation, tag evidence may rule out alternatives but cannot replace
+reference expansion: preserve the closure identities on the chosen branch's
+reference path. The probe does not yet implement that demand interface, optional
+field meets, or `else` selection. Public native export still rejects the raw
+scanner pairs; no production edge is removed.
 
 ## Routing and delivery gates
 

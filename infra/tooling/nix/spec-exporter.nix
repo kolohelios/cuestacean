@@ -25,6 +25,7 @@ rec {
         ++ pkgs.lib.optionals tests (
           [
             (bootstrapRoot + "/spec-export/tests")
+            (bootstrapRoot + "/spec-export/src/scanner_syntax_tests.rs")
             (bootstrapRoot + "/instruction-policy-group.cue")
             (bootstrapRoot + "/instruction-policy-shell.cue")
             (bootstrapRoot + "/instruction-module.cue")
@@ -93,6 +94,10 @@ rec {
             (bootstrapRoot + "/tests/valid/unify-lowering-permissive.cue")
             (bootstrapRoot + "/scanner-schema.cue")
             (bootstrapRoot + "/group-open.cue")
+            (bootstrapRoot + "/list-open.cue")
+            (bootstrapRoot + "/list-close.cue")
+            (bootstrapRoot + "/record-open.cue")
+            (bootstrapRoot + "/record-close.cue")
             (bootstrapRoot + "/ast-schema.cue")
             (bootstrapRoot + "/tests/invalid/ast-operation.cue")
             (bootstrapRoot + "/spikes/demand-policy-schema.cue")
