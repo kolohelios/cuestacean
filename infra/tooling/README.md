@@ -90,6 +90,25 @@ so tests use fresh build inputs.
   [`nix/instruction-canonical-checks.nix`](nix/instruction-canonical-checks.nix)
   runs the verification-only publication probes and compares the exact gate
   arguments without changing the production consumer.
+  [`nix/instruction-operand-consumer-probes.nix`](nix/instruction-operand-consumer-probes.nix)
+  checks that existing consumers reject missing right-field and operand
+  providers even when a context could otherwise fill them in.
+  [`nix/instruction-group-runtime-consumer-probes.nix`](nix/instruction-group-runtime-consumer-probes.nix)
+  checks that missing Group and Runtime inputs stop before full export and
+  that restoring the Runtime provider allows export to recover.
+  [`nix/instruction-module-core-consumer-probes.nix`](nix/instruction-module-core-consumer-probes.nix)
+  checks missing Module providers and a missing Core opcode through the
+  existing consumers.
+  [`nix/instruction-legacy-inverses.nix`](nix/instruction-legacy-inverses.nix)
+  reconstructs legacy source for verifier comparisons only; the reconstructed
+  source never feeds native construction.
+  [`nix/instruction-override-fixtures.nix`](nix/instruction-override-fixtures.nix)
+  defines the two raw context overrides shared by instruction verifiers.
+  [`nix/instruction-consumer-gates.nix`](nix/instruction-consumer-gates.nix)
+  defines the shared completeness gates separately from verification probes
+  and native construction.
+  [`nix/instruction-canonical-consumer.nix`](nix/instruction-canonical-consumer.nix)
+  defines the zero-argument consumer and its ordered gate and export calls.
   [`nix/instruction-policy-expectations.nix`](nix/instruction-policy-expectations.nix)
   defines the complete expected policy and emitted Rust for that proof.
   [`nix/instruction-policy-rebuild.nix`](nix/instruction-policy-rebuild.nix)
@@ -237,6 +256,14 @@ so tests use fresh build inputs.
   closure checks, required-slot checks, and source mutation and rejection tests.
 - `exports` assembles build-only JSON. [`nix/bootstrap-exports.nix`](nix/bootstrap-exports.nix)
   runs the export loop, compares repeated exports, and checks invalid fixtures.
+  [`nix/bootstrap-export-fixtures.nix`](nix/bootstrap-export-fixtures.nix)
+  defines the ordered fixture inventory used for source filtering and export.
+  [`nix/scanner-builder-fixtures.nix`](nix/scanner-builder-fixtures.nix)
+  keeps the scanner and AST builder inventories shared across export,
+  regeneration, and checks without merging their fixture sets.
+  [`nix/lowering-fixtures.nix`](nix/lowering-fixtures.nix) keeps the ordered
+  Pratt, unification, and lowering inventories, with separate file and vet
+  Pratt fixture lists.
   [`nix/bootstrap-export-sources.nix`](nix/bootstrap-export-sources.nix)
   defines its exact filtered Go CUE input tree.
   [`nix/bootstrap-export-setup.nix`](nix/bootstrap-export-setup.nix) sets up the
@@ -287,8 +314,10 @@ so tests use fresh build inputs.
   runs the feature checks defined there.
   [`nix/executor-build.nix`](nix/executor-build.nix) defines regeneration from
   the joined seed and the final executor's oracle-backed test hooks. It clears
-  staged generated artifacts before regenerating Rust. Committed
-  generated Rust is a drift baseline, never a seed input. Follow the
+  staged generated artifacts before regenerating Rust. The executor and legacy
+  seed share [`nix/clear-staged-artifacts.nix`](nix/clear-staged-artifacts.nix)
+  for this cleanup. Committed generated Rust is a drift baseline, never a seed
+  input. Follow the
   [regeneration runbook](../../bootstrap/generated/README.md) when changing it.
 - `bootstrap-executor` checks the compiler and runtime; `bootstrap-codegen`
   checks reproducible Rust generation and committed-module drift.
@@ -296,10 +325,14 @@ so tests use fresh build inputs.
   module. The separate [upstream conformance check](../../docs/upstream-conformance.md)
   runs adapted cases against pinned Go CUE and records unsupported and unadapted
   inputs separately. None of these checks certifies full CUE compatibility.
+  [`nix/cli-package.nix`](nix/cli-package.nix) installs only the public CLI
+  executable from the bootstrap executor build.
   [`nix/cli-checks.nix`](nix/cli-checks.nix) owns these three check recipes:
   CLI parity, corpus inventory and conformance. The flake supplies the package
   set, packaged CLI and tooling source path; neither the reports nor the oracle
   become runtime inputs.
+- [`nix/markdown-links-check.nix`](nix/markdown-links-check.nix) checks relative
+  links using Markdown contents and a separate inventory of target paths.
 
 Build sample inputs and run the generated evaluator (prints `42`):
 
