@@ -3,6 +3,7 @@
 ## Current contracts
 
 - [Bootstrap checkpoint](bootstrap-status.md): current capabilities, boundaries, and continuation guide.
+- [Native scanner PROGRAM proposal](native-scanner-program-plan.md): scope and proof requirements for replacing five Go construction edges.
 - [Architecture](architecture.md) and [DSL/native ownership](dsl-boundaries.md): implementation and runtime paths.
 - [CLI compatibility](cli-compatibility.md), [ordinary files](ordinary-file-fields.md), and [local packages and providers](vacation-package-loading.md): separate public input profiles.
 - [Instruction compiler construction](native-instruction-codegen.md) and [instruction lowering policy](native-instruction-lowering-policy.md): current constructor and DATA contracts. See the checkpoint for the other constructors.
