@@ -26,7 +26,7 @@
         loweringFixtures
         loweringNames
         ;
-      inherit (import ./nix/scanner-builder-fixtures.nix)
+      inherit (import ./nix/scanner-builder-fixtures.nix { bootstrapRoot = ../../bootstrap; })
         scannerFixtures
         scannerNames
         builderFixtures

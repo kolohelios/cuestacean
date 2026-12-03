@@ -1,4 +1,5 @@
 # Scanner and AST builder fixture inventories shared across build and check routes.
+{ bootstrapRoot }:
 rec {
   scannerFixtures = [
     "file-label"
@@ -59,20 +60,28 @@ rec {
     "tests/valid/scanner-char-break"
   ];
   scannerNames = builtins.concatStringsSep " " scannerFixtures;
-  builderFixtures = [
-    "ast-program"
-    "ast-atom"
-    "ast-integer"
-    "ast-text"
-    "ast-binary"
-    "ast-ternary"
-    "ast-unary"
-    "ast-record-field"
-    "tests/valid/ast-program-v2"
-    "tests/valid/ast-escaped"
-    "tests/valid/ast-duplicate"
-  ];
-  builderNames = builtins.concatStringsSep " " builderFixtures;
-  builderExportFixtures = builderFixtures ++ [ "tests/valid/ast-literal" ];
-  builderExportNames = builtins.concatStringsSep " " builderExportFixtures;
+  inherit
+    (import ./builder-fixture-inventory.nix {
+      inherit bootstrapRoot;
+      regenerate = [
+        "ast-program"
+        "ast-atom"
+        "ast-integer"
+        "ast-text"
+        "ast-binary"
+        "ast-ternary"
+        "ast-unary"
+        "ast-record-field"
+        "tests/valid/ast-program-v2"
+        "tests/valid/ast-escaped"
+        "tests/valid/ast-duplicate"
+      ];
+      # This fixture is exported and verified with a handwritten alternate policy.
+      alternatePolicy = [ "tests/valid/ast-literal" ];
+    })
+    builderFixtures
+    builderNames
+    builderExportFixtures
+    builderExportNames
+    ;
 }

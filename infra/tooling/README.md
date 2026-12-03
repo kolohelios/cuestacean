@@ -260,7 +260,14 @@ so tests use fresh build inputs.
   defines the ordered fixture inventory used for source filtering and export.
   [`nix/scanner-builder-fixtures.nix`](nix/scanner-builder-fixtures.nix)
   keeps the scanner and AST builder inventories shared across export,
-  regeneration, and checks without merging their fixture sets.
+  regeneration, and checks without merging their fixture sets. Add a normal
+  AST builder fixture to `regenerate` and its CUE source under `bootstrap/`;
+  the export and verifier inventories include it automatically. Use
+  `alternatePolicy` for fixtures that are exported and verified but not part
+  of ordinary regeneration. Keep policy-specific expected results and compiler
+  invocations handwritten in the verifier. The
+  [`builder inventory validator`](nix/builder-fixture-inventory.nix) rejects
+  empty groups, duplicate paths or basenames, and missing sources.
   [`nix/lowering-fixtures.nix`](nix/lowering-fixtures.nix) keeps the ordered
   Pratt, unification, and lowering inventories, with separate file and vet
   Pratt fixture lists.
