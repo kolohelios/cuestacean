@@ -14,6 +14,40 @@ fn routes(source: &str) -> [Result<(Value, usize), parser::Error>; 2] {
     ]
 }
 
+#[test]
+fn import_free_root_embedding_keeps_the_file_charge_and_boundary() {
+    for reference in [false, true] {
+        let parse = |source: &str| parser::parse_package_entry_file(source, NORMAL, reference);
+        let expected = json!({"formatVersion":1,"entry": record(vec![("value", integer(1))])});
+        assert_eq!(
+            parse("// root\n{value: 1}\n").expect("root literal"),
+            (expected, 2)
+        );
+        let fields = (0..63)
+            .map(|n| format!("v{n}: {n}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        assert_eq!(
+            parse(&format!("{{{fields}}}")).expect("exact node limit").1,
+            64
+        );
+        for source in [
+            format!("{{{fields}, extra: 1}}"),
+            "{value: 1 + 2}".into(),
+            "{value: {nested: 1}}".into(),
+            "{value: 1, value: 2}".into(),
+            "{value: 1}\nsibling: 2".into(),
+            "value: 1\n{sibling: 2}".into(),
+            "{value: 1} & {sibling: 2}".into(),
+            "#D & {value: 1}".into(),
+        ] {
+            assert!(parse(&source).is_err(), "{source}");
+        }
+    }
+    assert!(parser::parse_counted_fields_file("{value: 1}", NORMAL).is_err());
+    assert!(parser::parse_package_fields_file("{value: 1}", NORMAL).is_err());
+}
+
 fn integer(value: i64) -> Value {
     json!({"kind":"integer","value":value})
 }

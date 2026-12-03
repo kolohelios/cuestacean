@@ -60,6 +60,15 @@ pub fn parse_counted_fields_file(source: &str, grammar: &str) -> Result<(Value, 
     parse_counted_entry(source, grammar, false, true, None)
 }
 
+/// Parse an import-free entry file: ordinary fields or one literal root embedding.
+pub fn parse_package_entry_file(
+    source: &str,
+    grammar: &str,
+    reference: bool,
+) -> Result<(Value, usize), Error> {
+    parse_counted_profile(source, grammar, reference, true, None, None, true)
+}
+
 /// Parse package-body fields, including definitions and imported-definition atoms.
 /// Offsets are relative to `source`; callers retain ownership of header offsets.
 /// Definition names retain their `#` in the ordinary field wrapper.
@@ -89,6 +98,7 @@ pub fn parse_package_fields_with_list(
         true,
         None,
         Some((aliases, false)),
+        false,
     )
 }
 
@@ -106,6 +116,7 @@ pub fn parse_provider_fields(
         true,
         None,
         Some((aliases, true)),
+        false,
     )
 }
 
@@ -180,6 +191,7 @@ fn parse_counted_entry(
         fields_only,
         selected_primary,
         None,
+        false,
     )
 }
 
@@ -190,10 +202,21 @@ fn parse_counted_profile(
     fields_only: bool,
     selected_primary: Option<(Driver, &str)>,
     package: Option<(&[&str], bool)>,
+    allow_root_embedding: bool,
 ) -> Result<(Value, usize), Error> {
     let mut grammar: Grammar = serde_json::from_str(grammar).context(JsonSnafu)?;
     grammar.validate()?;
-    let package_fields = package.is_some();
+    let embedding = if allow_root_embedding {
+        let start = if reference {
+            crate::scanner::interpret(program!("file-boundary"), source, 0)?.offset
+        } else {
+            boundary::scan(source, 0)?.offset
+        };
+        (source.as_bytes().get(start) == Some(&b'{')).then_some(start)
+    } else {
+        None
+    };
+    let package_fields = package.is_some() || embedding.is_some();
     grammar.package_fields = package_fields;
     let (aliases, provider) = package.unwrap_or_default();
     grammar.provider_fields = provider;
@@ -232,7 +255,37 @@ fn parse_counted_profile(
             CONJUNCTION_PROGRAM,
         )?,
     };
-    let entry = parser.expression_control_fields(0, 0, false, entry_engine, fields_only)?;
+    let entry = if let Some(start) = embedding {
+        parser.offset = start;
+        let engine = parser.engine.clone();
+        let mut root = parser.expression_control(u8::MAX, 0, true, engine)?;
+        let mut names = BTreeSet::new();
+        if root["kind"] != "packageRecord"
+            || root.get("embeddedChoice").is_some()
+            || !root["fields"].as_array().is_some_and(|fields| {
+                fields.iter().all(|field| {
+                    field["name"].as_str().is_some_and(|name| {
+                        name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                            && name
+                                .bytes()
+                                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                            && !matches!(name, "package" | "import")
+                            && names.insert(name)
+                    }) && matches!(
+                        field["value"]["kind"].as_str(),
+                        Some("integer" | "string" | "true" | "false" | "null")
+                    )
+                })
+            })
+        {
+            return parser.error("root embedding requires unique ordinary scalar literal fields");
+        }
+        // Keep the parsed root charge: assembly already shares it across files.
+        root["kind"] = "recordExpression".into();
+        root
+    } else {
+        parser.expression_control_fields(0, 0, false, entry_engine, fields_only)?
+    };
     parser.whitespace()?;
     if parser.offset != source.len() {
         return parser.error("unexpected or unsupported syntax");

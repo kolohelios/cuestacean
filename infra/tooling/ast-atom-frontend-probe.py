@@ -61,7 +61,7 @@ def probe(native, cue, schema, atom):
         expect_json(export(cue, "original/ast-schema.cue", "original/ast-atom.cue"), ATOM)
 
         # Same two-file context; change only the ordinary field into a literal
-        # root struct embedding. No definitions or schema semantics are needed.
+        # root struct embedding, then make that embedding conflict.
         control = root / "control"
         control.mkdir()
         (control / "sibling.cue").write_text("package bootstrap\nsibling: 2\n", encoding="utf-8")
@@ -70,9 +70,17 @@ def probe(native, cue, schema, atom):
         for tool in (native, cue):
             expect_json(export(tool, "./control"), {"sibling": 2, "value": 1})
         source.write_text("package bootstrap\n{value: 1}\n", encoding="utf-8")
-        expect_field_parser_rejection(export(native, "./control"), "control/input.cue")
-        expect_json(export(cue, "./control"), {"sibling": 2, "value": 1})
-        print("AST atom frontend probe: package context admitted; root embedding unsupported")
+        for tool in (native, cue):
+            expect_json(export(tool, "./control"), {"sibling": 2, "value": 1})
+        source.write_text("package bootstrap\n{sibling: 3}\n", encoding="utf-8")
+        for tool, pattern in (
+            (native, rb"cuestacean: package evaluation: conflicting integer values 3 and 2"),
+            (cue, rb"sibling: conflicting values 2 and 3:"),
+        ):
+            result = export(tool, "./control")
+            require(result.returncode == 1 and not result.stdout and
+                    any(re.fullmatch(pattern, line) for line in result.stderr.splitlines()), result)
+        print("AST atom frontend probe: literal embedding admitted; definition-backed embedding unsupported")
 
 
 if __name__ == "__main__":

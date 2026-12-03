@@ -43,7 +43,7 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
         let parsed = if imported {
             scalar_link::parse_fields(body, bindings)
         } else {
-            parser::parse_counted_fields_file(body, GRAMMAR)
+            parser::parse_package_entry_file(body, GRAMMAR, false)
         };
         let (mut tree, file_nodes) = parsed.map_err(|error| {
             format!(

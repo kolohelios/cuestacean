@@ -12,7 +12,7 @@ mod file;
 pub use file::parse_vet_fields_file_high_minimum;
 pub use file::{
     parse_counted_fields_file, parse_fields_file, parse_file, parse_file_interpreted,
-    parse_package_fields_file, parse_package_fields_file_interpreted,
+    parse_package_entry_file, parse_package_fields_file, parse_package_fields_file_interpreted,
     parse_package_fields_with_list, parse_provider_fields, parse_vet_fields_file,
     parse_vet_fields_file_interpreted,
 };

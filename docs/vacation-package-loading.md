@@ -72,6 +72,11 @@ retained source text (including the metadata held with each package), in
 addition to the per-package limits. The resolver neither rewrites nor evaluates
 bodies. The CLI uses it for [bounded local packages](cli-compatibility.md#local-packages),
 then assembles ordinary sibling fields into one program for the existing evaluator.
+In an import-free package, a file may consist of a single root struct with
+unique ordinary labels and scalar literal values. Its fields participate in the
+same assembly and resource limits as ordinary declarations. Mixed declaration
+streams, nested or computed members, and definition-backed embeddings are not
+admitted through this route. Explicit-file and provider parsing are unchanged.
 ## First imported-definition target
 
 The [imported scalar oracle](../infra/tooling/cli-parity/imported_scalar_check.py)
