@@ -1346,157 +1346,26 @@
           prattTableSources = prattTableSources pkgs;
           nativePrattTables = nativePrattTables pkgs;
         };
-      prattLoweringPolicySources = pkgs: (prattLoweringPolicy pkgs).sources;
       nativePrattProfilePolicy = pkgs: (prattLoweringPolicy pkgs).profile;
-      prattPolicyComposition = pkgs: (prattLoweringPolicy pkgs).composition;
       nativePrattLoweringPolicy = pkgs: (prattLoweringPolicy pkgs).artifact;
-      nativePrattLoweringPolicyBuildClosure = pkgs: (prattLoweringPolicy pkgs).buildClosure;
       nativePrattLoweringPolicyVerification =
         pkgs:
-        pkgs.runCommand "cuestacean-native-pratt-lowering-policy-verification" { } ''
-          set -euo pipefail
-          for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} \
-            ${jsonExports pkgs} ${(jsonExports pkgs).drvPath} \
-            ${executor pkgs} ${(executor pkgs).drvPath} \
-            ${legacyCodegenSeed pkgs} ${(legacyCodegenSeed pkgs).drvPath} \
-            ${codegenSeed pkgs} ${(codegenSeed pkgs).drvPath} \
-            ${defaultObserver pkgs} ${(defaultObserver pkgs).drvPath} \
-            ${nativeInstructionCodegen pkgs} ${(nativeInstructionCodegen pkgs).drvPath} \
-            ${defaultTrace pkgs} ${(defaultTrace pkgs).drvPath}; do
-            if grep -Fx "$forbidden" ${nativePrattLoweringPolicyBuildClosure pkgs}/store-paths; then
-              echo "forbidden Pratt policy construction dependency: $forbidden" >&2; exit 1
-            fi
-          done
-          test "$(find ${prattLoweringPolicySources pkgs} -type f | wc -l)" -eq 3
-          test "$(find ${prattTableSources pkgs} -type f | wc -l)" -eq 2
-          test "$(find ${specSources pkgs false} -type f | wc -l)" -eq 10
-          mkdir -p "$out" "$PWD/probe/home"
-          cd probe
-          exporter=${specExporter pkgs}/bin/cuestacean-spec-export
-          oracle=${pkgs.cue}/bin/cue
-          codegen=${executor pkgs}/bin/bootstrap-pratt-codegen
-          jq=${pkgs.jq}/bin/jq
-          rustfmt=${pkgs.rustfmt}/bin/rustfmt
-          for binary in "$exporter" "$oracle" "$codegen" "$jq" "$rustfmt"; do
-            test -r "$binary" && test -x "$binary"
-            case "$binary" in /*) ;; *) exit 1 ;; esac
-          done
-          native() { env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" native-policy-package.cue "$1"; }
-          cue() { env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
-          json() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -S .; }
-          format() { env -i HOME="$PWD/home" PATH=/nonexistent "$rustfmt" --edition 2024; }
-          generate() { env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" "$@" | format; }
-          ${prattPolicyComposition pkgs}
-          schema=${../../bootstrap/schema.cue}
-          bridge=${../../bootstrap/pratt-lowering-fragments.cue}
-          selector=${../../bootstrap/pratt-lowering.cue}
-          cp ${prattLoweringPolicySources pkgs}/*.cue .
-          cp ${prattTableSources pkgs}/pratt-lowering-tables.cue .
-          owners=(pratt-lowering-body.cue pratt-add-policy.cue pratt-lowering-tables.cue)
-          raw() { cue export "$schema" "$bridge" "$selector" "''${owners[@]}" "$@"; }
-          complete() { cue export "$schema" "$bridge" "$selector" "$@"; }
-          native pratt-lowering-body.cue > body.json
-          native pratt-add-policy.cue > add.json
-          cp ${nativePrattTables pkgs}/pratt-lowering-tables.json tables.json
-          assemble body.json add.json tables.json policy.json
-          cmp policy.json ${nativePrattLoweringPolicy pkgs}/pratt-lowering.json
-          cmp policy.json ${jsonExports pkgs}/pratt-lowering.json
-          test "$(wc -c < policy.json)" -eq 11423
-          raw | json > raw.json
-          complete policy.json | json > validated.json
-          cmp policy.json raw.json; cmp policy.json validated.json
-          for control in ${prattNames}; do
-            generate ${jsonExports pkgs}/"$control.json" policy.json > control.rs
-            cmp control.rs ${../../bootstrap/generated}/"$(basename "$control").rs"
-          done
-          override=${../../bootstrap/tests/valid/pratt-lowering-no-increment.cue}
-          raw "$override" | json > override.json
-          cmp override.json ${jsonExports pkgs}/tests/valid/pratt-lowering-no-increment.json
-          generate ${jsonExports pkgs}/pratt.json override.json > override.rs
-          cmp override.rs ${../../bootstrap/generated/pratt-no-increment.rs}
-          if complete policy.json "$override" > failed.json 2> failed.err; then exit 1; fi
-          test ! -s failed.json; grep -F 'conflicting values' failed.err
-          no_export() {
-            if complete "$@" > failed.json 2> failed.err; then exit 1; fi
-            test ! -s failed.json; grep -F 'incomplete value' failed.err
-            cue eval "$schema" "$bridge" "$selector" "$@" > /dev/null
-          }
-          no_export
-          env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -c \
-            '([.aliases | keys[] | ["aliases", .]] + [.cases | keys[] | ["cases", .]])[]' policy.json > slots
-          test "$(wc -l < slots)" -eq 47
-          while read -r slot; do
-            env -i HOME="$PWD/home" PATH=/nonexistent "$jq" --argjson slot "$slot" 'delpaths([$slot])' policy.json > missing.json
-            no_export missing.json
-          done < slots
-          for other in pratt-add-policy.cue pratt-lowering-tables.cue; do
-            if env -i HOME="$PWD/home" PATH=/nonexistent "$exporter" pratt-lowering-body.cue "$other" > failed.json 2> failed.err; then exit 1; fi
-            test ! -s failed.json; grep -F 'unsupported:' failed.err
-          done
-          printf '%s\n' '{"formatVersion":1,"body":[{"op":"setBindingPower","value":{"op":"add","left":{"op":"integer","value":1},"right":{"op":"integer","value":2}}},{"op":"scanSelector"},{"op":"parseGroup","minimum":{"op":"integer","value":0}}]}' > tiny.json
-          # Independent COMPLETE predicted source, one authoritative owner at a time.
-          for variant in body add tables; do
-            power=set_binding_power; addition=binding_add; group=parse_group
-            case "$variant" in
-              body) substitute pratt-lowering-body.cue variant.cue --replace-fail '_frame.set_binding_power(' '_frame.set_binding_power_changed('; power=set_binding_power_changed ;;
-              add) substitute pratt-add-policy.cue variant.cue --replace-fail '_frame.binding_add(' '_frame.binding_changed('; addition=binding_changed ;;
-              tables) substitute pratt-lowering-tables.cue variant.cue --replace-fail '"parse_group"' '"parse_group_changed"'; group=parse_group_changed ;;
-            esac
-            native variant.cue > variant.json
-            b=body.json; a=add.json; t=tables.json
-            changed=("''${owners[@]}")
-            case "$variant" in body) b=variant.json; changed[0]=variant.cue ;; add) a=variant.json; changed[1]=variant.cue ;; tables) t=variant.json; changed[2]=variant.cue ;; esac
-            assemble "$b" "$a" "$t" variant-policy.json
-            cp variant-policy.json "$out/owner-$variant-policy.json"
-            if cmp -s variant-policy.json policy.json; then exit 1; fi
-            cue export "$schema" "$bridge" "$selector" "''${changed[@]}" | json > variant-raw.json
-            cmp variant-policy.json variant-raw.json
-            generate tiny.json variant-policy.json > "$variant.rs"
-            format > "$variant-expected.rs" <<RUST
-          // Generated by bootstrap-pratt-codegen. Do not edit by hand.
-          use crate::parser::{Error, Frame};
-          pub fn execute(_frame: &mut Frame<'_, '_>) -> Result<(), Error> {
-              _frame.step()?;
-              _frame.$power(_frame.$addition(1u8, 2u8)?)?;
-              _frame.step()?;
-              _frame.scan_selector()?;
-              _frame.step()?;
-              _frame.$group(0u8)?;
-              Ok(())
-          }
-          RUST
-            cmp "$variant.rs" "$variant-expected.rs"
-          done
-          for invalid in opcode shape unbound; do
-            case "$invalid" in
-              opcode) replacement='{op: "unknownNativePrattOp"}' ;;
-              shape) replacement='{op: "text", value: true}' ;;
-              unbound) replacement='{op: "get", name: "missingNativeBinding"}' ;;
-            esac
-            substitute pratt-lowering-body.cue invalid.cue --replace-fail '{op: "text", value: "_frame.minimum()"}' "$replacement"
-            native invalid.cue > invalid.json
-            assemble invalid.json add.json tables.json malformed.json
-            cp malformed.json "$out/malformed-$invalid-policy.json"
-            if test "$invalid" = unbound; then complete malformed.json > schema-valid.json
-            else
-              if complete malformed.json > invalid-schema.json 2> invalid-schema.err; then exit 1; fi
-              test ! -s invalid-schema.json && test -s invalid-schema.err
-              cp invalid-schema.err "$out/$invalid-schema.err"
-            fi
-            if env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" tiny.json malformed.json > invalid.rs 2> invalid.err; then exit 1; fi
-            test ! -s invalid.rs && test -s invalid.err
-            case "$invalid" in
-              opcode) grep -F 'unknown variant `unknownNativePrattOp`' invalid.err ;;
-              shape) grep -F 'invalid type: boolean `true`, expected a string' invalid.err ;;
-              unbound) grep -F 'unknown binding' invalid.err ;;
-            esac
-            cp invalid.err "$out/$invalid-typed.err"
-          done
-          cp tiny.json policy.json override.json body.rs add.rs tables.rs *-expected.rs "$out/"
-          cp ${nativePrattLoweringPolicyBuildClosure pkgs}/store-paths "$out/native-build-paths"
-          cp ${nativePrattLoweringPolicyBuildClosure pkgs}/registration "$out/native-build-registration"
-          printf '%s\n' ${(specExporter pkgs).drvPath} ${(nativePrattLoweringPolicy pkgs).drvPath} > "$out/native-build-roots"
-        '';
+        import ./nix/pratt-lowering-policy-check.nix {
+          inherit pkgs prattNames;
+          bootstrapRoot = ../../bootstrap;
+          nativePolicy = prattLoweringPolicy pkgs;
+          specExporter = specExporter pkgs;
+          exporterSources = specSources pkgs false;
+          prattTables = nativePrattTables pkgs;
+          tableSources = prattTableSources pkgs;
+          jsonExports = jsonExports pkgs;
+          executor = executor pkgs;
+          legacyCodegenSeed = legacyCodegenSeed pkgs;
+          codegenSeed = codegenSeed pkgs;
+          defaultObserver = defaultObserver pkgs;
+          nativeInstructionCodegen = nativeInstructionCodegen pkgs;
+          defaultTrace = defaultTrace pkgs;
+        };
       instructionTables =
         pkgs:
         import ./nix/instruction-tables.nix {

@@ -63,7 +63,8 @@ so tests use fresh build inputs.
   runs those comparisons, closure exclusions, and negative and mutation checks.
 - [`nix/pratt-lowering-policy.nix`](nix/pratt-lowering-policy.nix) constructs
   canonical Pratt policy DATA and the file/vet overlays. Each overlay keeps its
-  own two-file source set; the canonical verifier remains separate.
+  own two-file source set. [`nix/pratt-lowering-policy-check.nix`](nix/pratt-lowering-policy-check.nix)
+  separately verifies the canonical policy, raw override, and source mutations.
 - [`nix/scan-lowering-policy.nix`](nix/scan-lowering-policy.nix) assembles
   the native scanner policy from its flow, predicate, and advance modules.
   Its exact source set, composition helper, and build closure remain separate
