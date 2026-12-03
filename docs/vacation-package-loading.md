@@ -2,7 +2,14 @@
 
 The [vacation oracle](../infra/tooling/cli-parity/vacation_check.py) exercises the
 unmodified module with both Cuestacean and pinned Go CUE. It compares full
-JSON and silent vet success for City and Coast, and checks seven rejection cases.
+JSON and silent vet success for City and Coast. Each of the seven mutations
+checks the exit status, empty stdout, and an engine-specific diagnostic for
+both commands. The nested sibling mutation reaches a conflict on
+`vacation.nights` in Go but is unsupported in native file admission (duplicate
+field); it is not a semantic parity pass. A separate admitted top-level sibling
+literal control proves that both engines accept agreeing values and reject
+conflicting ones across files. Native budget and day failures report an integer
+bounds conflict without a field path; Go identifies the field and bound.
 
 ## Source discovery boundary
 
