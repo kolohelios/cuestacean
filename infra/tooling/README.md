@@ -239,6 +239,8 @@ so tests use fresh build inputs.
   defines its exact filtered Go CUE input tree.
   [`nix/bootstrap-export-setup.nix`](nix/bootstrap-export-setup.nix) sets up the
   Go consumer, places native DATA, and loads the existing provider scripts.
+  [`nix/bootstrap-export-native-copies.nix`](nix/bootstrap-export-native-copies.nix)
+  routes canonical policies and builder artifacts directly into the bundle.
   Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,

@@ -644,43 +644,23 @@
             )}
             for fixture in ${fixtureNames}; do
               echo "exporting $fixture"
-              case "$fixture" in
-                lowering)
-                  mkdir -p "$out"
-                  cp ${nativeInstructionLoweringPolicy pkgs}/lowering.json "$out/lowering.json"
-                  continue
-                  ;;
-                pratt-lowering)
-                  mkdir -p "$out"
-                  cp ${nativePrattLoweringPolicy pkgs}/pratt-lowering.json "$out/pratt-lowering.json"
-                  continue
-                  ;;
-                unify-lowering)
-                  mkdir -p "$out"
-                  cp ${nativeUnifyLoweringPolicy pkgs}/unify-lowering.json "$out/unify-lowering.json"
-                  continue
-                  ;;
-                scan-lowering)
-                  mkdir -p "$out"
-                  cp ${nativeScanLoweringPolicy pkgs}/scan-lowering.json "$out/scan-lowering.json"
-                  continue
-                  ;;
-                meta-lowering)
-                  mkdir -p "$out"
-                  cp ${nativeMetaLoweringPolicy pkgs}/meta-lowering.json "$out/meta-lowering.json"
-                  continue
-                  ;;
-                ast-lowering)
-                  mkdir -p "$out"
-                  cp ${nativeAstLoweringPolicy pkgs}/ast-lowering.json "$out/ast-lowering.json"
-                  continue
-                  ;;
-                ${builtins.concatStringsSep "|" builderExportFixtures})
-                  mkdir -p "$(dirname "$out/$fixture.json")"
-                  cp ${nativeBuilders pkgs}/"$fixture.json" "$out/$fixture.json"
-                  continue
-                  ;;
-              esac
+              ${
+                # Preserve the loop body's indentation in the derivation script.
+                pkgs.lib.replaceStrings [ "\n" ] [ "\n  " ] (
+                  pkgs.lib.removeSuffix "\n" (
+                    import ./nix/bootstrap-export-native-copies.nix {
+                      inherit builderExportFixtures;
+                      instructionPolicy = nativeInstructionLoweringPolicy pkgs;
+                      prattPolicy = nativePrattLoweringPolicy pkgs;
+                      unifyPolicy = nativeUnifyLoweringPolicy pkgs;
+                      scanPolicy = nativeScanLoweringPolicy pkgs;
+                      metaPolicy = nativeMetaLoweringPolicy pkgs;
+                      astPolicy = nativeAstLoweringPolicy pkgs;
+                      builders = nativeBuilders pkgs;
+                    }
+                  )
+                )
+              }
               # Load only the fixture's definition closure. Loading every compiler
               # for a literal can exhaust the CI runner while checking unused CUE.
               schema=schema
