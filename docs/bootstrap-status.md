@@ -61,14 +61,14 @@ The required `cuestacean-cli` check stages the unchanged `ast-schema.cue` and
 `ast-atom.cue` under one local module and invokes the installed frontend with a
 package operand, bypassing the two-explicit-file CLI limitation. The production
 path is `package::value` → `package_graph::resolve` (including package-header
-admission) → `parser::parse_counted_fields_file`. The sorted first body,
+admission) → `parser::parse_package_entry_file`. The sorted first body,
 `ast-atom.cue`, starts with the root embedding `#BuildProgram & {...}`. The
 package field parser rejects it at body byte zero (`ordinary file fields
-required`) before `generated::execute_json`. A two-file control isolates the
-same boundary without definitions: an ordinary field succeeds, but wrapping
-it in a literal root struct fails natively and succeeds in pinned Go CUE.
-[Issue #468](https://github.com/kolohelios/cuestacean/issues/468) tracks that
-smaller parser/assembly prerequisite, not recursive schema evaluation.
+required`) before `generated::execute_json`. The smaller
+[#468](https://github.com/kolohelios/cuestacean/issues/468) prerequisite admits
+one literal root struct in an import-free package file. A two-file control
+compares successful export and a cross-file conflict with pinned Go CUE.
+This does not admit definition-backed embeddings or recursive schemas.
 
 The built-frontend round trip remains **unmet**: there is no native builder
 output from this route to compile. Pinned Go's builder output and the handwritten
