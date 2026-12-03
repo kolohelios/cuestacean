@@ -244,6 +244,9 @@ so tests use fresh build inputs.
   [`nix/bootstrap-export-fixture-selection.nix`](nix/bootstrap-export-fixture-selection.nix)
   selects the schema and fragments for each Go fixture and copies the native
   file and vet Pratt overlays.
+  [`nix/bootstrap-export-inputs.nix`](nix/bootstrap-export-inputs.nix) selects
+  the providers and assembles the ordered Go export arguments, keeping raw
+  overrides distinct from materialized defaults.
   Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,
