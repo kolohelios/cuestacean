@@ -618,92 +618,35 @@
         };
       makeJsonExports =
         pkgs:
-        let
-          cueSources = import ./nix/bootstrap-export-sources.nix {
-            inherit (pkgs) lib;
-            inherit exportFixtures;
-            bootstrapRoot = ../../bootstrap;
-          };
-        in
-        pkgs.runCommand "cuestacean-bootstrap-json"
-          {
-            nativeBuildInputs = [
-              pkgs.cue
-              pkgs.jq
-            ];
-          }
-          ''
-            ${pkgs.lib.removeSuffix "\n" (
-              import ./nix/bootstrap-export-setup.nix {
-                inherit pkgs instructionCoreConsumer instructionModuleConsumer;
-                toolingRoot = ./.;
-                binaryTables = nativeInstructionBinaryTables pkgs;
-                moduleText = nativeInstructionModuleText pkgs;
-                canonicalConsumer = instructionCanonicalConsumer pkgs cueSources;
-              }
-            )}
-            for fixture in ${fixtureNames}; do
-              echo "exporting $fixture"
-              ${
-                # Preserve the loop body's indentation in the derivation script.
-                pkgs.lib.replaceStrings [ "\n" ] [ "\n  " ] (
-                  pkgs.lib.removeSuffix "\n" (
-                    import ./nix/bootstrap-export-native-copies.nix {
-                      inherit builderExportFixtures;
-                      instructionPolicy = nativeInstructionLoweringPolicy pkgs;
-                      prattPolicy = nativePrattLoweringPolicy pkgs;
-                      unifyPolicy = nativeUnifyLoweringPolicy pkgs;
-                      scanPolicy = nativeScanLoweringPolicy pkgs;
-                      metaPolicy = nativeMetaLoweringPolicy pkgs;
-                      astPolicy = nativeAstLoweringPolicy pkgs;
-                      builders = nativeBuilders pkgs;
-                    }
-                  )
-                )
-              }
-              ${
-                # Preserve the loop body's indentation in the derivation script.
-                pkgs.lib.replaceStrings [ "\n" ] [ "\n  " ] (
-                  pkgs.lib.removeSuffix "\n" (
-                    import ./nix/bootstrap-export-fixture-selection.nix {
-                      inherit scannerFixtures;
-                      fileProfile = nativePrattProfilePolicy pkgs "file";
-                      vetProfile = nativePrattProfilePolicy pkgs "vet";
-                    }
-                  )
-                )
-              }
-              ${
-                # Preserve the loop body's indentation in the derivation script.
-                pkgs.lib.replaceStrings [ "\n" ] [ "\n  " ] (
-                  pkgs.lib.removeSuffix "\n" (
-                    import ./nix/bootstrap-export-inputs.nix {
-                      inherit cueSources;
-                      sliceLower = nativeSliceLower pkgs;
-                      primaryMinimum = nativePrimaryMinimum pkgs;
-                      unaryTables = nativeInstructionUnaryTables pkgs;
-                      coreCases = nativeInstructionCoreCases pkgs;
-                    }
-                  )
-                )
-              }
-              export_policy "''${inputs[@]}" --out json | jq -S . > first.json
-              export_policy "''${inputs[@]}" --out json | jq -S . > second.json
-              cmp first.json second.json
-              mkdir -p "$(dirname "$out/$fixture.json")"
-              cp first.json "$out/$fixture.json"
-            done
-            for fixture in ${cueSources}/tests/invalid/*.cue; do
-              if cue export ${cueSources}/schema.cue ${cueSources}/scanner-schema.cue ${cueSources}/ast-schema.cue "$fixture" --out json > invalid.log 2>&1; then
-                echo "Expected rejection: $fixture" >&2
-                exit 1
-              fi
-              if grep -Eq 'reference .*not found|undefined' invalid.log; then
-                echo "Missing definition in invalid fixture: $fixture" >&2
-                exit 1
-              fi
-            done
-          '';
+        import ./nix/bootstrap-exports.nix {
+          inherit
+            pkgs
+            exportFixtures
+            fixtureNames
+            instructionCoreConsumer
+            instructionModuleConsumer
+            builderExportFixtures
+            scannerFixtures
+            ;
+          bootstrapRoot = ../../bootstrap;
+          toolingRoot = ./.;
+          canonicalConsumer = instructionCanonicalConsumer pkgs;
+          binaryTables = nativeInstructionBinaryTables pkgs;
+          moduleText = nativeInstructionModuleText pkgs;
+          instructionPolicy = nativeInstructionLoweringPolicy pkgs;
+          prattPolicy = nativePrattLoweringPolicy pkgs;
+          unifyPolicy = nativeUnifyLoweringPolicy pkgs;
+          scanPolicy = nativeScanLoweringPolicy pkgs;
+          metaPolicy = nativeMetaLoweringPolicy pkgs;
+          astPolicy = nativeAstLoweringPolicy pkgs;
+          builders = nativeBuilders pkgs;
+          fileProfile = nativePrattProfilePolicy pkgs "file";
+          vetProfile = nativePrattProfilePolicy pkgs "vet";
+          sliceLower = nativeSliceLower pkgs;
+          primaryMinimum = nativePrimaryMinimum pkgs;
+          unaryTables = nativeInstructionUnaryTables pkgs;
+          coreCases = nativeInstructionCoreCases pkgs;
+        };
 
       rustPackage =
         pkgs:
