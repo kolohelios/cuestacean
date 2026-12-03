@@ -235,7 +235,8 @@ so tests use fresh build inputs.
   compares raw and materialized table routes, including the no-increment override.
   [`nix/pratt-tables-check.nix`](nix/pratt-tables-check.nix) runs those comparisons,
   closure checks, required-slot checks, and source mutation and rejection tests.
-- `exports` assembles build-only JSON. Six canonical compiler-policy DATA
+- `exports` assembles build-only JSON. [`nix/bootstrap-export-sources.nix`](nix/bootstrap-export-sources.nix)
+  defines its exact filtered Go CUE input tree. Six canonical compiler-policy DATA
   inputs and the [AST builder family](../../docs/native-builder-family.md) have
   independent native producers. Go CUE still evaluates remaining PROGRAM,
   grammar and schema inputs, including raw fixtures; it also supplies independent
