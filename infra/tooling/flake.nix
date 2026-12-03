@@ -2126,110 +2126,22 @@
           native-unify-codegen = nativeUnifierVerification pkgs;
           native-pratt-codegen = nativePrattVerification pkgs;
           native-instruction-codegen = nativeInstructionVerification pkgs;
-          bootstrap-codegen =
-            pkgs.runCommand "cuestacean-bootstrap-codegen"
-              {
-                nativeBuildInputs = [
-                  (executor pkgs)
-                  pkgs.rustfmt
-                ];
-              }
-              ''
-                set -euo pipefail
-                for rules in ${jsonExports pkgs}/evaluation.json ${jsonExports pkgs}/tests/valid/evaluation-left-twice.json ${../../bootstrap/executor/tests/fixtures}/codegen-escaped-rules.json; do
-                  name=$(basename "$rules" .json)
-                  bootstrap-codegen "$rules" | rustfmt --edition 2024 > first.rs
-                  bootstrap-codegen "$rules" | rustfmt --edition 2024 > second.rs
-                  cmp first.rs second.rs
-                  diff -u ${../../bootstrap/generated}/"$name.rs" first.rs
-                done
-                for policy in ${loweringNames}; do
-                  name=$(basename "$policy")
-                  bootstrap-lower-codegen ${jsonExports pkgs}/"$policy.json" | rustfmt --edition 2024 > first.rs
-                  bootstrap-lower-codegen ${jsonExports pkgs}/"$policy.json" | rustfmt --edition 2024 > second.rs
-                  cmp first.rs second.rs
-                  diff -u ${../../bootstrap/generated}/"$name.rs" first.rs
-                done
-                bootstrap-codegen ${jsonExports pkgs}/evaluation.json ${jsonExports pkgs}/tests/valid/lowering-left-twice.json | rustfmt --edition 2024 > policy.rs
-                diff -u ${../../bootstrap/generated}/evaluation-left-twice.rs policy.rs
-                bootstrap-codegen ${jsonExports pkgs}/evaluation.json ${jsonExports pkgs}/tests/valid/lowering-reverse.json | rustfmt --edition 2024 > reverse.rs
-                bootstrap-codegen ${jsonExports pkgs}/evaluation.json ${jsonExports pkgs}/tests/valid/lowering-reverse.json | rustfmt --edition 2024 > reverse-second.rs
-                cmp reverse.rs reverse-second.rs
-                diff -u ${../../bootstrap/generated}/evaluation-reverse.rs reverse.rs
-                bootstrap-lower-codegen ${jsonExports pkgs}/tests/valid/lowering-numbers.json ${jsonExports pkgs}/tests/valid/meta-lowering-forced.json | rustfmt --edition 2024 > meta-forced.rs
-                bootstrap-lower-codegen ${jsonExports pkgs}/tests/valid/lowering-numbers.json ${jsonExports pkgs}/tests/valid/meta-lowering-forced.json | rustfmt --edition 2024 > meta-forced-second.rs
-                cmp meta-forced.rs meta-forced-second.rs
-                diff -u ${../../bootstrap/generated}/lowering-meta-forced.rs meta-forced.rs
-                bootstrap-lower-codegen ${jsonExports pkgs}/tests/valid/meta-driver-keys.json ${jsonExports pkgs}/tests/valid/meta-driver-previous.json | rustfmt --edition 2024 > driver-previous.rs
-                bootstrap-lower-codegen ${jsonExports pkgs}/tests/valid/meta-driver-keys.json ${jsonExports pkgs}/tests/valid/meta-driver-previous.json | rustfmt --edition 2024 > driver-previous-second.rs
-                cmp driver-previous.rs driver-previous-second.rs
-                diff -u ${../../bootstrap/generated}/meta-driver-previous.rs driver-previous.rs
-                for machine in ${scannerNames}; do
-                  name=$(basename "$machine")
-                  bootstrap-scan-codegen ${jsonExports pkgs}/"$machine.json" | rustfmt --edition 2024 > first.rs
-                  bootstrap-scan-codegen ${jsonExports pkgs}/"$machine.json" | rustfmt --edition 2024 > second.rs
-                  cmp first.rs second.rs
-                  diff -u ${../../bootstrap/generated}/"$name.rs" first.rs
-                done
-                bootstrap-scan-codegen ${jsonExports pkgs}/tests/valid/scanner-advance.json ${jsonExports pkgs}/tests/valid/scan-lowering-unicode.json | rustfmt --edition 2024 > scan-alternate.rs
-                bootstrap-scan-codegen ${jsonExports pkgs}/tests/valid/scanner-advance.json ${jsonExports pkgs}/tests/valid/scan-lowering-unicode.json | rustfmt --edition 2024 > scan-alternate-second.rs
-                cmp scan-alternate.rs scan-alternate-second.rs
-                diff -u ${../../bootstrap/generated}/scan-unicode-advance.rs scan-alternate.rs
-                for builder in ${builderNames}; do
-                  name=$(basename "$builder")
-                  bootstrap-ast-codegen ${jsonExports pkgs}/"$builder.json" | rustfmt --edition 2024 > first.rs
-                  bootstrap-ast-codegen ${jsonExports pkgs}/"$builder.json" | rustfmt --edition 2024 > second.rs
-                  cmp first.rs second.rs
-                  diff -u ${../../bootstrap/generated}/"$name.rs" first.rs
-                done
-                bootstrap-ast-codegen ${jsonExports pkgs}/tests/valid/ast-literal.json ${jsonExports pkgs}/tests/valid/ast-lowering-forced.json | rustfmt --edition 2024 > ast-forced.rs
-                bootstrap-ast-codegen ${jsonExports pkgs}/tests/valid/ast-literal.json ${jsonExports pkgs}/tests/valid/ast-lowering-forced.json | rustfmt --edition 2024 > ast-forced-second.rs
-                cmp ast-forced.rs ast-forced-second.rs
-                diff -u ${../../bootstrap/generated}/ast-forced-integer.rs ast-forced.rs
-                for control in ${prattNames}; do
-                  name=$(basename "$control")
-                  bootstrap-pratt-codegen ${jsonExports pkgs}/"$control.json" | rustfmt --edition 2024 > first.rs
-                  bootstrap-pratt-codegen ${jsonExports pkgs}/"$control.json" | rustfmt --edition 2024 > second.rs
-                  cmp first.rs second.rs
-                  diff -u ${../../bootstrap/generated}/"$name.rs" first.rs
-                done
-                for control in ${filePrattNames}; do
-                  bootstrap-pratt-codegen ${jsonExports pkgs}/"$control.json" ${jsonExports pkgs}/file-pratt-lowering.json | rustfmt --edition 2024 > first.rs
-                  bootstrap-pratt-codegen ${jsonExports pkgs}/"$control.json" ${jsonExports pkgs}/file-pratt-lowering.json | rustfmt --edition 2024 > second.rs
-                  cmp first.rs second.rs
-                  diff -u ${../../bootstrap/generated}/"$control.rs" first.rs
-                done
-                for control in ${vetPrattNames}; do
-                  bootstrap-pratt-codegen ${jsonExports pkgs}/"$control.json" ${jsonExports pkgs}/vet-pratt-lowering.json | rustfmt --edition 2024 > first.rs
-                  bootstrap-pratt-codegen ${jsonExports pkgs}/"$control.json" ${jsonExports pkgs}/vet-pratt-lowering.json | rustfmt --edition 2024 > second.rs
-                  cmp first.rs second.rs
-                  diff -u ${../../bootstrap/generated}/"$control.rs" first.rs
-                done
-                bootstrap-pratt-codegen ${jsonExports pkgs}/pratt.json ${jsonExports pkgs}/tests/valid/pratt-lowering-no-increment.json | rustfmt --edition 2024 > pratt-alternate.rs
-                bootstrap-pratt-codegen ${jsonExports pkgs}/pratt.json ${jsonExports pkgs}/tests/valid/pratt-lowering-no-increment.json | rustfmt --edition 2024 > pratt-alternate-second.rs
-                cmp pratt-alternate.rs pratt-alternate-second.rs
-                diff -u ${../../bootstrap/generated}/pratt-no-increment.rs pratt-alternate.rs
-                for control in ${unifyNames}; do
-                  name=$(basename "$control")
-                  bootstrap-unify-codegen ${jsonExports pkgs}/"$control.json" | rustfmt --edition 2024 > first.rs
-                  bootstrap-unify-codegen ${jsonExports pkgs}/"$control.json" | rustfmt --edition 2024 > second.rs
-                  cmp first.rs second.rs
-                  diff -u ${../../bootstrap/generated}/"$name.rs" first.rs
-                done
-                bootstrap-unify-codegen ${jsonExports pkgs}/tests/valid/unify-equality-probe.json ${jsonExports pkgs}/tests/valid/unify-lowering-permissive.json | rustfmt --edition 2024 > unify-alternate.rs
-                bootstrap-unify-codegen ${jsonExports pkgs}/tests/valid/unify-equality-probe.json ${jsonExports pkgs}/tests/valid/unify-lowering-permissive.json | rustfmt --edition 2024 > unify-alternate-second.rs
-                cmp unify-alternate.rs unify-alternate-second.rs
-                diff -u ${../../bootstrap/generated}/unify-permissive-bool.rs unify-alternate.rs
-                bootstrap-unify-codegen ${jsonExports pkgs}/difference-control.json ${jsonExports pkgs}/tests/valid/integer-kernel-alternate.json | rustfmt --edition 2024 > integer-alternate.rs
-                bootstrap-unify-codegen ${jsonExports pkgs}/difference-control.json ${jsonExports pkgs}/tests/valid/integer-kernel-alternate.json | rustfmt --edition 2024 > integer-alternate-second.rs
-                cmp integer-alternate.rs integer-alternate-second.rs
-                diff -u ${../../bootstrap/generated}/difference-as-product.rs integer-alternate.rs
-                bootstrap-unify-codegen ${jsonExports pkgs}/divide-control.json ${jsonExports pkgs}/tests/valid/division-kernel-alternate.json | rustfmt --edition 2024 > division-alternate.rs
-                bootstrap-unify-codegen ${jsonExports pkgs}/divide-control.json ${jsonExports pkgs}/tests/valid/division-kernel-alternate.json | rustfmt --edition 2024 > division-alternate-second.rs
-                cmp division-alternate.rs division-alternate-second.rs
-                diff -u ${../../bootstrap/generated}/divide-as-quotient.rs division-alternate.rs
-                touch "$out"
-              '';
+          bootstrap-codegen = import ./nix/bootstrap-codegen-check.nix {
+            inherit
+              pkgs
+              loweringNames
+              scannerNames
+              builderNames
+              prattNames
+              filePrattNames
+              vetPrattNames
+              unifyNames
+              ;
+            executor = executor pkgs;
+            jsonExports = jsonExports pkgs;
+            ruleFixtures = ../../bootstrap/executor/tests/fixtures;
+            generatedRoot = ../../bootstrap/generated;
+          };
           bootstrap-source = import ./nix/bootstrap-source-check.nix {
             inherit pkgs;
             executor = executor pkgs;
