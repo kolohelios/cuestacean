@@ -169,6 +169,50 @@ fn complete_group_open_raw_closure_and_file_identity() {
 }
 
 #[test]
+fn remaining_delimiter_pairs_have_independent_whole_program_expectations() {
+    let schema = schema();
+    for (name, byte, then, otherwise) in [
+        (
+            "list-open",
+            91,
+            json!([{"op":"setFlag", "value":true}, {"op":"advance"}]),
+            json!([]),
+        ),
+        (
+            "list-close",
+            93,
+            json!([{"op":"setFlag", "value":true}, {"op":"advance"}]),
+            json!([]),
+        ),
+        (
+            "record-open",
+            123,
+            json!([{"op":"advance"}]),
+            json!([{"op":"reject", "reason":"expected opening brace"}]),
+        ),
+        (
+            "record-close",
+            125,
+            json!([{"op":"advance"}, {"op":"setFlag", "value":true}]),
+            json!([]),
+        ),
+    ] {
+        let program =
+            fs::read_to_string(root().join(format!("{name}.cue"))).expect("raw delimiter program");
+        let expected = json!({"formatVersion": 1, "body": [{
+            "op": "if", "condition": {"op": "byteIn", "bytes": [byte]},
+            "then": then, "else": otherwise,
+        }]});
+        let sources = Sources::new(&schema, &program, true);
+        let forward = sources.oracle();
+        let reverse = sources.cue(&[&sources.program, &sources.schema]);
+        success(&forward, &expected);
+        success(&reverse, &expected);
+        assert_eq!(forward.stdout, reverse.stdout, "{name}: order");
+    }
+}
+
+#[test]
 fn whole_schema_remains_unsupported_natively_without_json() {
     let schema = schema();
     let program = fs::read_to_string(root().join("group-open.cue")).expect("raw group-open");
