@@ -19,7 +19,7 @@ import tempfile
 CLI = "cmd/cue/cmd/testdata/script/"
 LANG = "cue/testdata/export/"
 LIMIT = 1 << 20
-ADAPTER_VERSION = 10
+ADAPTER_VERSION = 11
 WORK_FILE_OPERANDS = {"${WORK}${/}somefile.cue": "somefile.cue", "${WORK}${/}somefile": "somefile"}
 UNADAPTED = {"file": "harness-incompatible"}
 
@@ -261,6 +261,25 @@ def cases(path, full_path, native, oracle):
                 result = "error", "upstream filetype fixture or golden could not be loaded"
             yield f"{'reject' if error_contract else 'export'}-{label}", "upstream-assertion+live-oracle", result
         yield from filetype_package_cases(full_path, native, oracle)
+    elif path == CLI + "issue174.txtar":
+        # Go CUE v0.16.1 (Apache-2.0): one read-only package export assertion.
+        try:
+            script, members = archive(full_path)
+            if script != b"! exec cue export ./issue174\ncmp stderr expect-stderr\n\n":
+                raise ValueError("unexpected missing-package assertion")
+            golden = members["expect-stderr"]
+            if not golden or not {"cue.mod/module.cue", "issue174/issue174.cue"} <= members.keys():
+                raise ValueError("missing expected diagnostic or package context")
+            contract = Rejection(
+                "missing package declaration",
+                rb"\A" + re.escape(golden) + rb"\Z",
+                rb"\Acuestacean: [^\r\n]+/work/issue174/issue174\.cue: "
+                rb"package declaration at byte 0: expected package declaration\n\Z",
+            )
+            result = execute(native, oracle, ["export", "./issue174"], members, contract=contract)
+        except (OSError, KeyError, ValueError):
+            result = "error", "upstream missing-package fixture could not be loaded"
+        yield "reject-missing-package-declaration", "upstream-assertion+live-oracle", result
     elif path == CLI + "json_syntax_error.txtar":
         yield from json_syntax_cases(full_path, native, oracle)
     elif path == CLI + "vet_trailing.txtar":
