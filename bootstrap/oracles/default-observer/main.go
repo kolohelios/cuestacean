@@ -143,7 +143,7 @@ func observe(args []string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(parsed.Imports) != 0 {
+	for range parsed.ImportSpecs() {
 		return nil, fmt.Errorf("imports are outside the profile")
 	}
 	for _, decl := range parsed.Decls {

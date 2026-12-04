@@ -1208,10 +1208,15 @@
     in
     {
       packages = kolohelios-nix.lib.forEachSupportedSystem (
-        { pkgs, ... }: {
+        { pkgs, ... }: rec {
           default = executor pkgs;
           cuestacean = cli pkgs;
           cue-v018-candidate = import ./nix/cue-v018-candidate.nix { inherit pkgs; };
+          cue-v018-candidate-observer = import ./nix/cue-v018-candidate-observer.nix {
+            inherit pkgs;
+            candidate = cue-v018-candidate;
+            observerSource = ../../bootstrap/oracles/default-observer;
+          };
           exports = jsonExports pkgs;
           spec-export = specExporter pkgs;
           native-ast-atom = nativeAtom pkgs;
