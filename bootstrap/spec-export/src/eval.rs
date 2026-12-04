@@ -529,6 +529,12 @@ impl Evaluator<'_> {
         } else {
             terms
         };
+        #[cfg(test)]
+        let scanner_tag = if self.scanner_probe {
+            self.scanner_candidate_tag(&terms)?
+        } else {
+            None
+        };
         let terms = if self.admitted {
             let terms = self.flatten(&terms)?;
             if shallow {
@@ -589,6 +595,19 @@ impl Evaluator<'_> {
                         }));
                     }
                     Expr::Or(left, right) => {
+                        #[cfg(test)]
+                        if let Some(tag) = scanner_tag {
+                            let Some(id) = self.scanner_choose(*left, *right, tag)? else {
+                                split = true; // This schema alternative conflicts.
+                                break;
+                            };
+                            // Retain the arm's reference path and expand it normally.
+                            state.tasks.push(Task::Visit(Term {
+                                id,
+                                groups: term.groups,
+                            }));
+                            continue;
+                        }
                         // Clone only bounded syntax IDs/closure identities, never trial JSON.
                         self.step(state.tasks.len() + state.atoms.len() + state.active.len() + 1)?;
                         let mut alternative = state.clone();
