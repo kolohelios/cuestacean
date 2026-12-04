@@ -34,7 +34,7 @@ pkgs.runCommand "cuestacean-native-instruction-right-operand-verification" { } '
     fi
   done
   test "$(find ${rightOperand.sources} -type f | wc -l)" -eq 2
-  test "$(find ${exporterSources} -type f | wc -l)" -eq 10
+  test "$(find ${exporterSources} -type f | wc -l)" -eq 11
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export

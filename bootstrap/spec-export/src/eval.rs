@@ -45,20 +45,13 @@ struct Evaluator<'a> {
     strings: usize,
     next_group: usize,
     admitted: bool,
-    #[cfg(test)]
     scanner_probe: bool,
 }
 
 pub(crate) fn evaluate(doc: &Document, work_limit: usize) -> Result<Value, Error> {
-    evaluate_profile(
-        doc,
-        work_limit,
-        #[cfg(test)]
-        false,
-    )
+    evaluate_profile(doc, work_limit, false)
 }
 
-#[cfg(test)]
 pub(crate) fn evaluate_scanner_probe(doc: &Document, work_limit: usize) -> Result<Value, Error> {
     evaluate_profile(doc, work_limit, true)
 }
@@ -66,7 +59,7 @@ pub(crate) fn evaluate_scanner_probe(doc: &Document, work_limit: usize) -> Resul
 fn evaluate_profile(
     doc: &Document,
     work_limit: usize,
-    #[cfg(test)] scanner_probe: bool,
+    scanner_probe: bool,
 ) -> Result<Value, Error> {
     if work_limit > 4096 {
         return Err(Error::Limit("evaluation steps"));
@@ -80,18 +73,11 @@ fn evaluate_profile(
         strings: doc.preparation_strings,
         next_group: 0,
         admitted: false,
-        #[cfg(test)]
         scanner_probe,
     };
-    let ordinary_marks = doc.marked;
-    #[cfg(test)]
-    let ordinary_marks = if scanner_probe {
+    if scanner_probe {
         evaluator.admit_scanner_probe()?;
-        false
-    } else {
-        ordinary_marks
-    };
-    if ordinary_marks {
+    } else if doc.marked {
         evaluator.admit()?;
         evaluator.admitted = true;
         evaluator.step(doc.roots.len())?;
@@ -523,13 +509,11 @@ impl Evaluator<'_> {
         if depth > 32 {
             return Err(Error::Limit("output depth"));
         }
-        #[cfg(test)]
         let terms = if self.scanner_probe {
             self.scanner_else(terms)?
         } else {
             terms
         };
-        #[cfg(test)]
         let scanner_tag = if self.scanner_probe {
             self.scanner_candidate_tag(&terms)?
         } else {
@@ -595,7 +579,6 @@ impl Evaluator<'_> {
                         }));
                     }
                     Expr::Or(left, right) => {
-                        #[cfg(test)]
                         if let Some(tag) = scanner_tag {
                             let Some(id) = self.scanner_choose(*left, *right, tag)? else {
                                 split = true; // This schema alternative conflicts.
@@ -741,11 +724,8 @@ impl Evaluator<'_> {
         let mut shape = None;
         let mut literal: Option<&Value> = None;
         let mut unequal = vec![];
-        #[cfg(test)]
         let mut integer_range = (i64::MIN, i64::MAX);
-        #[cfg(test)]
         let mut single_scalar = false;
-        #[cfg(test)]
         let mut optional = Vec::new();
         let mut fields: BTreeMap<&str, Vec<Term>> = BTreeMap::new();
         let mut admitted: BTreeMap<usize, BTreeSet<&str>> = BTreeMap::new();
@@ -763,17 +743,14 @@ impl Evaluator<'_> {
                     literal = Some(value);
                     Shape::Scalar(ty)
                 }
-                #[cfg(test)]
                 Expr::Type(Type::Uint) if self.scanner_probe => {
                     integer_range.0 = 0;
                     Shape::Scalar(Type::Int)
                 }
-                #[cfg(test)]
                 Expr::UpperBound(bound) if self.scanner_probe => {
                     integer_range.1 = integer_range.1.min(*bound);
                     Shape::Scalar(Type::Int)
                 }
-                #[cfg(test)]
                 Expr::SingleScalarPattern if self.scanner_probe => {
                     single_scalar = true;
                     Shape::Scalar(Type::String)
@@ -787,7 +764,6 @@ impl Evaluator<'_> {
                 Expr::Struct(entries) => {
                     for (name, id) in entries {
                         self.step(1)?;
-                        #[cfg(test)]
                         if let Expr::Optional(child) = self.doc.nodes[*id]
                             && self.scanner_probe
                         {
@@ -827,7 +803,6 @@ impl Evaluator<'_> {
             }
             shape = Some(kind);
         }
-        #[cfg(test)]
         for (name, id, groups) in optional {
             self.step(1)?;
             if let Some(terms) = fields.get_mut(name.as_str()) {
@@ -839,7 +814,6 @@ impl Evaluator<'_> {
             }
         }
         if let Some(value) = literal {
-            #[cfg(test)]
             if self.scanner_probe
                 && (value
                     .as_i64()
@@ -983,9 +957,8 @@ impl Evaluator<'_> {
     }
 }
 
-#[cfg(test)]
-#[path = "scanner_demand_probe.rs"]
-mod scanner_demand_probe;
+#[path = "scanner_delimiter.rs"]
+mod scanner_delimiter;
 
 #[cfg(test)]
 mod tests {

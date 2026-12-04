@@ -18,9 +18,7 @@ enum Token {
     Integer(i64),
     Symbol(u8),
     NotEqual,
-    #[cfg(test)]
     UpperBound,
-    #[cfg(test)]
     Match,
     Ellipsis,
     Newline,
@@ -113,7 +111,7 @@ fn multiline(source: &str, pos: &mut usize) -> Result<String, Error> {
     Ok(decoded)
 }
 
-fn lex(source: &str, count: &mut usize, #[cfg(test)] scanner: bool) -> Result<Vec<Token>, Error> {
+fn lex(source: &str, count: &mut usize, scanner: bool) -> Result<Vec<Token>, Error> {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
     let mut pos = 0;
@@ -260,17 +258,14 @@ fn lex(source: &str, count: &mut usize, #[cfg(test)] scanner: bool) -> Result<Ve
                 pos += 2;
                 Token::NotEqual
             }
-            #[cfg(test)]
             b'<' if scanner && bytes.get(pos + 1) == Some(&b'=') => {
                 pos += 2;
                 Token::UpperBound
             }
-            #[cfg(test)]
             b'=' if scanner && bytes.get(pos + 1) == Some(&b'~') => {
                 pos += 2;
                 Token::Match
             }
-            #[cfg(test)]
             b'?' if scanner => {
                 pos += 1;
                 Token::Symbol(b'?')
@@ -316,7 +311,6 @@ fn lex(source: &str, count: &mut usize, #[cfg(test)] scanner: bool) -> Result<Ve
 
 struct Parser {
     tokens: Vec<Token>,
-    #[cfg(test)]
     scanner: bool,
     pos: usize,
     document: Document,
@@ -379,7 +373,6 @@ impl Parser {
                 self.heights[*a].max(self.heights[*b])
             }
             Expr::Marked(id) => self.heights[*id],
-            #[cfg(test)]
             Expr::Optional(id) => self.heights[*id],
             Expr::Comprehension { template, .. } => template.height(),
             Expr::Struct(fields) => fields
@@ -471,7 +464,6 @@ impl Parser {
                 };
                 self.node(Expr::NotEqual(value))?
             }
-            #[cfg(test)]
             Token::UpperBound => {
                 self.newlines();
                 let Token::Integer(bound) = self.take() else {
@@ -481,7 +473,6 @@ impl Parser {
                 };
                 self.node(Expr::UpperBound(bound))?
             }
-            #[cfg(test)]
             Token::Match => {
                 self.newlines();
                 match self.take() {
@@ -643,12 +634,10 @@ impl Parser {
                 _ => return Err(Error::Syntax("field label")),
             };
             label(&name)?;
-            #[cfg(test)]
             let optional = self.scanner && self.symbol(b'?');
             self.expect(b':')?;
             self.newlines();
             let value = self.expression(depth + 1, 0)?;
-            #[cfg(test)]
             let value = if optional {
                 self.node(Expr::Optional(value))?
             } else {
@@ -931,23 +920,18 @@ impl Parser {
 }
 
 pub(crate) fn parse(schema: &str, program: &str) -> Result<Document, Error> {
-    parse_pair(
-        schema,
-        program,
-        #[cfg(test)]
-        false,
-        #[cfg(test)]
-        false,
-    )
+    parse_pair(schema, program, false, false)
 }
 
-// Only the unit-test probe can select the experimental syntax. Keep it
-// unreachable from export, and do not lower constraints during parsing.
+pub(crate) fn parse_delimiter(schema: &str, program: &str) -> Result<Document, Error> {
+    parse_pair(schema, program, true, false)
+}
+
 fn parse_pair(
     schema: &str,
     program: &str,
-    #[cfg(test)] first_scanner: bool,
-    #[cfg(test)] second_scanner: bool,
+    first_scanner: bool,
+    second_scanner: bool,
 ) -> Result<Document, Error> {
     if schema
         .len()
@@ -957,25 +941,14 @@ fn parse_pair(
         return Err(Error::Limit("source bytes"));
     }
     let mut count = 0;
-    let first = lex(
-        schema,
-        &mut count,
-        #[cfg(test)]
-        first_scanner,
-    )?;
-    let second = lex(
-        program,
-        &mut count,
-        #[cfg(test)]
-        second_scanner,
-    )?;
+    let first = lex(schema, &mut count, first_scanner)?;
+    let second = lex(program, &mut count, second_scanner)?;
     let marked = first
         .iter()
         .chain(&second)
         .any(|token| token == &Token::Symbol(b'*'));
     let mut parser = Parser {
         tokens: first,
-        #[cfg(test)]
         scanner: first_scanner,
         pos: 0,
         heights: Vec::new(),
@@ -998,14 +971,29 @@ fn parse_pair(
         },
     };
     let package = parser.file()?;
+    let first_roots = parser.document.roots.len();
+    let first_definitions = parser.document.definitions.len();
     parser.tokens = second;
-    #[cfg(test)]
-    {
-        parser.scanner = second_scanner;
-    }
+    parser.scanner = second_scanner;
     parser.pos = 0;
     if parser.file()? != package {
         return Err(Error::Unsupported("different packages"));
+    }
+    let scanner = first_scanner || second_scanner;
+    if scanner {
+        let (schema_roots, program_defs) = if first_scanner {
+            (
+                first_roots,
+                parser.document.definitions.len() - first_definitions,
+            )
+        } else {
+            (parser.document.roots.len() - first_roots, first_definitions)
+        };
+        if schema_roots != 0 || program_defs != 0 {
+            return Err(Error::Unsupported(
+                "delimiter schema and program declarations must be separate",
+            ));
+        }
     }
     if parser.document.roots.is_empty() {
         return Err(Error::Syntax("missing root embedding"));
@@ -1015,8 +1003,7 @@ fn parse_pair(
         &mut parser.document,
         &parser.scopes,
         &parser.bindings,
-        #[cfg(test)]
-        (first_scanner || second_scanner),
+        scanner,
     )?;
     Ok(parser.document)
 }

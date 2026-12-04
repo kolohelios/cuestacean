@@ -6,7 +6,6 @@ pub(crate) enum Type {
     String,
     Int,
     Bool,
-    #[cfg(test)]
     Uint,
 }
 #[derive(Clone, Copy, Debug)]
@@ -44,11 +43,8 @@ pub(crate) enum Expr {
     Literal(serde_json::Value),
     Type(Type),
     NotEqual(serde_json::Value),
-    #[cfg(test)]
     UpperBound(i64),
-    #[cfg(test)]
     SingleScalarPattern,
-    #[cfg(test)]
     Optional(Id),
     Struct(Vec<(String, Id)>),
     List(Vec<Id>, Option<Id>),

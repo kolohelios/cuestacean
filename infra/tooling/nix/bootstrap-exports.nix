@@ -18,6 +18,7 @@
   metaPolicy,
   astPolicy,
   builders,
+  delimiterPrograms,
   scannerFixtures,
   fileProfile,
   vetProfile,
@@ -64,7 +65,7 @@ pkgs.runCommand "cuestacean-bootstrap-json"
               inherit scanPolicy;
               inherit metaPolicy;
               inherit astPolicy;
-              inherit builders;
+              inherit builders delimiterPrograms;
             }
           )
         )

@@ -1,6 +1,10 @@
-# Proposed first native scanner PROGRAM family (#422)
+# Native delimiter scanner PROGRAM construction (#422)
 
-**Status: design for review, not implemented.** Audited against `09f5e2b938e662bc8b9a0cb949d21e3335a5607c`. This is a construction milestone, not a claim that the packaged frontend can evaluate the scanner schema. The [AST atom frontend probe](bootstrap-status.md) is a separate post-build milestone. Do not start the implementation slices until the source profile and verifier contract below are agreed.
+The five canonical delimiter PROGRAMs are constructed by the internal
+`cuestacean-spec-export --scanner-delimiter SCHEMA PROGRAM` route. The packaged
+frontend does not gain this schema evaluator. The [AST atom frontend probe](bootstrap-status.md)
+is a separate post-build milestone. The production inventory below was the starting
+point audited at `09f5e2b938e662bc8b9a0cb949d21e3335a5607c`.
 
 ## Production inventory
 
@@ -24,9 +28,9 @@ Select the unchanged `group-open`, `list-open`, `list-close`, `record-open`, and
 - **Evaluator or unifier:** central, but the initial proof would have to cover more executable schemas, variants and admission boundaries at once.
 - **AST atom or another helper DATA slice:** native atom construction already exists in `spec-export`. Getting the installed frontend to consume that source is useful but would not remove a new Go constructor edge. Delimiter PROGRAMs actually drive five production scanner codegen invocations.
 
-## Proposed admission and ownership
+## Admission and ownership
 
-Use the isolated `bootstrap/spec-export` boundary, with explicit scanner-profile selection and normal same-package parsing of two raw files. Existing exporter modes retain their rules. Admit finite literal body graphs shaped by the actual schema: the selected root embeds `#ScanProgram`; `if` uses `byteIn` and literal lists; leaf statements are `advance`, `setFlag` and `reject`. At the initial demanded PROGRAM boundary, exclude loops, other predicates, arbitrary imports, source-level computed values and extra declarations. Profile rejections are not claims about what Go accepts.
+Use the isolated `bootstrap/spec-export` boundary, with explicit scanner-profile selection and normal same-package parsing of two raw files. The schema file supplies definitions and the PROGRAM file supplies one literal root meet; the ordinary two-argument exporter retains its rules. Admit finite literal body graphs shaped by the actual schema: the selected root embeds `#ScanProgram`; `if` uses `byteIn` and literal lists; leaf statements are `advance`, `setFlag` and `reject`. At the initial demanded PROGRAM boundary, exclude loops, other predicates, arbitrary imports, source-level computed values and extra declarations. Profile rejections are not claims about what Go accepts.
 
 The unchanged whole schema still has to parse and its definitions and references must be admitted and checked, including dormant branches. Reuse finite definition identities and closed schema meet; do not unroll recursive types eagerly. Review support for the schema's actual `uint` and literal upper bounds, optional `ahead`, required list prefix/typed tails, scalar bool and string exclusion, and the exact single-Unicode-scalar regex. Dispatch only where the parsed literal `op` proves a unique schema alternative; alternatives must come from source, not a Rust opcode table. Unsupported schema forms, overlapping or unresolved dispatch, and admission of dormant definitions are explicit design-review gates; if the unchanged schema cannot be handled within this profile, stop and split a prerequisite rather than dropping constraints.
 
@@ -53,8 +57,7 @@ an overlapping tag or cyclic alias cannot yield an index. In a later demand
 implementation, tag evidence may rule out alternatives but cannot replace
 reference expansion: preserve the closure identities on the chosen branch's
 reference path. The probe does not yet implement that demand interface, optional
-field meets, or `else` selection. Public native export still rejects the raw
-scanner pairs; no production edge is removed.
+field meets, or `else` selection. That first probe did not remove a production edge.
 
 ## Demand prototype (test-only)
 
@@ -90,7 +93,10 @@ with Go-fed output and the five committed Rust baselines, then executes the
 fresh generated scanners and the interpreter against independent cursor, flag
 and rejection expectations. The probe's build closure excludes Go and the
 scanner compiler; the latter consumes its outputs only on the verifier side.
-This is evidence for #471, not a published constructor or production routing.
+The verifier compares the separate #471 test emitter against the production
+artifacts, then consumes the production artifacts for JSON, Rust and cursor
+checks. It records the five production roots and asserts their closure excludes
+Go CUE, the compiler and the test emitter. No verifier output feeds the bundle.
 
 ## Routing and delivery gates
 
@@ -101,4 +107,4 @@ Independent expectations must specify full PROGRAM trees and scanner observation
 
 Require repeated deterministic native exports and generated Rust with pinned formatting, exact whole-bundle JSON byte comparison to the old production route, and regeneration/drift checks against committed Rust. Expected trees, Go results, prior bundle outputs, and committed Rust belong only in verification, not producer or seed inputs. Check feature isolation and six-binary seed provenance. Inspect fresh producer `.drv` closures for absence of Go/source, combined exports, full executor, and oracle/result inputs; separately attest the scanner compiler plus its native policy and these PROGRAM roots. Demonstrate a real strict-sandbox BUILD and forced REBUILD of those roots and affected consumers. Compare public output identities across the three supported systems, then require focused design/implementation review, full pinned Shaka preflight and protected CI through an exact validated-head/merged-tree check.
 
-**Precise claim after delivery:** the five canonical schema+PROGRAM exports no longer invoke Go to construct their JSON, and can be regenerated in the isolated native producer/compiler path. The mixed bundle still uses Go for other scanner/control/rule/grammar exports and fixtures. Pinned Go remains the independent schema and byte oracle. The installed Rust runtime already has no Go fallback; neither its supported source language nor the recursive closure of the entire bootstrap becomes Go-free by this cut.
+**Production boundary:** the five canonical schema+PROGRAM exports no longer invoke Go to construct their JSON, and can be regenerated in the isolated native producer/compiler path. The mixed bundle still uses Go for other scanner/control/rule/grammar exports and fixtures. Pinned Go remains the independent schema and byte oracle. The installed Rust runtime already has no Go fallback; neither its supported source language nor the recursive closure of the entire bootstrap becomes Go-free by this cut.

@@ -213,6 +213,36 @@ fn remaining_delimiter_pairs_have_independent_whole_program_expectations() {
 }
 
 #[test]
+fn explicit_delimiter_profile_preserves_conflict_and_admission_phases() {
+    let schema = schema();
+    for (body, marker) in [
+        (
+            r#"{op: "if", condition: {op: "byteIn", bytes: [128]}, then: []}"#,
+            "conflicting constraints",
+        ),
+        (
+            r#"{op: "repeat", count: 1, body: []}"#,
+            "unsupported: delimiter scanner requires if",
+        ),
+        (r#"{op: "if", then: []}"#, "incomplete export demand"),
+    ] {
+        let program = format!("package bootstrap\n#ScanProgram & {{body: [{body}]}}\n");
+        let sources = Sources::new(&schema, &program, true);
+        let result = Command::new(env!("CARGO_BIN_EXE_cuestacean-spec-export"))
+            .current_dir(&sources.directory)
+            .env_clear()
+            .env("PATH", "/nonexistent")
+            .arg("--scanner-delimiter")
+            .args([&sources.schema, &sources.program])
+            .output()
+            .expect("native scanner constructor");
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        assert_eq!(String::from_utf8_lossy(&result.stderr).trim_end(), marker);
+    }
+}
+
+#[test]
 fn whole_schema_remains_unsupported_natively_without_json() {
     let schema = schema();
     let program = fs::read_to_string(root().join("group-open.cue")).expect("raw group-open");

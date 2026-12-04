@@ -1,4 +1,4 @@
-# Copy canonical native DATA into the JSON bundle without invoking Go CUE.
+# Copy canonical native artifacts into the JSON bundle without invoking Go CUE.
 {
   instructionPolicy,
   prattPolicy,
@@ -7,10 +7,24 @@
   metaPolicy,
   astPolicy,
   builders,
+  delimiterPrograms,
   builderExportFixtures,
 }:
 ''
   case "$fixture" in
+    ${builtins.concatStringsSep "|" (builtins.attrNames delimiterPrograms)})
+      mkdir -p "$out"
+      ${builtins.concatStringsSep "\n" (
+        builtins.attrValues (
+          builtins.mapAttrs (name: program: ''
+            if [ "$fixture" = ${name} ]; then
+              cp ${program}/${name}.json "$out/$fixture.json"
+            fi
+          '') delimiterPrograms
+        )
+      )}
+      continue
+      ;;
     lowering)
       mkdir -p "$out"
       cp ${instructionPolicy}/lowering.json "$out/lowering.json"

@@ -35,7 +35,7 @@ pkgs.runCommand "cuestacean-native-instruction-core-cases-verification" { } ''
     fi
   done
   test "$(find ${coreCases.sources} -type f | wc -l)" -eq 2
-  test "$(find ${exporterSources} -type f | wc -l)" -eq 10
+  test "$(find ${exporterSources} -type f | wc -l)" -eq 11
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export

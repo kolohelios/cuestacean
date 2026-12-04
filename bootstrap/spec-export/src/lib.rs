@@ -31,9 +31,18 @@ pub fn export_with_limit(schema: &str, program: &str, work: usize) -> Result<Str
     let mut document = parser::parse(schema, program)?;
     projection::lower(&mut document, work)?;
     comprehension::lower(&mut document, work)?;
-    let value = eval::evaluate(&document, work)?;
+    encode(&eval::evaluate(&document, work)?)
+}
+
+/// Export the bounded delimiter scanner PROGRAM from its raw schema and body.
+pub fn export_delimiter(schema: &str, program: &str) -> Result<String, Error> {
+    let document = parser::parse_delimiter(schema, program)?;
+    encode(&eval::evaluate_scanner_probe(&document, 4096)?)
+}
+
+fn encode(value: &serde_json::Value) -> Result<String, Error> {
     let mut output = Output(Vec::new());
-    serde_json::to_writer_pretty(&mut output, &value).map_err(|_| Error::Limit("encoded bytes"))?;
+    serde_json::to_writer_pretty(&mut output, value).map_err(|_| Error::Limit("encoded bytes"))?;
     output
         .write_all(b"\n")
         .map_err(|_| Error::Limit("encoded bytes"))?;

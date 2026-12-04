@@ -7,7 +7,6 @@
 let
   delimiterFiles = map (name: bootstrapRoot + "/${name}") [
     "spec-export/src/scanner_syntax_tests.rs"
-    "spec-export/src/scanner_demand_probe.rs"
     "scanner-schema.cue"
     "group-open.cue"
     "list-open.cue"
@@ -26,6 +25,7 @@ let
           (bootstrapRoot + "/spec-export/src/model.rs")
           (bootstrapRoot + "/spec-export/src/parser.rs")
           (bootstrapRoot + "/spec-export/src/eval.rs")
+          (bootstrapRoot + "/spec-export/src/scanner_delimiter.rs")
           (bootstrapRoot + "/spec-export/src/bindings.rs")
           (bootstrapRoot + "/spec-export/src/comprehension.rs")
           (bootstrapRoot + "/spec-export/src/projection.rs")

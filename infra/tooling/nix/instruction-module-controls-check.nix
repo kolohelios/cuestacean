@@ -36,7 +36,7 @@ pkgs.runCommand "cuestacean-native-instruction-module-controls-verification" { }
     fi
   done
   test "$(find ${controls.sources} -type f | wc -l)" -eq 4
-  test "$(find ${exporterSources} -type f | wc -l)" -eq 10
+  test "$(find ${exporterSources} -type f | wc -l)" -eq 11
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export

@@ -55,6 +55,10 @@ also supply canonical [slice lower](native-slice-lower-default.md),
 [bound/call/list primary minima](native-primary-control-minima.md) and
 [index/slice Pratt minima](native-pratt-minima.md).
 Those helper cuts do not make their enclosing PROGRAMs or schemas native.
+The [delimiter scanner PROGRAM family](native-scanner-program-plan.md) now
+constructs five canonical scanner inputs directly from their original CUE pairs.
+The required round-trip verifier retains pinned Go and handwritten cursor
+expectations; neither feeds the native constructor.
 
 **Post-build AST atom probe ([#427](https://github.com/kolohelios/cuestacean/issues/427)).**
 The required `cuestacean-cli` check stages the unchanged `ast-schema.cue` and
@@ -77,8 +81,8 @@ its compiler/byte checks are unchanged; this probe supplies no seed input and
 removes no Go dependency.
 
 **Remaining Go dependencies:** `makeJsonExports` still uses pinned Go CUE for
-scanner and other PROGRAMs, grammar, evaluation/specification inputs, schema
-validation and raw override fixtures. It copies native policies/builders into
+other scanner and control PROGRAMs, grammar, evaluation/specification inputs, schema
+validation and raw override fixtures. It copies native policies/builders and the five delimiter PROGRAMs into
 the bundle rather than reconstructing them through Go. Full executor regeneration
 still consumes that mixed bundle. Scanner source-feature verification deliberately
 uses Go-exported PROGRAM data, outside its native compiler constructor.
