@@ -61,6 +61,7 @@ pub fn parse_counted_fields_file(source: &str, grammar: &str) -> Result<(Value, 
 }
 
 /// Parse an import-free entry file: ordinary fields or one literal root embedding.
+/// The latter retains its `packageRecord` kind; its fields are not file bindings.
 pub fn parse_package_entry_file(
     source: &str,
     grammar: &str,
@@ -218,6 +219,7 @@ fn parse_counted_profile(
     };
     let package_fields = package.is_some() || embedding.is_some();
     grammar.package_fields = package_fields;
+    grammar.package_body = package.is_some() || allow_root_embedding;
     let (aliases, provider) = package.unwrap_or_default();
     grammar.provider_fields = provider;
     for alias in aliases {
@@ -258,7 +260,7 @@ fn parse_counted_profile(
     let entry = if let Some(start) = embedding {
         parser.offset = start;
         let engine = parser.engine.clone();
-        let mut root = parser.expression_control(u8::MAX, 0, true, engine)?;
+        let root = parser.expression_control(u8::MAX, 0, true, engine)?;
         let mut names = BTreeSet::new();
         if root["kind"] != "packageRecord"
             || root.get("embeddedChoice").is_some()
@@ -280,8 +282,7 @@ fn parse_counted_profile(
         {
             return parser.error("root embedding requires unique ordinary scalar literal fields");
         }
-        // Keep the parsed root charge: assembly already shares it across files.
-        root["kind"] = "recordExpression".into();
+        // Keep the parsed root charge and distinguish embedded labels from file binders.
         root
     } else {
         parser.expression_control_fields(0, 0, false, entry_engine, fields_only)?
@@ -331,6 +332,16 @@ pub(super) struct State {
 #[path = "file_tests.rs"]
 mod tests;
 
+/// Predeclared names interpreted directly by the bounded source profiles.
+pub const SHADOWABLE_PREDECLARED: [(&str, &str); 6] = [
+    ("int", "intType"),
+    ("bool", "boolType"),
+    ("string", "stringType"),
+    ("len", "length"),
+    ("and", "conjunction"),
+    ("close", "recordExpression"),
+];
+
 // Ordinary file labels introduce bindings across their whole scope. A built-in
 // AST node in one of their values would silently bypass CUE name resolution.
 // Quoted record labels inside `close` do not introduce the same bindings.
@@ -346,14 +357,7 @@ fn reject_shadowed_builtins(fields: &[Value]) -> Result<(), Error> {
         }
     }
 
-    for (name, kind) in [
-        ("int", "intType"),
-        ("bool", "boolType"),
-        ("string", "stringType"),
-        ("len", "length"),
-        ("and", "conjunction"),
-        ("close", "recordExpression"),
-    ] {
+    for (name, kind) in SHADOWABLE_PREDECLARED {
         if fields.iter().any(|field| field["name"] == name)
             && fields.iter().any(|field| uses_kind(&field["value"], kind))
         {
@@ -626,7 +630,9 @@ impl Frame<'_, '_> {
                 reason: "unfinished file result",
             });
         }
-        reject_shadowed_builtins(&state.fields)?;
+        if !self.parser.grammar.package_body {
+            reject_shadowed_builtins(&state.fields)?;
+        }
         let constructor = self
             .parser
             .grammar

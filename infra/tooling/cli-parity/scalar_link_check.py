@@ -140,7 +140,7 @@ def _check(rust, cue, *, native_controls):
         }))
         probe("list alias is file-local", tools=(rust,))
         install(fixture("a: p.#T", 'import "list"\n#T: 1\n#Bad: {list: 0, v: list.Sum([1])}'))
-        probe("provider list alias shadowed", tools=(rust,), marker=b"shadows import alias")
+        probe("provider list alias shadowed", tools=(rust,), marker=b"unsupported use of shadowed import alias list")
         install(fixture("a: p.#T", 'import "list"\n#T: 1\n#Bad: {v: list.Sum([1, "x"])}'))
         probe("unused provider definition still validated", tools=(rust,),
               marker=b"integer literals")

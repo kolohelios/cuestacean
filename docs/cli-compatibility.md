@@ -49,10 +49,9 @@ for language and resource limits. A file that binds `int`, `bool`, `string`,
 `len`, `and`, or `close` and uses that name as a predeclared type or call is
 rejected as unsupported before `export` or `vet` evaluates it. A harmless field
 label, string value, or quoted record label is not a predeclared use.
-Package-wide binding across sibling files and bare provider record scopes
-have separate gaps tracked in [#481](https://github.com/kolohelios/cuestacean/issues/481). The existing expression evaluator has
-known semantic boundaries, including checked 64-bit integers; accepting the
-same invocation does not establish general language parity.
+The existing expression evaluator has known semantic boundaries, including
+checked 64-bit integers; accepting the same invocation does not establish
+general language parity.
 
 For example, both commands select `42`:
 
@@ -111,12 +110,27 @@ conflicting literals fail. Repeated collections and unqualified references are e
 `alias.#Name` to import scalar constraints from a local definition-only
 provider, or directly meet an imported record definition with an open or
 closed record containing scalar literals, nested records, and fixed-length lists. See the [linking limits](vacation-package-loading.md#scalar-definition-linking).
-Providers may import integer constraints as direct record fields. The `list`
-builtin and definitions in the entry package are not evaluated.
+Providers may import integer constraints as direct record fields. Entry
+package definitions are unsupported; `list` is limited to the documented
+`Sum` forms.
 Header-only siblings contribute no fields. The combined program uses the same
 64-node parser allowance across all files, including inserted conjunctions, and admits at most
 63 field declarations before assembly. Failure produces no JSON; successful
 package `vet` is silent.
+
+Package export and vet reject shadowed uses of `int`, `bool`, `string`, `len`,
+`and`, and `close` before evaluation ([#481](https://github.com/kolohelios/cuestacean/issues/481)).
+The guard checks ordinary labels across all admitted siblings and unquoted
+labels in lexically enclosing bare records, including provider records.
+Quoted record labels do not introduce bindings, and fields contributed by a
+literal root embedding do not introduce package bindings. Same-package
+ancestor files are still rejected at discovery. Imports bind only in the
+declaring file: they can hide predeclared names, take precedence over labels
+in other files, and cannot be redeclared as ordinary labels in the importing
+file.
+An enclosing bare record label that hides an import alias also blocks its
+qualified use. Linking does not rebind names across source scopes. These
+are unsupported-use diagnostics, not general reference resolution.
 
 ## Vet schemas
 

@@ -410,10 +410,16 @@ impl Frame<'_, '_> {
         let child = state.child.take().ok_or(Error::ControlState {
             reason: "missing record child",
         })?;
-        if state.bare && state.quoted {
+        let quoted = state.bare && state.quoted;
+        if quoted {
             state.quoted_fields.push(key.clone());
         }
-        state.fields.push(ast::record_field(key, child));
+        let mut field = ast::record_field(key, child);
+        if quoted {
+            // Consumed by package-scope admission, before any linking/copy charge.
+            field["quoted"] = true.into();
+        }
+        state.fields.push(field);
         state.stage = Stage::Appended;
         Ok(())
     }
