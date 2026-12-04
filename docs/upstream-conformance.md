@@ -20,10 +20,11 @@ NAR `sha256-mTj3XMWByNrKjm+/MOQGLyUKIv4JJ8i6Oaphbzls84U=`. From the repo root:
 nix build --no-link "path:$PWD?dir=infra/tooling#checks.x86_64-linux.upstream-corpus-inventory"
 ```
 
-To review a pin update, run `python3 infra/tooling/conformance/inventory.py SOURCE`
-using the new `pkgs.cue.src` checkout. Verify its revision and `nix hash path SOURCE`
-before updating the script's pin and committed manifest. Add `--check
-infra/tooling/conformance/upstream-v0.16.1.json` to compare against the receipt.
+The required `inventory.py` entry point labels output with the v0.16.1 pin;
+it is not a source authenticator. Use it with the reviewed source only. Add
+`--check infra/tooling/conformance/upstream-v0.16.1.json` to compare against the
+receipt. For #401, use the separate [source-only comparison](upstream-v0.18-review.md#reproduce-the-source-only-inventory),
+which verifies both fixed NARs before emitting the candidate receipt or delta.
 The [manifest](../infra/tooling/conformance/upstream-v0.16.1.json) records each
 family's repository path, disposition, file count, extensions and digest of
 ordered relative paths plus content hashes. File counts are not test case
