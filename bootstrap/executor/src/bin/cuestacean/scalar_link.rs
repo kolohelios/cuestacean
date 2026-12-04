@@ -7,7 +7,7 @@ use bootstrap_executor::{
 };
 use serde_json::Value;
 
-use super::{PACKAGE_GRAMMAR, literal};
+use super::{PACKAGE_GRAMMAR, literal, package_scope};
 
 // Linked providers can hold bounded copies in addition to source nodes.
 // Neither this allowance nor the staging byte limit extends entry execution.
@@ -38,6 +38,8 @@ impl Linker {
             let mut raw = BTreeMap::new();
             let mut nodes = 1;
             let mut source_nodes = 1;
+            // Providers admit only definitions at the package root.
+            let package_names = BTreeSet::new();
             for (file, bindings) in package.prepared.files.iter().zip(&package.imports) {
                 let mut used = vec![false; bindings.len()];
                 let location = file.source.path.display();
@@ -68,6 +70,8 @@ impl Linker {
                 let entries = tree["entry"]["fields"]
                     .as_array_mut()
                     .ok_or("missing provider fields")?;
+                package_scope::check_file(entries, &package_names, bindings)
+                    .map_err(|error| format!("{location}: {error}"))?;
                 for entry in entries {
                     let name = entry["name"]
                         .as_str()
@@ -90,7 +94,6 @@ impl Linker {
                             &mut used,
                             &mut nodes,
                             &mut staging_bytes,
-                            &BTreeSet::new(),
                         )
                         .map_err(|error| format!("{location}: definition {name}: {error}"))?;
                     }
@@ -446,19 +449,15 @@ fn link_sum_terms(
     value: &mut Value,
     bindings: &[Binding],
     used: &mut [bool],
-    shadowed: &BTreeSet<String>,
     depth: usize,
     standalone: bool,
 ) -> Result<(), String> {
     if value["kind"] == "add" && depth > 0 {
         for side in ["left", "right"] {
-            link_sum_terms(&mut value[side], bindings, used, shadowed, depth - 1, false)?;
+            link_sum_terms(&mut value[side], bindings, used, depth - 1, false)?;
         }
     } else if value["kind"] == "packageListSum" {
         let alias = value["alias"].as_str().ok_or("missing list alias")?;
-        if shadowed.contains(alias) {
-            return Err("provider record field shadows import alias".into());
-        }
         if value["operand"]["kind"] == "packageProjection" {
             let index = bindings
                 .iter()
@@ -481,38 +480,20 @@ fn link_provider_fields(
     used: &mut [bool],
     nodes: &mut usize,
     remaining: &mut usize,
-    enclosing: &BTreeSet<String>,
 ) -> Result<(), String> {
-    let mut shadowed = enclosing.clone();
     let fields = tree["fields"]
         .as_array_mut()
         .ok_or("missing record fields")?;
-    for binding in bindings {
-        if fields
-            .iter()
-            .any(|field| field["name"] == binding.alias.as_str())
-        {
-            shadowed.insert(binding.alias.clone());
-        }
-    }
     for field in fields {
         let value = &mut field["value"];
         if record(value) {
-            link_provider_fields(
-                value, providers, bindings, used, nodes, remaining, &shadowed,
-            )?;
+            link_provider_fields(value, providers, bindings, used, nodes, remaining)?;
         } else if matches!(value["kind"].as_str(), Some("add" | "packageListSum")) {
-            link_sum_terms(value, bindings, used, &shadowed, 2, true)?;
+            link_sum_terms(value, bindings, used, 2, true)?;
         } else if let Some((reference, marked)) = preferred_parts(value)
             .map(|(marked, reference)| (reference, Some(marked)))
             .or_else(|| (value["kind"] == "importedDefinition").then_some((&*value, None)))
         {
-            if reference["alias"]
-                .as_str()
-                .is_some_and(|alias| shadowed.contains(alias))
-            {
-                return Err("provider record field shadows import alias".into());
-            }
             let (target, index) = lookup(providers, reference, bindings)?;
             if marked.is_none() && integer_bound_chain(&target.tree) != Some(true) {
                 return Err("provider record fields can import only integer constraints".into());
@@ -700,17 +681,11 @@ impl BoundScope {
             let is_quoted = tree["quotedFields"]
                 .as_array()
                 .is_some_and(|labels| labels.iter().any(|label| label == binding.field.as_str()));
-            let shadows_builtin = record_fields(tree).into_iter().flatten().any(|(name, _)| {
-                matches!(
-                    name,
-                    "int" | "string" | "bool" | "true" | "false" | "null" | "_"
-                )
-            });
             let integer_source = record_fields(tree)
                 .and_then(|fields| fields.get(binding.field.as_str()).copied())
                 .is_some_and(|value| integer_bound_chain(value) == Some(true));
-            if is_quoted || shadows_builtin || !integer_source {
-                return Err("let offset requires an unquoted outer field constrained by int and optional literal bounds, without builtin shadowing".into());
+            if is_quoted || !integer_source {
+                return Err("let offset requires an unquoted outer field constrained by int and optional literal bounds".into());
             }
         }
         Ok(scope)

@@ -5,6 +5,8 @@ use std::path::Path;
 use bootstrap_executor::{ast, generated, package_graph, parser};
 use serde_json::Value;
 
+#[path = "package_scope.rs"]
+mod package_scope;
 #[path = "scalar_link.rs"]
 mod scalar_link;
 use scalar_link::Linker;
@@ -21,13 +23,13 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
     let graph = package_graph::resolve(&cwd, target).map_err(|error| error.to_string())?;
     let package = graph.packages.first().ok_or("missing package entry")?;
     let imported = package.imports.iter().any(|bindings| !bindings.is_empty());
-    let mut linker = Linker::new(&graph)?;
     // Charge the assembled record root once and the parser's child charges
     // across siblings, including each conjunction we insert.
     let mut nodes = 1;
     let mut declarations = 0;
     let mut fields: BTreeMap<String, (bool, Value)> = BTreeMap::new();
     let mut staged = Vec::new();
+    let mut package_names = package_scope::PackageNames::new();
     for (file, bindings) in package.prepared.files.iter().zip(&package.imports) {
         let body = &file.source.text[file.header.body_offset..];
         if body.is_empty() && bindings.is_empty() {
@@ -52,6 +54,7 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
                 file.header.body_offset
             )
         })?;
+        let ordinary = tree["entry"]["kind"] == "recordExpression";
         let entries = tree["entry"]["fields"]
             .as_array_mut()
             .ok_or("missing parsed package fields")?;
@@ -65,8 +68,18 @@ pub(super) fn value(target: &Path) -> Result<Value, String> {
         if nodes > 64 {
             return Err("package exceeds 64 expression nodes".into());
         }
+        // Only declarations bind names across files. Root embeddings can
+        // contribute fields to the result without introducing package names.
+        if ordinary {
+            package_scope::collect_file_names(entries, &mut package_names);
+        }
         staged.push((file, bindings, std::mem::take(entries)));
     }
+    for (file, bindings, entries) in &mut staged {
+        package_scope::check_file(entries, &package_names, bindings)
+            .map_err(|error| format!("{}: {error}", file.source.path.display()))?;
+    }
+    let mut linker = Linker::new(&graph)?;
     let mut fragments = BTreeMap::new();
     for (_, _, entries) in &mut staged {
         for field in entries.iter_mut() {

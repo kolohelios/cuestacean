@@ -18,7 +18,9 @@ fn routes(source: &str) -> [Result<(Value, usize), parser::Error>; 2] {
 fn import_free_root_embedding_keeps_the_file_charge_and_boundary() {
     for reference in [false, true] {
         let parse = |source: &str| parser::parse_package_entry_file(source, NORMAL, reference);
-        let expected = json!({"formatVersion":1,"entry": record(vec![("value", integer(1))])});
+        let expected = json!({"formatVersion":1,"entry":{"kind":"packageRecord","fields":[
+            {"name":"value","value":integer(1)}
+        ]}});
         assert_eq!(
             parse("// root\n{value: 1}\n").expect("root literal"),
             (expected, 2)
@@ -219,7 +221,7 @@ fn bounded_let_binding_retains_name_offset_and_label_provenance() {
             "#Trip",
             json!({"kind":"packageRecord", "fields":[
             {"name":"End", "value":{"kind":"packageLetOffset", "field":"nights", "offset":1}},
-            {"name":"nights", "value":{"kind":"intType"}}
+            {"name":"nights", "quoted":true, "value":{"kind":"intType"}}
         ], "quotedFields":["nights"]}),
         )],
         6,
@@ -298,7 +300,7 @@ fn bare_records_preserve_closure_provenance_and_charges() {
                 json!({
                     "kind":"packageRecord", "fields":[
                         {"name":"n", "value":integer(2)},
-                        {"name":"tag", "value":{"kind":"true"}}
+                        {"name":"tag", "quoted":true, "value":{"kind":"true"}}
                     ]
                 }),
             ),

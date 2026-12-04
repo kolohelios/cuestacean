@@ -1,4 +1,4 @@
-"""Exercise the native import-free package profile through both public CLIs."""
+"""Exercise package loading and source-scope admission through both public CLIs."""
 
 import json
 import os
@@ -183,6 +183,134 @@ def check(rust, cue):
             f"field{i}: {i}\n" for i in range(62)), encoding="utf-8")
         proc = run(rust, root, "export", "./trip")
         require(proc.returncode == 1 and not proc.stdout and b"exceeds 64 expression nodes" in proc.stderr, proc)
+
+
+    check_shadowing(rust, cue)
+
+
+def check_shadowing(rust, cue):
+    def probe(label, files, *, expected=None, native_error=None, go_error=None):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            env = {"HOME": scratch, "PATH": "/nonexistent", "CUE_REGISTRY": "none"}
+            sources = {"cue.mod/module.cue": 'module: "example.org/shadow@v0"\n'
+                       'language: version: "v0.16.1"\n', **files}
+            for name, text in sources.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+            for tool, error in ((rust, native_error), (cue, go_error)):
+                for command in (("export", "./client"), ("vet", "-c", "./client")):
+                    result = subprocess.run([tool, *command], cwd=root, env=env,
+                                            capture_output=True, timeout=10, check=False)
+                    if error is not None:
+                        ok = (result.returncode == 1 and not result.stdout
+                              and all(token in result.stderr for token in error))
+                    elif command[0] == "export":
+                        ok = (result.returncode == 0 and not result.stderr
+                              and json.loads(result.stdout) == expected)
+                    else:
+                        ok = (result.returncode, result.stdout, result.stderr) == (0, b"", b"")
+                    if not ok:
+                        raise ValueError(label, result)
+
+    def entry(a, b):
+        return {f"client/{name}.cue": f"package client\n{text}\n"
+                for name, text in (("a", a), ("b", b))}
+
+    def client_match(definition, candidate, *, siblings="", provider_header=""):
+        return {
+            **entry('import "example.org/shadow/policy"\nx: policy.#R & ' + candidate, siblings),
+            "policy/record.cue": f"package policy\n{provider_header}#R: {definition}\n",
+        }
+
+    def shadow(name):
+        return (b"unsupported use of shadowed predeclared name " + name,)
+
+    for reverse in (False, True):
+        def order(pair):
+            return pair[::-1] if reverse else pair
+
+        probe(("package sibling conflict", reverse),
+              entry(*order(("int: 1", "value: int & 2"))),
+              native_error=shadow(b"int"), go_error=(b"value: conflicting values 1 and 2",))
+        probe(("valid upstream lexical reference (not native parity)", reverse),
+              entry(*order(("int: 1", "value: int & 1"))),
+              expected={"int": 1, "value": 1}, native_error=shadow(b"int"))
+        probe(("provider record conflict", reverse),
+              client_match("{" + ", ".join(order(("int: 1", "value: int"))) + "}", "{value: 2}"),
+              native_error=shadow(b"int"), go_error=(b"x.value: conflicting values 1 and 2",))
+
+    probe("sibling call shadow", entry("len: 7", "value: len([1])"),
+          native_error=shadow(b"len"), go_error=(b"value: cannot call non-function len",))
+    probe("harmless name and string", entry('int: 1\ntext: "int"', "value: 2"),
+          expected={"int": 1, "text": "int", "value": 2})
+    probe("quoted close label", entry("", 'value: close({"len": 7, "n": len([1])}).n'),
+          expected={"value": 1})
+    for label in ('int', '"int"'):
+        probe(("root embedding is not a file binding", label),
+              entry("{" + label + ": 1}", "value: int & 2"), expected={"int": 1, "value": 2})
+    probe("same-package ancestor still rejected", {**entry("", "value: int & 2"),
+                                                   "ancestor.cue": "package client\nint: 1\n"},
+          native_error=(b"unsupported ancestor source for package client", b"ancestor.cue"),
+          go_error=(b"value: conflicting values 1 and 2",))
+    probe("different-package ancestor is not a binder", {**entry("", "value: int & 2"),
+                                                          "ancestor.cue": "package other\nint: 1\n"},
+          expected={"value": 2})
+
+    probe("outer bare binding reaches nested list record",
+          client_match("{int: 1, items: [{value: int}]}", "{items: [{value: 2}]}"),
+          native_error=shadow(b"int"), go_error=(b"x.items.0.value: conflicting values 1 and 2",))
+    probe("a nested binding does not escape to its sibling",
+          client_match("{metadata: {int: 1}, value: int}", "{value: 2}"),
+          expected={"x": {"metadata": {"int": 1}, "value": 2}})
+    probe("quoted bare label does not bind", client_match(r'{"\u0069nt": 1, value: int}', "{value: 2}"),
+          expected={"x": {"int": 1, "value": 2}})
+    probe("unused builtin-labelled field in a dependent record",
+          client_match("{bool: 1, let End = nights + 1, nights: int, "
+                       "days: [...(#Day & {n: <=End})]}\n#Day: {n: int}",
+                       "{nights: 2, days: [{n: 3}]}"),
+          expected={"x": {"bool": 1, "nights": 2, "days": [{"n": 3}]}})
+    probe("unused tail still checks enclosing scope",
+          client_match("{int: 1, items: [...int]}", "{items: []}"),
+          expected={"x": {"int": 1, "items": []}}, native_error=shadow(b"int"))
+    probe("entry names do not capture linked provider types",
+          client_match("{value: int}", "{value: 2}", siblings="int: 1"),
+          expected={"int": 1, "x": {"value": 2}})
+
+    sums = 'import nums "list"\nvalue: nums.Sum([2])'
+    probe("sibling predeclared shadow in importing package",
+          entry(sums + "\nbound: int & 2", "int: 1"),
+          native_error=shadow(b"int"), go_error=(b"bound: conflicting values 1 and 2",))
+    probe("sibling label does not shadow qualified file import", entry(sums, "nums: 1"),
+          expected={"nums": 1, "value": 2})
+    probe("same-file import redeclaration", entry(sums + "\nnums: 1", ""),
+          native_error=(b"unsupported redeclaration of file-local import alias nums",),
+          go_error=(b"nums redeclared as imported package name",))
+    probe("alias named as a builtin is file-local",
+          entry('import int "list"\nsum: int.Sum([1])', "value: int & 2"),
+          expected={"sum": 1, "value": 2})
+    probe("alias hides builtin only in its declaring file",
+          entry('import int "list"\nsum: int.Sum([1])\nvalue: int & 2', ""),
+          native_error=shadow(b"int"), go_error=(b"value: conflicting values 2 and", b"mismatched types"))
+    probe("lexical record binding hides a list alias",
+          client_match("{nums: 1, nested: {value: nums.Sum([2])}}", "{}",
+                       provider_header='import nums "list"\n'),
+          native_error=(b"unsupported use of shadowed import alias nums",),
+          go_error=(b'imported and not used: "list" as nums',))
+    probe("quoted record label does not hide a list alias",
+          client_match('{"nums": 1, nested: {value: nums.Sum([2])}}', "{}",
+                       provider_header='import nums "list"\n'),
+          expected={"x": {"nums": 1, "nested": {"value": 2}}})
+    dep = 'import q "example.org/shadow/platform"\n'
+    platform = {"platform/limit.cue": "package platform\n#N: int\n"}
+    probe("lexical record binding hides a qualified definition alias",
+          {**client_match("{q: 1, value: q.#N}", "{value: 2}", provider_header=dep), **platform},
+          native_error=(b"unsupported use of shadowed import alias q",),
+          go_error=(b'imported and not used: "example.org/shadow/platform" as q',))
+    probe("quoted label does not hide a qualified definition alias",
+          {**client_match('{"q": 1, value: q.#N}', "{value: 2}", provider_header=dep), **platform},
+          expected={"x": {"q": 1, "value": 2}})
 
 
 if __name__ == "__main__":
