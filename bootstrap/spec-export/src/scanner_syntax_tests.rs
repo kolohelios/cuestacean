@@ -351,6 +351,50 @@ fn scanner_demand_checks_dormant_schema_before_materializing() {
 }
 
 #[test]
+#[ignore = "invoked explicitly by the required delimiter scanner round-trip check"]
+fn emit_delimiter_programs() {
+    let out = std::env::var_os("CUESTACEAN_DELIMITER_PROGRAMS")
+        .expect("required output directory for the verifier");
+    let out = Path::new(&out);
+    let schema = source("scanner-schema.cue");
+    let encode = |program: &str, reverse| {
+        let doc = if reverse {
+            parse_pair(program, &schema, false, true)
+        } else {
+            parse_pair(&schema, program, true, false)
+        }
+        .expect("parse raw scanner sources");
+        let value =
+            crate::eval::evaluate_scanner_probe(&doc, 4096).expect("evaluate scanner PROGRAM");
+        let bytes = serde_json::to_string_pretty(&value).expect("encode scanner PROGRAM") + "\n";
+        assert!(bytes.len() <= 65536);
+        bytes
+    };
+    for (name, file, replace) in [
+        ("group-open", "group-open.cue", None),
+        ("list-open", "list-open.cue", None),
+        ("list-close", "list-close.cue", None),
+        ("record-open", "record-open.cue", None),
+        ("record-close", "record-close.cue", None),
+        (
+            "altered-group-open",
+            "group-open.cue",
+            Some(("[40]", "[41]")),
+        ),
+    ] {
+        let mut program = source(file);
+        if let Some((from, to)) = replace {
+            assert_eq!(program.matches(from).count(), 1);
+            program = program.replace(from, to);
+        }
+        let first = encode(&program, false);
+        assert_eq!(first, encode(&program, false));
+        assert_eq!(first, encode(&program, true));
+        std::fs::write(out.join(format!("{name}.json")), first).expect("publish probe PROGRAM");
+    }
+}
+
+#[test]
 fn scanner_probe_has_distinct_syntax_scope_and_resource_failures() {
     let schema = source("scanner-schema.cue");
     let program = source("record-open.cue");
