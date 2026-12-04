@@ -209,3 +209,58 @@ func TestSetupAndLimits(t *testing.T) {
 		t.Fatal("selected container")
 	}
 }
+
+func TestImportGuard(t *testing.T) {
+	const fields = "a: {child: *1|2}\nunrelated: 1&2\n"
+	const pkg = "package probe\n"
+	const imports = "imports are outside the profile"
+	for _, tc := range []struct {
+		name, source, wantError string
+	}{
+		{"plain-file", fields, ""},
+		{"package-and-comment", pkg + "// import \"math\"\n" + fields, ""},
+		{"single", "import \"math\"\n" + fields, imports},
+		{"aliased-group", pkg + "import (\n m \"math\"\n \"strings\"\n)\n" + fields, imports},
+		{"external-unused", pkg + "import \"example.invalid/missing\"\n" + fields, imports},
+		{"non-import-declaration", pkg + "let x = 1\n" + fields, "only ordinary fields are admitted"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, call := range []struct {
+				args []string
+				want string
+			}{
+				{[]string{"inspect", "a.child"}, `{"formatVersion":1,"mode":"inspect","leftDefault":null,"rightDefault":null,"defaultSelected":true,"status":"concrete","value":1}`},
+				{[]string{"raw-subsume", "a.child", "a.child"}, `{"formatVersion":2,"mode":"raw-subsume","accepted":true}`},
+			} {
+				got, err := probe(t, tc.source, call.args...)
+				if tc.wantError != "" {
+					if err == nil || err.Error() != tc.wantError || got != nil {
+						t.Errorf("%v: got %q, %v; want no observation and %q", call.args, got, err, tc.wantError)
+					}
+				} else if err != nil || string(got) != call.want+"\n" {
+					t.Errorf("%v: got %q, %v; want %s", call.args, got, err, call.want)
+				}
+			}
+		})
+	}
+}
+
+// Replay the #176 blocker witnesses with the independently pinned direction
+// flags. The inline operands are literal source conjunctions, not references.
+func TestBothOrderWitnesses(t *testing.T) {
+	const operands = "a: (*1|2)|*3\nb: *2|1\n"
+	const inline = "forward: (((*1|2)|*3)&(*2|1))\nreverse: ((*2|1)&((*1|2)|*3))\n"
+	for _, tc := range []struct {
+		args         []string
+		source, want string
+	}{
+		{[]string{"unify", "a", "b"}, operands, `{"formatVersion":1,"mode":"unify","leftDefault":null,"rightDefault":null,"defaultSelected":false,"status":"incomplete","value":null}`},
+		{[]string{"unify", "b", "a"}, operands, `{"formatVersion":1,"mode":"unify","leftDefault":null,"rightDefault":null,"defaultSelected":true,"status":"incomplete","value":null}`},
+		{[]string{"inspect", "forward"}, inline, `{"formatVersion":1,"mode":"inspect","leftDefault":null,"rightDefault":null,"defaultSelected":false,"status":"incomplete","value":null}`},
+		{[]string{"inspect", "reverse"}, inline, `{"formatVersion":1,"mode":"inspect","leftDefault":null,"rightDefault":null,"defaultSelected":true,"status":"incomplete","value":null}`},
+	} {
+		if got, err := probe(t, tc.source, tc.args...); err != nil || string(got) != tc.want+"\n" {
+			t.Errorf("%v: got %q, %v; want %s", tc.args, got, err, tc.want)
+		}
+	}
+}
