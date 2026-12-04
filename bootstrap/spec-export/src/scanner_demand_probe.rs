@@ -35,7 +35,16 @@ impl<'a> Evaluator<'a> {
         while let Some(id) = pending.pop() {
             self.step(1)?;
             match &self.doc.nodes[id] {
-                Expr::Struct(fields) => pending.extend(fields.iter().map(|(_, child)| *child)),
+                Expr::Struct(fields) => {
+                    let mut names = BTreeSet::new();
+                    for (name, child) in fields {
+                        self.step(1)?;
+                        if !names.insert(name) {
+                            return Err(Error::Unsupported("duplicate scanner program field"));
+                        }
+                        pending.push(*child);
+                    }
+                }
                 Expr::List(items, None) => pending.extend(items),
                 Expr::Literal(value) => {
                     Self::literal_type(value)?;
@@ -60,7 +69,123 @@ impl<'a> Evaluator<'a> {
                 return Err(Error::Unsupported("scanner root schema must be a record"));
             }
         }
+        self.delimiter_program(body)
+    }
+
+    fn program_field(&mut self, id: Id, name: &str) -> Result<Option<Id>, Error> {
+        self.step(1)?;
+        let Expr::Struct(fields) = &self.doc.nodes[id] else {
+            return Err(Error::Conflict);
+        };
+        self.step(fields.len())?;
+        Ok(fields
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, id)| *id))
+    }
+
+    fn program_tag(&mut self, id: Id) -> Result<&'a str, Error> {
+        let tag = self.program_field(id, "op")?.ok_or(Error::Incomplete)?;
+        match &self.doc.nodes[tag] {
+            Expr::Literal(Value::String(tag)) => Ok(tag),
+            _ => Err(Error::Conflict),
+        }
+    }
+
+    fn delimiter_program(&mut self, id: Id) -> Result<(), Error> {
+        let body = self.program_field(id, "body")?.ok_or(Error::Incomplete)?;
+        let Expr::List(items, None) = &self.doc.nodes[body] else {
+            return Err(Error::Conflict);
+        };
+        let [stmt] = *items.as_slice() else {
+            return Err(Error::Unsupported(
+                "one delimiter scanner statement required",
+            ));
+        };
+        let condition = self.program_field(stmt, "condition")?;
+        if self.program_tag(stmt)? != "if" {
+            return Err(Error::Unsupported("delimiter scanner requires if"));
+        }
+        if self.program_tag(condition.ok_or(Error::Incomplete)?)? != "byteIn" {
+            return Err(Error::Unsupported("delimiter scanner requires byteIn"));
+        }
+        for name in ["then", "else"] {
+            let Some(branch) = self.program_field(stmt, name)? else {
+                if name == "else" {
+                    continue;
+                }
+                return Err(Error::Incomplete);
+            };
+            let Expr::List(items, None) = &self.doc.nodes[branch] else {
+                return Err(Error::Conflict);
+            };
+            for &item in items {
+                if !matches!(self.program_tag(item)?, "advance" | "setFlag" | "reject") {
+                    return Err(Error::Unsupported("delimiter scanner leaf operation"));
+                }
+            }
+        }
         Ok(())
+    }
+
+    // The raw input starts outside all closure groups, and every schema
+    // term enters through the explicit #ScanProgram reference. This keeps a
+    // synthesized schema tag from masquerading as an input discriminator.
+    pub(super) fn scanner_candidate_tag(
+        &mut self,
+        terms: &[Term],
+    ) -> Result<Option<&'a str>, Error> {
+        let mut tag = None;
+        for term in terms {
+            self.step(1)?;
+            if term.groups.is_empty()
+                && matches!(self.doc.nodes[term.id], Expr::Struct(_))
+                && let Some(field) = self.program_field(term.id, "op")?
+                && let Expr::Literal(Value::String(value)) = &self.doc.nodes[field]
+                && tag.replace(value.as_str()).is_some()
+            {
+                return Err(Error::Unsupported("multiple scanner discriminators"));
+            }
+        }
+        Ok(tag)
+    }
+
+    pub(super) fn scanner_choose(
+        &mut self,
+        left: Id,
+        right: Id,
+        tag: &str,
+    ) -> Result<Option<Id>, Error> {
+        // Return the direct arm, not the terminal record reached by the proof.
+        // The evaluator must still expand every Ref and assign its groups.
+        let left_match = self.schema_has_tag(left, tag, 0)?;
+        let right_match = self.schema_has_tag(right, tag, 0)?;
+        match (left_match, right_match) {
+            (true, false) => Ok(Some(left)),
+            (false, true) => Ok(Some(right)),
+            (false, false) => Ok(None),
+            (true, true) => Err(Error::Unsupported("overlapping scanner tags")),
+        }
+    }
+
+    fn schema_has_tag(&mut self, id: Id, tag: &str, depth: usize) -> Result<bool, Error> {
+        self.step(1)?;
+        if depth == 32 {
+            return Err(Error::Limit("scanner schema selection depth"));
+        }
+        match &self.doc.nodes[id] {
+            Expr::Ref(name) => self.schema_has_tag(self.doc.definitions[name], tag, depth + 1),
+            Expr::Or(left, right) => Ok(self.schema_has_tag(*left, tag, depth + 1)?
+                || self.schema_has_tag(*right, tag, depth + 1)?),
+            Expr::Struct(_) => {
+                let field = self
+                    .program_field(id, "op")?
+                    .ok_or(Error::Unsupported("missing scanner tag"))?;
+                self.schema_has_tag(field, tag, depth + 1)
+            }
+            Expr::Literal(Value::String(value)) => Ok(value == tag),
+            _ => Err(Error::Unsupported("scanner schema selection shape")),
+        }
     }
 
     fn schema_alternatives(

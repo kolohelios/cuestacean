@@ -74,10 +74,18 @@ admission. The check uses the same work allowance as demand. Negative tests
 mutate dormant definitions, so a good demanded branch cannot hide an invalid
 schema shape.
 
-Before exposing a constructor, relate shallow tag evidence to the existing
-expansion path without erasing closure groups and enforce the exact delimiter
-PROGRAM profile at the entry point. The prototype still uses bounded trial
-alternatives; it does not establish the production dispatch or error contract.
+The demand probe admits one literal `if` with a `byteIn` condition and
+`advance`, `setFlag`, or `reject` leaves. The candidate must supply the tags;
+a schema-supplied tag cannot choose a branch. At a record demand the evaluator
+uses the proved-disjoint literal tags to choose a direct schema arm, leaving
+its reference path intact so ordinary expansion still assigns closure groups.
+The guard and the tag lookup charge the same work ledger as evaluation.
+Alias, altered-delimiter, and closed-field controls exercise this path.
+
+This still isn't a published constructor. The next gate is to verify the
+materialized PROGRAMs through the scanner compiler and interpreter with
+independent behavior and Rust-byte comparisons before routing production.
+Unrelated scanner PROGRAM profiles remain out of scope.
 
 ## Routing and delivery gates
 

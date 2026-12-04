@@ -210,7 +210,6 @@ fn scanner_demand_keeps_raw_overrides_and_rejects_schema_conflicts() {
         (r#"{op: "byteIn", bytes: [128]}"#, ""),
         (r#"{op: "byteIn", bytes: [-1]}"#, ""),
         (r#"{op: "byteIn", bytes: []}"#, ""),
-        (r#"{op: "charIn", characters: ["ab"]}"#, ""),
         (condition, ", surprise: true"),
         (condition, r#", else: [{op: "reject", reason: ""}]"#),
     ] {
@@ -230,6 +229,66 @@ fn scanner_demand_keeps_raw_overrides_and_rejects_schema_conflicts() {
     assert!(
         matches!(demand("package bootstrap\n", &contextual, 4096), Err(Error::Unknown(name)) if name == "#ScanProgram")
     );
+}
+
+#[test]
+fn scanner_dispatch_keeps_alias_closure_and_exact_program_admission() {
+    use serde_json::json;
+    let schema = source("scanner-schema.cue");
+    let program = source("group-open.cue");
+    let run = |schema: &str, program: &str| {
+        let doc = parse_pair(schema, program, true, false)?;
+        crate::eval::evaluate_scanner_probe(&doc, 4096)
+    };
+    let aliased = format!(
+        "{}\n#AdvanceAlias: #ScanAdvance\n",
+        schema.replace("| #ScanAdvance |", "| #AdvanceAlias |")
+    );
+    assert_eq!(aliased.matches("#AdvanceAlias").count(), 2);
+    let changed_delimiter = program.replace("[40]", "[41]");
+    assert_eq!(
+        run(&aliased, &changed_delimiter),
+        Ok(json!({"formatVersion":1,"body":[{
+            "op":"if","condition":{"op":"byteIn","bytes":[41]},"then":[{"op":"setFlag","value":true},{"op":"advance"}],"else":[]
+        }]}))
+    );
+    let extra = program.replace(r#"{op: "advance"}"#, r#"{op: "advance", surplus: 1}"#);
+    assert_eq!(run(&aliased, &extra), Err(Error::Conflict));
+    let changed_schema = aliased.replace(
+        r#"#ScanAdvance: {op: "advance"}"#,
+        r#"#ScanAdvance: {op: "different"}"#,
+    );
+    assert_eq!(run(&changed_schema, &program), Err(Error::Conflict));
+    for (body, reason) in [
+        (r#"[]"#, "one delimiter scanner statement required"),
+        (
+            r#"[{op:"repeat",count:1,body:[]}]"#,
+            "delimiter scanner requires if",
+        ),
+        (
+            r#"[{op:"if",condition:{op:"charIn",characters:["x"]},then:[]}]"#,
+            "delimiter scanner requires byteIn",
+        ),
+        (
+            r#"[{op:"if",condition:{op:"byteIn",bytes:[40]},then:[{op:"break"}]}]"#,
+            "delimiter scanner leaf operation",
+        ),
+        (
+            r#"[{op:"if",op:"if",condition:{op:"byteIn",bytes:[40]},then:[]}]"#,
+            "duplicate scanner program field",
+        ),
+    ] {
+        assert_eq!(
+            run(
+                &schema,
+                &format!("package bootstrap\n#ScanProgram & {{body: {body}}}")
+            ),
+            Err(Error::Unsupported(reason)),
+            "{body}"
+        );
+    }
+    let incomplete = "package bootstrap\n#ScanProgram & {body: [{op: \"if\", then: []}]}";
+    assert_eq!(run(&schema, incomplete), Err(Error::Incomplete));
 }
 
 #[test]
