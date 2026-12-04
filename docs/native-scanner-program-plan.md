@@ -56,6 +56,20 @@ reference path. The probe does not yet implement that demand interface, optional
 field meets, or `else` selection. Public native export still rejects the raw
 scanner pairs; no production edge is removed.
 
+## Demand prototype (test-only)
+
+The opt-in test entry reuses the existing evaluator's definition expansion,
+closure groups, and materialization. It evaluates all five raw pairs in both
+orders and tests explicit `else` values, omitted `else`, and a tightened raw
+schema bound. The empty-list preference is selected at the individual field
+demand, not stored as selected input data. The ordinary exporter does not
+select this entry.
+
+Before exposing a constructor, finish whole-schema admission for dormant
+branches and relate shallow tag evidence to the existing expansion path
+without erasing closure groups. The prototype still uses bounded trial
+alternatives; it does not establish the production dispatch or error contract.
+
 ## Routing and delivery gates
 
 1. [#471](https://github.com/kolohelios/cuestacean/issues/471) owns `bootstrap/spec-export` and its isolated tests. First review the admitted schema and bounded demand interface; then build a test-only native raw-pair export. Split parser/schema admission and demand/proof if needed; aim for 800–1,400 changed lines per coherent slice. If a new reusable semantic law is needed, stop for review. No production selection in this slice.

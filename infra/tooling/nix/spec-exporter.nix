@@ -26,6 +26,7 @@ rec {
           [
             (bootstrapRoot + "/spec-export/tests")
             (bootstrapRoot + "/spec-export/src/scanner_syntax_tests.rs")
+            (bootstrapRoot + "/spec-export/src/scanner_demand_probe.rs")
             (bootstrapRoot + "/instruction-policy-group.cue")
             (bootstrapRoot + "/instruction-policy-shell.cue")
             (bootstrapRoot + "/instruction-module.cue")
