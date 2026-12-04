@@ -7,6 +7,8 @@ jq=$3
 for tool in "$cli" "$cue" "$jq"; do
   [[ $tool = /* && -f $tool && -r $tool && -x $tool ]]
 done
+# SC2094 mistakes the literal CUE subcommand for an input filename.
+# shellcheck disable=SC2094
 "$cue" version > version
 grep -Ex 'CUE language version v0\.16\.1' version
 
@@ -117,8 +119,8 @@ failure 'exactly one input' export input.cue -- -e answer
 for expression in 'close({"spare": null})' 'close({})' '42' '[1]'; do
   printf '%s\n' "$expression" > input.cue
   case $expression in
-    close*) failure 'record has no field named answer' export -e answer input.cue ;;
-    *) failure '--expression requires a concrete record' export -e answer input.cue ;;
+  close*) failure 'record has no field named answer' export -e answer input.cue ;;
+  *) failure '--expression requires a concrete record' export -e answer input.cue ;;
   esac
   rc=0
   upstream export -e answer input.cue > upstream.json 2> upstream.err || rc=$?

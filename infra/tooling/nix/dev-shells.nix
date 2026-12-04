@@ -20,8 +20,10 @@
       pkgs.typos
       pkgs.actionlint
       pkgs.shellcheck
+      pkgs.shfmt
       pkgs.taplo
       pkgs.bash
+      pkgs.coreutils
       pkgs.findutils
     ];
   };
@@ -41,6 +43,7 @@
       pkgs.clippy
       pkgs.actionlint
       pkgs.shellcheck
+      pkgs.shfmt
       pkgs.taplo
     ]
     ++ workflowPackages;

@@ -95,7 +95,7 @@ collision() {
 }
 for i in 0 1; do
   profile=${profiles[i]}
-  sibling=${profiles[1-i]}
+  sibling=${profiles[1 - i]}
   owner=$SOURCE/$profile-pratt-lowering.cue
   oracle "$owner" "$profile-first.json" "$profile-baseline"
   # Mutate exactly one literal in a fresh copy of the actual raw owner. Neither
@@ -135,7 +135,7 @@ for i in 0 1; do
   cmp "$sibling-first-module.json" "$profile-sibling-module.json"
   compose "$BASE" "$profile-sibling-module.json" > "$profile-sibling.json"
   cmp "$sibling-first.json" "$profile-sibling.json"
-  generate "${programs[1-i]}" "$profile-sibling.json" > "$profile-sibling.rs"
+  generate "${programs[1 - i]}" "$profile-sibling.json" > "$profile-sibling.rs"
   cmp "$sibling-first.rs" "$profile-sibling.rs"
   cmp base-before.json "$BASE"
   # Equal leaves are collisions too, in both orders; differing values must not

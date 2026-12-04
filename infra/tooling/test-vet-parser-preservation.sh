@@ -2,7 +2,10 @@
 # Compare fresh pinned-parent exports/artifacts with the integrated parser slice.
 # This is an external two-tree proof, not a constructor dependency on old goldens.
 set -euo pipefail
-[[ $# = 4 ]] || { echo 'expected OLD_EXPORTS NEW_EXPORTS OLD_GENERATED NEW_GENERATED' >&2; exit 1; }
+[[ $# = 4 ]] || {
+  echo 'expected OLD_EXPORTS NEW_EXPORTS OLD_GENERATED NEW_GENERATED' >&2
+  exit 1
+}
 for directory in "$@"; do [[ $directory = /* && -d $directory ]]; done
 export LC_ALL=C
 compare() {

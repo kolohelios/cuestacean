@@ -1307,6 +1307,10 @@
             root = ../..;
             checker = ./check-markdown-links.py;
           };
+          shell-quality = import ./nix/shell-quality-check.nix {
+            inherit pkgs;
+            root = ../..;
+          };
           native-spec-tests = specTests pkgs;
           delimiter-scanner-round-trip = import ./nix/delimiter-scanner-check.nix {
             inherit pkgs;
