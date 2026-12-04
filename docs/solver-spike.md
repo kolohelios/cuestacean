@@ -132,8 +132,9 @@ nix develop ./infra/tooling --command cargo test \
 
 Upstream probes live in `bootstrap/spikes/solver/probes.cue`; for example run
 `cue export .../probes.cue -e forward --out json` in the pinned shell. Missing CUE
-is a test failure, not an optional/skipped comparison. The sandbox check supplies
-the pinned CUE executable and exercises both default and compiler-only profiles.
+is a test failure, not an optional/skipped comparison. The required
+[`bootstrap-research` sandbox check](../bootstrap/spikes/README.md) supplies the
+pinned CUE executable and exercises both default and compiler-only profiles.
 
 ## Findings and decision
 

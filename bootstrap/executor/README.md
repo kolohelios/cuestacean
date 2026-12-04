@@ -212,10 +212,12 @@ Checked binding/type/use-count facts and the reference interpreter remain native
 
 `shaka preflight` builds the package through `nix flake check`. Handwritten
 code-generator seeds enable a [fresh two-stage build](../generated/README.md),
-then the final package runs Rust formatting, Clippy, and all tests in the
-sandbox. Tests use the real exported
-fixtures, the changed-rule export, integer boundary/error cases, all nine
-CLIs, the source parser, the scanner DSL, and compiled generated modules. The interpreter and generated CLIs
+then the final package runs Rust formatting, Clippy, and non-research tests in
+its sandbox. The required `bootstrap-research` check runs the
+[retained research suite](../spikes/README.md) separately. Executor tests use the
+real exported fixtures, the changed-rule export, integer boundary/error cases,
+all nine CLIs, the source parser, the scanner DSL, and compiled generated
+modules. The interpreter and generated CLIs
 must agree byte-for-byte on stdout and stderr, and on exit status, for both
 exported expressions, the complete program-case corpus, malformed JSON, and
 missing program files. Argument errors are checked against each CLI's usage.
@@ -229,5 +231,7 @@ For a quick local iteration with current CUE exports:
 nix develop ./infra/tooling --command cargo test --manifest-path bootstrap/executor/Cargo.toml
 ```
 
-The shell supplies `CUESTACEAN_BOOTSTRAP_JSON`; no working-tree JSON is needed.
-When keeping an interactive shell open, re-enter it after changing CUE sources.
+The full developer shell supplies `CUESTACEAN_BOOTSTRAP_JSON` and the mandatory
+research providers; local Cargo still discovers both suites. No working-tree
+JSON is needed. When keeping an interactive shell open, re-enter it after
+changing CUE sources.

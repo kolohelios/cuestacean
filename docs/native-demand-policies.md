@@ -50,6 +50,11 @@ rather than treating that identity denylist as a universal foreign-code proof.
 
 ## Native provider and separate oracle
 
+Current wiring: the required [`bootstrap-research` check](../bootstrap/spikes/README.md)
+owns the Rust consumer tests and their providers. The executor package and seeds
+no longer take the research artifact as a test-environment dependency. The
+contract below records the original #182 cut.
+
 Expose mandatory `CUESTACEAN_DEMAND_POLICIES` in the devshell and Rust test package
 pointing to this artifact directory. The graph policy integration test loads the
 native JSON and admits it through the existing strict Policy::from_json. Missing
