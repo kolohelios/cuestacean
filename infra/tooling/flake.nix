@@ -1311,6 +1311,11 @@
             inherit pkgs;
             root = ../..;
           };
+          slice-lower-provider-bats = import ./nix/slice-lower-provider-bats.nix {
+            inherit pkgs;
+            provider = ./slice-lower-provider.sh;
+            suite = ./slice-lower-provider.bats;
+          };
           native-spec-tests = specTests pkgs;
           delimiter-scanner-round-trip = import ./nix/delimiter-scanner-check.nix {
             inherit pkgs;
