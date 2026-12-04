@@ -76,6 +76,8 @@ pub enum Error {
     Grammar { reason: &'static str },
     #[snafu(display("source byte {offset}: {reason}"))]
     Source { offset: usize, reason: String },
+    #[snafu(display("unsupported use of shadowed predeclared name {name}"))]
+    Shadowed { name: &'static str },
     #[snafu(display("source byte {offset}: signed 64-bit integer required: {source}"))]
     Integer {
         offset: usize,

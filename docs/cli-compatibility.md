@@ -45,7 +45,12 @@ before reading input. There is no glob expansion or general imported package eva
 profile, `value: 42` exports `{"value":42}`, but references between fields and
 within-file duplicate declarations are unsupported. See the
 [source frontend](../bootstrap/source/README.md)
-for language and resource limits. The existing expression evaluator has
+for language and resource limits. A file that binds `int`, `bool`, `string`,
+`len`, `and`, or `close` and uses that name as a predeclared type or call is
+rejected as unsupported before `export` or `vet` evaluates it. A harmless field
+label, string value, or quoted record label is not a predeclared use.
+Package-wide binding across sibling files and bare provider record scopes
+have separate gaps tracked in [#481](https://github.com/kolohelios/cuestacean/issues/481). The existing expression evaluator has
 known semantic boundaries, including checked 64-bit integers; accepting the
 same invocation does not establish general language parity.
 
