@@ -5,7 +5,8 @@ only the CLI part of the [upgrade review](upstream-v0.18-review.md). The
 [`cue-v018-candidate` recipe](../infra/tooling/nix/cue-v018-candidate.nix) is an
 explicit opt-in package. It does not replace `pkgs.cue` (v0.16.1), feed any
 seed or export constructor, change a baseline or corpus manifest, or run as a
-required check. Neither observer nor trace is built against the candidate.
+required check. The separate [public observer probe](upstream-v0.18-candidate-observer.md)
+was blocked at compile; there is no candidate observer or trace package.
 
 ## Fixed inputs
 
