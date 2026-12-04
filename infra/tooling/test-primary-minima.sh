@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # #298 source/consumer proof; Nix separately owns construction closures/runtime.
 set -euo pipefail
-[[ $# = 11 ]] || { echo 'expected CUE JQ SPEC PRATT RUSTFMT EXPORTS SOURCE PROVIDER RECORD_JSON CONJUNCTION_JSON OUT' >&2; exit 1; }
+[[ $# = 11 ]] || {
+  echo 'expected CUE JQ SPEC PRATT RUSTFMT EXPORTS SOURCE PROVIDER RECORD_JSON CONJUNCTION_JSON OUT' >&2
+  exit 1
+}
 CUE=$1 JQ=$2 SPEC=$3 PRATT=$4 RUSTFMT=$5 EXPORTS=$6 SOURCE=$7
 PROVIDER=$8 RECORD_JSON=$9 CONJUNCTION_JSON=${10} OUT=${11}
 for tool in "$CUE" "$JQ" "$SPEC" "$PRATT" "$RUSTFMT"; do
@@ -22,6 +25,7 @@ cue() {
   env -i HOME="$HOME_DIR" PATH=/nonexistent "$CUE" "$@"
 }
 jq() { env -i HOME="$HOME_DIR" PATH=/nonexistent "$JQ" "$@"; }
+# shellcheck source=primary-minimum-provider.sh
 source "$PROVIDER"
 declare -F primary_minimum_provider > /dev/null
 cue version > "$OUT/receipts/cue-version"
@@ -57,7 +61,7 @@ eval_ok() {
   test -s eval.out && test ! -s eval.err
 }
 # Exact 23d31f4923499b312c9846b2f506b7c2d7ee50a1 baseline.
-while read -r hash relative; do printf '%s  %s\n' "$hash" "$SOURCE/$relative"; done > unchanged.sha256 <<'HASHES'
+while read -r hash relative; do printf '%s  %s\n' "$hash" "$SOURCE/$relative"; done > unchanged.sha256 << 'HASHES'
 8a3e950bff2dae554bdd400a62d42e9afa84bc2fe72baa09fc102345d14d25a2 record-primary.cue
 d6e8b649eb014dc38324fbcb3608b7aaa9360d701dc4e37ed6b6ffff66e69a50 conjunction-primary.cue
 2520b0e9a5e65ef62a8e127163f738d6a10404c22a7d6f480f041c3e258e585c tests/valid/record-primary-high-minimum.cue
@@ -109,17 +113,29 @@ expected_rust() {
   if [[ $family = record ]]; then
     for op in require_record_label parse_record_label record_label_trivia record_colon; do step "$op"; done
     printf '%s\n' '_frame.step()?;' "_frame.parse_record_value(${value}u8)?;"
-    step append_record_field; step advance_record_tail
+    step append_record_field
+    step advance_record_tail
   else
     printf '%s\n' '_frame.step()?;' "_frame.parse_list_element(${value}u8)?;"
-    step append_list_element; step advance_list_tail
+    step append_list_element
+    step advance_list_tail
   fi
   printf '%s\n' '_frame.step()?;' "if _frame.$predicate()? {"
-  if [[ $family = record ]]; then step record_whitespace; step probe_record_end
-  else step whitespace; step probe_list_end; fi
+  if [[ $family = record ]]; then
+    step record_whitespace
+    step probe_record_end
+  else
+    step whitespace
+    step probe_list_end
+  fi
   printf '%s\n' '}' '}'
-  if [[ $family = record ]]; then step close_record_call; step build_record
-  else step close_conjunction_call; step build_conjunction; fi
+  if [[ $family = record ]]; then
+    step close_record_call
+    step build_record
+  else
+    step close_conjunction_call
+    step build_conjunction
+  fi
   printf '%s\n' 'Ok(())' '}'
 }
 for family in record conjunction; do
@@ -133,10 +149,20 @@ family_setup() {
   canonical=$SOURCE/$family-primary.cue
   high=$SOURCE/tests/valid/$family-primary-high-minimum.cue
   case "$family" in
-    record) helper=RecordMinimumInput; param=_minimum; control=RecordPrimaryControl
-      leaf=body.6.body.4.minimum.value; hash=903914428dbe474752d54fb8e57e99f8a1c804eab0c667073da3c23590962060 ;;
-    conjunction) helper=ConjunctionMinimumInput; param=_operandMinimum; control=ConjunctionPrimary
-      leaf=body.6.body.0.minimum.value; hash=6c59dc565db877e1b531bcf9910d5e072076c105d598935ebac1c0b9ad08475a ;;
+  record)
+    helper=RecordMinimumInput
+    param=_minimum
+    control=RecordPrimaryControl
+    leaf=body.6.body.4.minimum.value
+    hash=903914428dbe474752d54fb8e57e99f8a1c804eab0c667073da3c23590962060
+    ;;
+  conjunction)
+    helper=ConjunctionMinimumInput
+    param=_operandMinimum
+    control=ConjunctionPrimary
+    leaf=body.6.body.0.minimum.value
+    hash=6c59dc565db877e1b531bcf9910d5e072076c105d598935ebac1c0b9ad08475a
+    ;;
   esac
 }
 # Calls the actual gate BEFORE constructing any composition argv. Explicit returns
@@ -147,10 +173,10 @@ compose() {
   primary_minimum_provider "$key" "$data_r" "$data_c" "$raw_r" "$raw_c" || return
   [[ -n $min_provider && $min_provider != POISONED_PREVIOUS_SELECTION ]] || return 1
   case "$key" in
-    tests/valid/record-primary-high-minimum) [[ $min_provider = "$raw_r" ]] || return 1 ;;
-    tests/valid/conjunction-primary-high-minimum) [[ $min_provider = "$raw_c" ]] || return 1 ;;
-    record-primary|conjunction-primary) [[ $min_provider != "$raw_r" && $min_provider != "$raw_c" ]] || return 1 ;;
-    *) return 1 ;;
+  tests/valid/record-primary-high-minimum) [[ $min_provider = "$raw_r" ]] || return 1 ;;
+  tests/valid/conjunction-primary-high-minimum) [[ $min_provider = "$raw_c" ]] || return 1 ;;
+  record-primary | conjunction-primary) [[ $min_provider != "$raw_r" && $min_provider != "$raw_c" ]] || return 1 ;;
+  *) return 1 ;;
   esac
   printf '%s\t%s\t%s\n' "$key" "$order" "$min_provider" >> "$OUT/receipts/routes"
   touch composition-entered
@@ -189,8 +215,13 @@ for family in record conjunction; do
   jq -S . "$published" > published.json
   cmp helper.json published.json
   for mode in canonical high; do
-    selector=${!mode}; value=0; key=$family-primary
-    if [[ $mode = high ]]; then value=100; key=tests/valid/$family-primary-high-minimum; fi
+    selector=${!mode}
+    value=0
+    key=$family-primary
+    if [[ $mode = high ]]; then
+      value=100
+      key=tests/valid/$family-primary-high-minimum
+    fi
     for order in forward reverse; do
       inputs=("$schema" "$PWD/$family/original.cue" "$selector")
       if [[ $order = reverse ]]; then inputs=("$selector" "$PWD/$family/original.cue" "$schema"); fi
@@ -208,7 +239,8 @@ for family in record conjunction; do
   printf 'package bootstrap\n{l:(#%s & {%s:100}),r:#%s}\n' "$control" "$param" "$control" > "$family/mixed.cue"
   for order in forward reverse; do
     for bridge in "$PWD/$family/original.cue" "$fragment"; do
-      providers=(); if [[ $bridge = "$fragment" ]]; then providers=("$owner"); fi
+      providers=()
+      if [[ $bridge = "$fragment" ]]; then providers=("$owner"); fi
       inputs=("$schema" "$bridge" "${providers[@]}" "$PWD/$family/opposite.cue")
       if [[ $order = reverse ]]; then inputs=("$PWD/$family/opposite.cue" "${providers[@]}" "$bridge" "$schema"); fi
       eval_ok "${inputs[@]}"
@@ -223,7 +255,8 @@ for family in record conjunction; do
     fail "$family/frozen-high-eval-$order" 'conflicting values|empty disjunction' cue eval "${inputs[@]}"
     clean_json mixed.json production "tests/valid/$family-primary-high-minimum" "$PWD/$family/mixed.cue" "$order"
     for side in l r; do
-      value=0; if [[ $side = l ]]; then value=100; fi
+      value=0
+      if [[ $side = l ]]; then value=100; fi
       jq -S ".$side" mixed.json > child.json
       check_program child "$value"
     done
@@ -256,29 +289,82 @@ for family in record conjunction; do
   cmp "expected-$family-100.json" backfilled.json
   for defect in missing incomplete string bool null array fraction decimal exponent extra outside negative absent top-array top-number multiple; do
     case "$defect" in
-      missing) json='{}'; body='{}' ;;
-      incomplete) json='{}'; body='{v:int}' ;;
-      string) json='{"v":"0"}'; body='{v:"0"}' ;;
-      bool) json='{"v":false}'; body='{v:false}' ;;
-      null) json='{"v":null}'; body='{v:null}' ;;
-      array) json='{"v":[]}'; body='{v:[]}' ;;
-      fraction) json='{"v":0.5}'; body='{v:0.5}' ;;
-      decimal) json='{"v":100.0}'; body='{v:100.0}' ;;
-      exponent) json='{"v":1e2}'; body='{v:1e2}' ;;
-      extra) json='{"v":0,"extra":true}'; body='{v:0,extra:true}' ;;
-      outside) json='{"v":1}'; body='{v:1}' ;;
-      negative) json='{"v":-1}'; body='{v:-1}' ;;
-      absent) json='null'; body= ;;
-      top-array) json='[]'; body='[]' ;;
-      top-number) json='0'; body='0' ;;
-      multiple) json='{"v":0} {"v":100}'; body='{v:int}' ;;
+    missing)
+      json='{}'
+      body='{}'
+      ;;
+    incomplete)
+      json='{}'
+      body='{v:int}'
+      ;;
+    string)
+      json='{"v":"0"}'
+      body='{v:"0"}'
+      ;;
+    bool)
+      json='{"v":false}'
+      body='{v:false}'
+      ;;
+    null)
+      json='{"v":null}'
+      body='{v:null}'
+      ;;
+    array)
+      json='{"v":[]}'
+      body='{v:[]}'
+      ;;
+    fraction)
+      json='{"v":0.5}'
+      body='{v:0.5}'
+      ;;
+    decimal)
+      json='{"v":100.0}'
+      body='{v:100.0}'
+      ;;
+    exponent)
+      json='{"v":1e2}'
+      body='{v:1e2}'
+      ;;
+    extra)
+      json='{"v":0,"extra":true}'
+      body='{v:0,extra:true}'
+      ;;
+    outside)
+      json='{"v":1}'
+      body='{v:1}'
+      ;;
+    negative)
+      json='{"v":-1}'
+      body='{v:-1}'
+      ;;
+    absent)
+      json='null'
+      body=
+      ;;
+    top-array)
+      json='[]'
+      body='[]'
+      ;;
+    top-number)
+      json='0'
+      body='0'
+      ;;
+    multiple)
+      json='{"v":0} {"v":100}'
+      body='{v:int}'
+      ;;
     esac
     printf '%s\n' "$json" > invalid.json
     printf 'package bootstrap\n' > invalid.cue
     if [[ -n $body ]]; then printf '#%s: %s\n' "$helper" "$body" >> invalid.cue; fi
     dr=$RECORD_JSON dc=$CONJUNCTION_JSON rr=$record_raw rc=$conjunction_raw
-    if [[ $family = record ]]; then dr=$PWD/invalid.json; rr=$PWD/invalid.cue
-    else dc=$PWD/invalid.json; rc=$PWD/invalid.cue; fi
+    if [[ $family = record ]]; then
+      dr=$PWD/invalid.json
+      rr=$PWD/invalid.cue
+    else
+      dc=$PWD/invalid.json
+      rc=$PWD/invalid.cue
+    fi
     gate_failure "$family-selected-$defect" "$family-primary" "$dr" "$dc" "$record_raw" "$conjunction_raw"
     gate_failure "$family-raw-$defect" "tests/valid/$family-primary-high-minimum" "$RECORD_JSON" "$CONJUNCTION_JSON" "$rr" "$rc"
   done
@@ -326,13 +412,30 @@ for family in record conjunction; do
 done
 for row in base record-only conjunction-only restored; do
   dr=$RECORD_JSON dc=$CONJUNCTION_JSON rv=0 cv=0
-  if [[ $row = record-only ]]; then dr=$PWD/record/mutated-forward.json; rv=100; fi
-  if [[ $row = conjunction-only ]]; then dc=$PWD/conjunction/mutated-forward.json; cv=100; fi
+  if [[ $row = record-only ]]; then
+    dr=$PWD/record/mutated-forward.json
+    rv=100
+  fi
+  if [[ $row = conjunction-only ]]; then
+    dc=$PWD/conjunction/mutated-forward.json
+    cv=100
+  fi
   # Deliberate canonical/high cross-family interleaving catches stale selections.
   for key in record-primary tests/valid/conjunction-primary-high-minimum conjunction-primary tests/valid/record-primary-high-minimum; do
-    case "$key" in *conjunction*) family_setup conjunction; value=$cv ;; *) family_setup record; value=$rv ;; esac
+    case "$key" in *conjunction*)
+      family_setup conjunction
+      value=$cv
+      ;;
+    *)
+      family_setup record
+      value=$rv
+      ;;
+    esac
     selector=$canonical
-    if [[ $key = tests/* ]]; then selector=$high; value=100; fi
+    if [[ $key = tests/* ]]; then
+      selector=$high
+      value=100
+    fi
     for order in forward reverse; do
       name=$family/$row-$(basename "$key")-$order
       clean_json "$name.json" compose "$key" "$selector" "$order" "$dr" "$dc" "$record_raw" "$conjunction_raw"
@@ -345,7 +448,8 @@ for row in base record-only conjunction-only restored; do
     done
   done
   for family in record conjunction; do
-    value=0; if [[ $row = record-only && $family = record || $row = conjunction-only && $family = conjunction ]]; then value=100; fi
+    value=0
+    if [[ $row = record-only && $family = record || $row = conjunction-only && $family = conjunction ]]; then value=100; fi
     cmp "expected-$family-$value.json" "$family/$row-$family-primary-forward.json"
     if [[ $value = 0 ]]; then cmp "$family/base-$family-primary-forward.rs" "$family/$row-$family-primary-forward.rs"; fi
   done

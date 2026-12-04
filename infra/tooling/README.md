@@ -362,6 +362,39 @@ Preflight validates project metadata and rejects generated drift and unaccounted
 workflows. Do not edit generated orchestration by hand. The handwritten flake
 and lockfile pin the build inputs separately.
 
+## Shell quality
+
+From the repository root (including additional `jj` workspaces):
+
+```sh
+nix develop "path:$PWD?dir=infra/tooling#ci" --command bash infra/tooling/shell-quality.sh check
+nix develop "path:$PWD?dir=infra/tooling#ci" --command bash infra/tooling/shell-quality.sh format
+```
+
+`check` is read-only. Both commands use the current `jj` working-copy revision
+(including newly tracked files) and the same `shfmt` settings: two spaces for
+indentation and a space after redirections. Empty discovery is an error.
+
+Shaka preflight runs `just validate` → `nix flake check`. The `shell-quality`
+check scans the required workflow's tracked Git snapshot and runs separate
+formatter and linter failure controls. To run just this sandbox check locally,
+build `checks.<system>.shell-quality`; an explicit `path:` snapshot can include
+untracked files, so use `check` above for the exact `jj` inventory.
+
+Use `#!/usr/bin/env bash` for Bash entrypoints and `.sh` or `.bash` for Bash
+helpers without a shebang. `.envrc` is sourced by Bash. Use `#!/bin/sh` (or
+`dash`) to select POSIX syntax; `.dash` helpers also use that dialect. Shell
+shebangs are checked even on files without shell suffixes. Bats files (`.bats`)
+use shfmt's Bats grammar and ShellCheck's Bash analysis. Recognized unsupported
+shell dialects are rejected rather than linted as Bash.
+
+For variable `source` paths, annotate the actual checked-in helper with
+`# shellcheck source=...`; ShellCheck resolves paths relative to the script
+using `SCRIPTDIR`. Keep suppressions on the affected statement and explain why.
+There are no generated shell files to exclude. Shell bodies embedded in Nix and
+workflow YAML are not standalone shell files; extracted `.sh` helpers enter
+coverage as soon as they are tracked, without editing an allowlist.
+
 ## Default research artifacts and oracles
 
 [`nix/demand-policies.nix`](nix/demand-policies.nix) owns the six-file source
