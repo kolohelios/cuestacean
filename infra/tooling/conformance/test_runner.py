@@ -123,6 +123,83 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(rows[-2][2][0], "error")
                 execute.assert_not_called()
 
+    def json_syntax_fixture(self):
+        path = self.directory / "fixture.txtar"
+        directives = (
+            b"! exec cue export x1.json\nstderr 'x1*.json:4:3'\n\n"
+            b"! exec cue export x2.json\nstderr 'x2.json:1:6'\n\n"
+            b"! exec cue export x3.json\nstderr 'x3.json:1:1'\n\n"
+            b"! exec cue export x4.json\nstderr 'x4.json:1:1'\n\n"
+            b"! exec cue export x5.jsonl\nstderr 'x5.jsonl:8:12'\n"
+        )
+        members = {"x1.json": b"{,}\n", "x2.json": b'"key": 2\n', "x3.json": b"key: 3\n",
+                   "x4.json": b"", "x5.jsonl": b"{}\n[]\n]\n", "nested/extra": b"retained\n"}
+        data = directives + b"".join(f"-- {name} --\n".encode() + content for name, content in members.items())
+        path.write_bytes(data)
+        return path, data, members
+
+    def test_json_syntax_archive_context_and_typed_argv(self):
+        path, data, members = self.json_syntax_fixture()
+        key = runner.CLI + "json_syntax_error.txtar"
+        with patch.object(runner, "execute", return_value=("pass", "matched")) as execute:
+            rows = list(runner.cases(key, path, "native", "oracle"))
+            self.assertEqual([case for case, _, _ in rows], [
+                "reject-missing-object-comma", "reject-trailing-colon", "reject-bare-key",
+                "reject-empty-input", "reject-malformed-jsonl",
+            ])
+            self.assertEqual(execute.call_count, len(rows))
+            for index, call in enumerate(execute.call_args_list, start=1):
+                name = f"x{index}.json" + ("l" if index == 5 else "")
+                self.assertEqual(call.args, ("native", "oracle", ["export", name], members))
+        for malformed in (
+            b"exec other-tool\n" + data,
+            b"[unix] " + data,
+            data.replace(b"export x4.json", b"export ./x4.json"),
+            data.replace(b"stderr 'x2.json:1:6'", b"stderr 'x2.json:1:1'"),
+            data.split(b"-- x1.json --", 1)[0] + data,
+            data.replace(b"-- x5.jsonl --", b"-- missing --"),
+        ):
+            path.write_bytes(malformed)
+            with patch.object(runner, "execute") as execute:
+                rows = list(runner.cases(key, path, None, None))
+                self.assertEqual([result[0] for _, _, result in rows], ["error"] * 5)
+                execute.assert_not_called()
+
+    def test_json_syntax_wrong_reason_never_matches(self):
+        path, _, _ = self.json_syntax_fixture()
+        key = runner.CLI + "json_syntax_error.txtar"
+        with patch.object(runner, "execute") as execute:
+            list(runner.cases(key, path, "native", "oracle"))
+        gap = b"cuestacean: input must be an explicit .cue/.json file or - for stdin\n"
+        for index, good_oracle, location, good_native, wrong_native, good_outcome in (
+            (0, b'invalid JSON for file "/tmp/example/work/x1.json": invalid character \'"\' after object key:value pair:\n'
+             b"    ./x1.json:4:3\n", b"4:3", b"cuestacean: invalid JSON: expected `,` or `}` at line 4 column 3\n",
+             gap, "pass"),
+            (4, b'invalid JSON for file "/tmp/example/work/x5.jsonl": invalid character \']\' looking for beginning of value:\n'
+             b"    ./x5.jsonl:8:12\n", b"8:12", gap, b"cuestacean: invalid JSON: expected value at line 8 column 12\n",
+             "unsupported"),
+        ):
+            call = execute.call_args_list[index]
+            oracle = (1, b"", good_oracle)
+            for native, outcome in (
+                ((1, b"", good_native), good_outcome),
+                ((0, b"", b""), "mismatch"),
+                ((1, b"{}", good_native), "mismatch"),
+                ((1, b"", b"file not found\n"), "mismatch"),
+                ((1, b"", wrong_native), "mismatch"),
+                ((1, b"", good_native + b"warning\n"), "mismatch"),
+                ((-9, b"", b""), "error"),
+                ((None, b"", b""), "timeout"),
+            ):
+                with self.subTest(index=index, native=native):
+                    with patch.object(runner, "invoke", side_effect=[oracle, native]):
+                        self.assertEqual(runner.execute(*call.args, **call.kwargs)[0], outcome)
+            for wrong_oracle in (good_oracle.replace(b"./x", b"./y"), good_oracle.replace(location, b"1:1")):
+                with patch.object(runner, "invoke", return_value=(1, b"", wrong_oracle)) as invoke:
+                    self.assertEqual(runner.execute(*call.args, **call.kwargs)[0], "error")
+                    invoke.assert_called_once()
+                    self.assertEqual(invoke.call_args.args[0], "oracle")
+
     def test_file_operand_rejections(self):
         for contract, diagnostic in (
             ("empty-file-name", b"cuestacean: empty file name\n"),

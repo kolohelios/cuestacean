@@ -13,7 +13,7 @@ The tooling flake uses Nixpkgs `pkgs.cue.src` directly. The pinned source is
 NAR `sha256-mTj3XMWByNrKjm+/MOQGLyUKIv4JJ8i6Oaphbzls84U=`. From the repo root:
 
 ```sh
-nix build --no-link ./infra/tooling#checks.x86_64-linux.upstream-corpus-inventory
+nix build --no-link "path:$PWD?dir=infra/tooling#checks.x86_64-linux.upstream-corpus-inventory"
 ```
 
 To review a pin update, run `python3 infra/tooling/conformance/inventory.py SOURCE`
@@ -44,10 +44,10 @@ record the revision and original paths, and mark modifications.
 | `subsystem-fixture` | 60 / 964 | Parser, formatter, module loading, encodings, standard library, tooling and other test trees. Fixture formats include txtar, CUE, JSON, protobuf, WASM and assorted inputs. Adapt only where the harness and expected result are understood. | Some need module/registry fixtures, generators, native tooling, embedded WASM, or Go-specific APIs. |
 | `upstream-infrastructure` | 2 / 8 | `internal/_e2e/testdata` and upstream workflow definitions. Infrastructure evidence, not standalone Cuestacean tests. | External repositories or registries, credentials, Docker, and upstream CI infrastructure. Do not run as part of the offline runner. |
 
-## Current runner (adapter v9)
+## Current runner (adapter v10)
 
 ```sh
-nix build --no-link --print-out-paths ./infra/tooling#checks.x86_64-linux.upstream-conformance
+nix build --no-link --print-out-paths "path:$PWD?dir=infra/tooling#checks.x86_64-linux.upstream-conformance"
 ```
 
 The output directory contains deterministic `results.jsonl` and `summary.json`.
@@ -83,6 +83,18 @@ stdin. Each invocation has a five-second timeout and 1 MiB per output file.
   reject the copied file as a package directory. All export commands in this
   script now have individual rows: the three absolute package-path diagnostic
   cases and the bare standard-library lookup case remain unsupported.
+- [`json_syntax_error.txtar`](https://github.com/cue-lang/cue/blob/6d609d768f1686f9a3a2a20197cacdbb70e5c79d/cmd/cue/cmd/testdata/script/json_syntax_error.txtar)
+  (Apache-2.0): translate all five read-only rejection assertions to fixed
+  `export FILE` argument lists; stage the complete, unchanged archive. Both
+  tools must exit 1 with no stdout. The ordinary JSON cases distinguish a
+  missing object comma, a colon after a top-level string, an unquoted key,
+  and unexpected EOF on empty input. Diagnostics are checked by tool, including
+  location: for the empty file Go CUE reports `1:1`, while Cuestacean reports
+  line 1 column 0. Only the temporary directory prefix is variable in the Go
+  diagnostic. For the `.jsonl` case, Go CUE must report the bad token at `8:12`;
+  Cuestacean's explicit file-format refusal earns `unsupported`, not credit for
+  parsing JSON Lines. A different diagnostic, acceptance, abnormal exit or
+  timeout cannot satisfy that row.
 - `vet_trailing.txtar`: execute the two original `vet schema.cue data.json`
   forms with their unchanged arguments and archive members. Both must fail
   for trailing input in ordinary JSON, not for a schema conflict. JSONL and
@@ -98,8 +110,8 @@ stdin. Each invocation has a five-second timeout and 1 MiB per output file.
   and vet forms.
 
 Every inventoried file gets a row, with explicit subcase rows and a remainder
-row for partially adapted scripts. The v9 baseline requires 24 passes, 6 known
-unsupported cases and 2,000 harness-incompatible rows. Unadapted files have not
+row for partially adapted scripts. The v10 baseline requires 28 passes, 7 known
+unsupported cases and 1,999 harness-incompatible rows. Unadapted files have not
 been expanded into individual Go subtests or script blocks. These are accounting
 counts, not an upstream coverage percentage. For diagnostic characterization,
 unchanged member bytes were separately staged under a `.json` control path to
