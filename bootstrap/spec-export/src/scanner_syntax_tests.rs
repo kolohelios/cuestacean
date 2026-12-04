@@ -233,6 +233,65 @@ fn scanner_demand_keeps_raw_overrides_and_rejects_schema_conflicts() {
 }
 
 #[test]
+fn scanner_demand_checks_dormant_schema_before_materializing() {
+    let schema = source("scanner-schema.cue");
+    let program = source("record-open.cue");
+    for (from, to, reason) in [
+        (
+            "op: \"advanceChar\"",
+            "op: \"advance\"",
+            "overlapping scanner tags",
+        ),
+        (
+            "op: \"advanceChar\"",
+            "op: string",
+            "nonliteral scanner tag",
+        ),
+        (
+            "#ScanAdvanceChar: {op: \"advanceChar\"}",
+            "#ScanAdvanceChar: #ScanAdvanceChar",
+            "cyclic scanner schema head",
+        ),
+        (
+            "count: uint & <=64",
+            "count: uint & <=-1",
+            "scanner scalar constraint",
+        ),
+        (
+            "{op: \"advanceChar\"}",
+            "{op: \"advanceChar\", spare?: [...#ScanStatement]}",
+            "scanner schema field constraint",
+        ),
+        (
+            "{op: \"advanceChar\"}",
+            "{op: \"advanceChar\", label: *\"a\" | string}",
+            "scanner schema field constraint",
+        ),
+        (
+            "{op: \"advanceChar\"}",
+            "{op: \"advanceChar\", op: \"advanceChar\"}",
+            "duplicate scanner schema field",
+        ),
+    ] {
+        assert_eq!(schema.matches(from).count(), 1, "{from}");
+        let mutated = schema.replace(from, to);
+        let doc = parse_pair(&mutated, &program, true, false).expect("mutation must parse");
+        assert_eq!(
+            crate::eval::evaluate_scanner_probe(&doc, 4096),
+            Err(Error::Unsupported(reason)),
+            "{to}"
+        );
+    }
+    // Even an unreferenced definition participates in admission.
+    let extra = format!("{schema}\n#Unused: {{value: 1}}\n");
+    let doc = parse_pair(&extra, &program, true, false).expect("extra definition parses");
+    assert_eq!(
+        crate::eval::evaluate_scanner_probe(&doc, 4096),
+        Err(Error::Unsupported("missing scanner tag"))
+    );
+}
+
+#[test]
 fn scanner_probe_has_distinct_syntax_scope_and_resource_failures() {
     let schema = source("scanner-schema.cue");
     let program = source("record-open.cue");
