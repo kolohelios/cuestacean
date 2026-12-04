@@ -1296,6 +1296,49 @@ def vet_tail_profile(rust, cue):
     print('Packaged scalar-tail oracle, demand, exclusion and shared work evidence verified')
 
 
+def shadowed_predeclared_names(rust, cue):
+    diagnostic = b"use of shadowed predeclared name "
+    schema = Path("shadow.cue")
+    data = Path("shadow.json")
+    data.write_bytes(b'{"int":1,"value":2}')
+    for fields in (("int: 1", "value: int"), ("value: int", "int: 1")):
+        schema.write_text("\n".join(fields) + "\n", encoding="utf-8")
+        for args in (["vet", "-c", str(schema), str(data)], ["vet", str(schema), str(data)]):
+            expect_failure(run(cue, args), b"value: conflicting values 1 and 2", "Go shadowed vet")
+            expect_failure(run(rust, args), b"unsupported vet schema: " + diagnostic + b"int",
+                           "native shadowed vet")
+    for binding, value, name, upstream in (
+        ("int: 1", "value: int & 2", b"int", b"value: conflicting values 1 and 2"),
+        ("len: 7", "value: len([1])", b"len", b"cannot call non-function len"),
+    ):
+        for order in ((binding, value), (value, binding)):
+            source = ("\n".join(order) + "\n").encode()
+            schema.write_bytes(source)
+            for operand in ([str(schema)], ["-"], ["cue:", "-"]):
+                expect_failure(run(cue, ["export", *operand], data=source), upstream, "Go shadowed export")
+                expect_failure(run(rust, ["export", *operand], data=source), b"unsupported " + diagnostic + name,
+                               "native shadowed export")
+
+    # An unsupported but upstream-valid use is not counted as a parity success.
+    source = b"int: 1\nvalue: int & 1\n"
+    export(cue, ["-"], canonical(b'{"int":1,"value":1}'), "Go valid shadowed reference", data=source)
+    expect_failure(run(rust, ["export", "-"], data=source), b"unsupported " + diagnostic + b"int",
+                   "native valid shadowed reference remains unsupported")
+    schema.write_bytes(b"n: 1\nvalue: int\n")
+    data.write_bytes(b'{"n":1,"value":2}')
+    for tool in (rust, cue):
+        result = run(tool, ["vet", "-c", str(schema), str(data)])
+        require((result.returncode, result.stdout, result.stderr) == (0, b"", b""), result)
+        for source, expected in (
+            (b"int: 1\nlen: 7\nvalue: 2\n", b'{"int":1,"len":7,"value":2}'),
+            (b'close({"int":1,"value": int & 2})\n', b'{"int":1,"value":2}'),
+            (b'int: 1\nvalue: "int"\n', b'{"int":1,"value":"int"}'),
+        ):
+            export(tool, ["-"], canonical(expected), "harmless builtin label or token", data=source)
+    schema.unlink()
+    data.unlink()
+
+
 def main():
     rust, cue = map(Path, sys.argv[1:])
     for tool in rust, cue:
@@ -1324,6 +1367,7 @@ def main():
     indexed_selection(rust, cue)
     vet_profile(rust, cue)
     vet_tail_profile(rust, cue)
+    shadowed_predeclared_names(rust, cue)
     for script in ("package_check.py", "scalar_link_check.py", "record_link_check.py"):
         subprocess.run([sys.executable, "-I", "-B", str(fixtures / script),
                         str(rust), str(cue)], check=True, timeout=120)

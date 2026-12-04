@@ -387,6 +387,9 @@ fn decode_fields(fields: &[Value], nodes: &mut usize, parent: &str) -> Result<Ve
 fn schema(source: &str) -> Result<Vec<Field>, Error> {
     let program = parser::parse_vet_fields_file(source, GRAMMAR).map_err(|error| match error {
         parser::Error::Source { .. } | parser::Error::Integer { .. } => Error::InvalidSchema(error),
+        parser::Error::Shadowed { name } => {
+            unsupported(format!("use of shadowed predeclared name {name}"))
+        }
         _ => Error::Setup(error.to_string()),
     })?;
     let fields = program

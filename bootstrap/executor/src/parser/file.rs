@@ -331,6 +331,38 @@ pub(super) struct State {
 #[path = "file_tests.rs"]
 mod tests;
 
+// Ordinary file labels introduce bindings across their whole scope. A built-in
+// AST node in one of their values would silently bypass CUE name resolution.
+// Quoted record labels inside `close` do not introduce the same bindings.
+fn reject_shadowed_builtins(fields: &[Value]) -> Result<(), Error> {
+    fn uses_kind(node: &Value, kind: &str) -> bool {
+        match node {
+            Value::Object(entries) => {
+                entries.get("kind").and_then(Value::as_str) == Some(kind)
+                    || entries.values().any(|child| uses_kind(child, kind))
+            }
+            Value::Array(items) => items.iter().any(|item| uses_kind(item, kind)),
+            _ => false,
+        }
+    }
+
+    for (name, kind) in [
+        ("int", "intType"),
+        ("bool", "boolType"),
+        ("string", "stringType"),
+        ("len", "length"),
+        ("and", "conjunction"),
+        ("close", "recordExpression"),
+    ] {
+        if fields.iter().any(|field| field["name"] == name)
+            && fields.iter().any(|field| uses_kind(&field["value"], kind))
+        {
+            return Err(Error::Shadowed { name });
+        }
+    }
+    Ok(())
+}
+
 enum Scanner {
     Label,
     PackageReference,
@@ -594,6 +626,7 @@ impl Frame<'_, '_> {
                 reason: "unfinished file result",
             });
         }
+        reject_shadowed_builtins(&state.fields)?;
         let constructor = self
             .parser
             .grammar
