@@ -4,8 +4,6 @@
   rustPackage,
   codegenSeed,
   jsonExports,
-  defaultObserver,
-  defaultTrace,
   clearArtifacts,
   loweringNames,
   scannerNames,
@@ -21,18 +19,8 @@ rustPackage.overrideAttrs (old: {
     codegenSeed
   ];
   CUESTACEAN_BOOTSTRAP_JSON = jsonExports;
-  CUESTACEAN_DEFAULT_OBSERVER = "${defaultObserver}/bin/cuestacean-default-observer";
-  CUESTACEAN_DEFAULT_TRACE = "${defaultTrace}/bin/cuestacean-default-trace";
-  preCheck = old.preCheck + ''
-    cargo test --offline --no-default-features --test default_observer
-    cargo test --offline --no-default-features --test default_trace
-    cargo test --offline --no-default-features --test batch_defaults
-    cargo test --offline --no-default-features --test flat_default_sources
-    cargo test --offline --no-default-features --test recursive_default_scheduling
-    cargo test --offline --no-default-features --test default_equality_trace
-    cargo test --offline --no-default-features --test native_coalescing_audit
-  '';
   postPatch = clearArtifacts + ''
+    mkdir -p ../generated
     # Do not leak strict shell options into later stdenv hooks.
     (
       set -euo pipefail

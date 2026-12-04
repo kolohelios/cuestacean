@@ -2,7 +2,6 @@
 {
   pkgs,
   bootstrapRoot,
-  demandPolicies,
 }:
 pkgs.rustPlatform.buildRustPackage {
   pname = "bootstrap-executor";
@@ -16,13 +15,10 @@ pkgs.rustPlatform.buildRustPackage {
     sourceRoot="$sourceRoot/executor"
   '';
   cargoLock.lockFile = bootstrapRoot + "/executor/Cargo.lock";
-  # Test-only provider; seed overrides inherit the native artifact, not its
-  # Go-CUE-dependent verifier. No policy JSON is embedded in seed binaries.
-  CUESTACEAN_DEMAND_POLICIES = demandPolicies;
   nativeCheckInputs = [
     pkgs.rustfmt
     pkgs.clippy
-    # Architecture tests run mandatory pinned upstream probes.
+    # Required upstream probes use the pinned executable.
     pkgs.cue
   ];
   preCheck = ''
@@ -36,12 +32,5 @@ pkgs.rustPlatform.buildRustPackage {
     )
     cargo check --offline --no-default-features --features compiled-lowering --bins
     cargo test --offline --no-default-features --lib
-    cargo test --offline --no-default-features --test solver_spike
-    cargo test --offline --no-default-features --test default_provenance
-    cargo test --offline --no-default-features --test default_readiness
-    cargo test --offline --no-default-features --test demand_policy
-    cargo test --offline --no-default-features --test preference_projection
-    cargo test --offline --no-default-features --test transparent_preferences
-    cargo test --offline --no-default-features --test context_preferences
   '';
 }

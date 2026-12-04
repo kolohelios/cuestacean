@@ -156,7 +156,6 @@
         import ./nix/executor-base.nix {
           inherit pkgs;
           bootstrapRoot = ../../bootstrap;
-          demandPolicies = nativeDemandPolicies pkgs;
         };
 
       inherit
@@ -406,8 +405,6 @@
           rustPackage = rustPackage pkgs;
           codegenSeed = codegenSeed pkgs;
           jsonExports = jsonExports pkgs;
-          defaultObserver = defaultObserver pkgs;
-          defaultTrace = defaultTrace pkgs;
         };
       specExporterFor =
         pkgs:
@@ -1301,6 +1298,14 @@
         in
         {
           bootstrap-executor = executor pkgs;
+          bootstrap-research = import ./nix/executor-research-check.nix {
+            inherit pkgs;
+            bootstrapRoot = ../../bootstrap;
+            executor = executor pkgs;
+            demandPolicies = nativeDemandPolicies pkgs;
+            defaultObserver = defaultObserver pkgs;
+            defaultTrace = defaultTrace pkgs;
+          };
           inherit (cliChecks) upstream-corpus-inventory upstream-conformance cuestacean-cli;
           markdown-links = import ./nix/markdown-links-check.nix {
             inherit pkgs;

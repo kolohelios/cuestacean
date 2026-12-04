@@ -1,18 +1,52 @@
-# The exporter reaches executor builds through explicit outputs, not its source tree.
+# The exporter and research providers reach their consumers through explicit outputs.
 {
   lib,
   bootstrapRoot,
   includeCli ? true,
+  researchOnly ? false,
 }:
-lib.fileset.toSource {
-  root = bootstrapRoot;
-  fileset = lib.fileset.difference (lib.fileset.fileFilter (file: !file.hasExt "md") bootstrapRoot) (
-    lib.fileset.unions (
-      [ (bootstrapRoot + "/spec-export") ]
+let
+  paths = map (path: bootstrapRoot + "/${path}");
+  targets = import ./executor-research-targets.nix;
+  research = lib.fileset.unions (
+    paths (
+      [
+        "spikes"
+        "executor/tests/support/research_oracle.rs"
+      ]
+      ++ map (target: "executor/tests/${target}.rs") targets
+    )
+  );
+  nonMarkdown = lib.fileset.fileFilter (file: !file.hasExt "md") bootstrapRoot;
+  researchInputs = lib.fileset.unions (
+    [ research ]
+    ++ paths [
+      "executor/Cargo.toml"
+      "executor/Cargo.lock"
+      "executor/src"
+      # Used by the shared fresh regeneration hook.
+      "executor/tests/fixtures/codegen-escaped-rules.json"
+    ]
+  );
+  excluded = lib.fileset.unions (
+    [ research ]
+    ++ paths (
+      [
+        "spec-export"
+        "oracles"
+      ]
       ++ lib.optionals (!includeCli) [
-        (bootstrapRoot + "/executor/src/bin/cuestacean.rs")
-        (bootstrapRoot + "/executor/src/bin/cuestacean")
+        "executor/src/bin/cuestacean.rs"
+        "executor/src/bin/cuestacean"
       ]
     )
   );
+in
+lib.fileset.toSource {
+  root = bootstrapRoot;
+  fileset =
+    if researchOnly then
+      lib.fileset.intersection nonMarkdown researchInputs
+    else
+      lib.fileset.difference nonMarkdown excluded;
 }
