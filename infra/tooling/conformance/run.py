@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter
+from dataclasses import dataclass
 from decimal import Decimal
 import importlib.util
 import json
@@ -18,7 +19,7 @@ import tempfile
 CLI = "cmd/cue/cmd/testdata/script/"
 LANG = "cue/testdata/export/"
 LIMIT = 1 << 20
-ADAPTER_VERSION = 9
+ADAPTER_VERSION = 10
 WORK_FILE_OPERANDS = {"${WORK}${/}somefile.cue": "somefile.cue", "${WORK}${/}somefile": "somefile"}
 UNADAPTED = {"file": "harness-incompatible"}
 
@@ -114,6 +115,14 @@ def invoke(binary, operands, files, timeout=5):
             return status, out.read(LIMIT), err.read(LIMIT)
 
 
+@dataclass(frozen=True)
+class Rejection:
+    category: str
+    oracle_pattern: bytes
+    native_pattern: bytes
+    native_gap: str | None = None
+
+
 def compare(result, expected, contract, role):
     status, out, err = result
     if status is None:
@@ -147,9 +156,13 @@ def compare(result, expected, contract, role):
                 rb"\Acuestacean: conflicting value types\n\Z",
             ),
         }
-        diagnostic = patterns[contract][role == "native"]
+        contract = Rejection(contract, *patterns[contract])
+    if isinstance(contract, Rejection):
+        diagnostic = contract.native_pattern if role == "native" else contract.oracle_pattern
         if status != 1 or out or not re.search(diagnostic, err):
-            return "mismatch", f"{role} did not reject with the expected {contract} diagnostic"
+            return "mismatch", f"{role} did not reject with the expected {contract.category} diagnostic"
+        if role == "native" and contract.native_gap:
+            return "unsupported", contract.native_gap
     elif contract == "silent":
         if status or out or err:
             return "mismatch", f"{role} did not vet successfully and silently"
@@ -248,6 +261,8 @@ def cases(path, full_path, native, oracle):
                 result = "error", "upstream filetype fixture or golden could not be loaded"
             yield f"{'reject' if error_contract else 'export'}-{label}", "upstream-assertion+live-oracle", result
         yield from filetype_package_cases(full_path, native, oracle)
+    elif path == CLI + "json_syntax_error.txtar":
+        yield from json_syntax_cases(full_path, native, oracle)
     elif path == CLI + "vet_trailing.txtar":
         for label in ("garbage", "mismatch"):
             operand = f"data-trailing-{label}.json"
@@ -286,6 +301,56 @@ def cases(path, full_path, native, oracle):
         yield "archive", None, ("unsupported", "top-level list schema and data are out of profile")
     else:
         yield "file", None, ("harness-incompatible", "no adapter for this inventory file")
+
+
+def json_syntax_cases(path, native, oracle):
+    # Read-only assertion pairs from Go CUE v0.16.1 (Apache-2.0). The x1 script
+    # uses a loose regex; the live oracle must locate the error in x1.json.
+    specs = (
+        ("missing-object-comma", "x1.json", "x1*.json:4:3", "4:3",
+         b"invalid character '\"' after object key:value pair",
+         b"invalid JSON: expected `,` or `}` at line 4 column 3"),
+        ("trailing-colon", "x2.json", "x2.json:1:6", "1:6",
+         b"invalid character ':' after top-level value",
+         b"invalid JSON: trailing characters at line 1 column 6"),
+        ("bare-key", "x3.json", "x3.json:1:1", "1:1",
+         b"invalid character 'b' looking for beginning of value",
+         b"invalid JSON: expected value at line 1 column 1"),
+        ("empty-input", "x4.json", "x4.json:1:1", "1:1",
+         b"unexpected end of JSON input",
+         b"invalid JSON: EOF while parsing a value at line 1 column 0"),
+        ("malformed-jsonl", "x5.jsonl", "x5.jsonl:8:12", "8:12",
+         b"invalid character ']' looking for beginning of value",
+         b"input must be an explicit .cue/.json file or - for stdin"),
+    )
+    try:
+        script, members = archive(path)
+        directives = [line for line in script.splitlines() if line.strip() and not line.lstrip().startswith(b"#")]
+        expected = [line.encode() for _, operand, assertion, _, _, _ in specs
+                    for line in (f"! exec cue export {operand}", f"stderr '{assertion}'")]
+        if directives != expected or any(spec[1] not in members for spec in specs):
+            raise ValueError("unexpected JSON syntax fixture commands or members")
+    except (OSError, ValueError):
+        for label, *_ in specs:
+            yield f"reject-{label}", None, ("error", "upstream JSON syntax fixture could not be loaded")
+        return
+
+    for label, operand, _, location, oracle_message, native_message in specs:
+        name = operand.encode()
+        # Ignore only the per-invocation work directory prefix. Keep the
+        # filename, error category and source location; require empty stdout.
+        oracle_suffix = name + b'": ' + oracle_message + b":\n    ./" + name + b":" + location.encode() + b"\n"
+        gap = "native export does not infer JSON Lines from a .jsonl operand" if operand == "x5.jsonl" else None
+        contract = Rejection(
+            label,
+            rb'\Ainvalid JSON for file "[^"\r\n]*/work/' + re.escape(oracle_suffix) + rb"\Z",
+            rb"\A" + re.escape(b"cuestacean: " + native_message + b"\n") + rb"\Z",
+            gap,
+        )
+        # These are constant argv lists, not commands parsed from the archive.
+        yield f"reject-{label}", "upstream-assertion+live-oracle", execute(
+            native, oracle, ["export", operand], members, contract=contract,
+        )
 
 
 def filetype_package_cases(path, native, oracle):
