@@ -6,6 +6,8 @@ compatibility verdict.** This review checked release metadata, source bytes,
 fixture discovery and local consumer wiring. Neither CUE executable was run;
 no candidate code, upstream test scripts or builds were run. The
 [v0.16.1 conformance contract](upstream-conformance.md) remains in force.
+The follow-up [isolated candidate CLI](upstream-v0.18-candidate-cli.md) records
+its own build and smoke receipts without promoting the pin.
 
 ## Provenance and the pin boundary
 

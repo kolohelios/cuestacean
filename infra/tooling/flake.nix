@@ -1211,6 +1211,7 @@
         { pkgs, ... }: {
           default = executor pkgs;
           cuestacean = cli pkgs;
+          cue-v018-candidate = import ./nix/cue-v018-candidate.nix { inherit pkgs; };
           exports = jsonExports pkgs;
           spec-export = specExporter pkgs;
           native-ast-atom = nativeAtom pkgs;
