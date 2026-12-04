@@ -14,8 +14,12 @@ pkgs.runCommand "cuestacean-bootstrap-source"
   }
   ''
     set -euo pipefail
+    source_root=${sourceRoot}
+    . ${./bootstrap-source-arithmetic.sh} "$source_root"
+
     printf 'package probe\nimport "encoding/json"\nout: json.Marshal(value)\n' > compact.cue
-    for source in ${sourceRoot}/valid/*.cue; do
+    for source in "$source_root"/valid/*.cue; do
+      if arithmetic_fixture_checked "$source"; then continue; fi
       cue export "$source" --out json > expected
       # CUE can spell integer zero as -0; i64 output is canonical 0.
       # Normalize only that spelling, without rounding any integers.
@@ -45,7 +49,8 @@ pkgs.runCommand "cuestacean-bootstrap-source"
         *) diff -u expected actual ;;
       esac
     done
-    for source in ${sourceRoot}/conflicts/*.cue ${sourceRoot}/incomplete/*.cue; do
+    for source in "$source_root"/conflicts/*.cue "$source_root"/incomplete/*.cue; do
+      if arithmetic_fixture_checked "$source"; then continue; fi
       if cue export "$source" --out json > expected 2> cue-error; then
         echo "Expected upstream export failure: $source" >&2
         exit 1
@@ -60,12 +65,14 @@ pkgs.runCommand "cuestacean-bootstrap-source"
       test -s error
     done
     # These selected domain/syntax rejections must also fail upstream.
-    for source in ${sourceRoot}/rejected/ordering-{boolean,mixed}.cue ${sourceRoot}/rejected/logic-{left,selected,eager,or-eager}.cue ${sourceRoot}/rejected/call-{domain,arity,empty,name-newline}.cue ${sourceRoot}/rejected/list-index-{range,negative,type,close}.cue ${sourceRoot}/rejected/slice-{range,domain,stride}.cue ${sourceRoot}/rejected/conjunction-{domain,close}.cue ${sourceRoot}/rejected/bounds-exclusive-domain.cue ${sourceRoot}/rejected/not-integer.cue ${sourceRoot}/rejected/null-conflict.cue ${sourceRoot}/rejected/radix-uppercase-{binary,octal}.cue; do
+    for source in "$source_root"/rejected/ordering-{boolean,mixed}.cue "$source_root"/rejected/logic-{left,selected,eager,or-eager}.cue "$source_root"/rejected/call-{domain,arity,empty,name-newline}.cue "$source_root"/rejected/list-index-{range,negative,type,close}.cue "$source_root"/rejected/slice-{range,domain,stride}.cue "$source_root"/rejected/conjunction-{domain,close}.cue "$source_root"/rejected/bounds-exclusive-domain.cue "$source_root"/rejected/not-integer.cue "$source_root"/rejected/null-conflict.cue "$source_root"/rejected/radix-uppercase-{binary,octal}.cue; do
+      if arithmetic_fixture_checked "$source"; then continue; fi
       if cue export "$source" --out json > expected 2> cue-error; then exit 1; fi
       test ! -s expected
       test -s cue-error
     done
-    for source in ${sourceRoot}/rejected/*.cue; do
+    for source in "$source_root"/rejected/*.cue; do
+      if arithmetic_fixture_checked "$source"; then continue; fi
       if bootstrap-source "$source" > actual 2> error; then
         echo "Expected rejection: $source" >&2
         exit 1

@@ -270,13 +270,35 @@ operands; both tools must also reject these scalar exports.
 
 Rust tests cover source execution, the existing nested AST, grammar-controlled
 associativity, precedence and constructors, grammar validation, resource limits,
-and CLI failures. The Nix `bootstrap-source` check compares every `valid/*.cue` result
-against pinned upstream `cue export`: only the exact scalar spelling `-0` is
-canonicalized to `0`, since both denote integer zero. All boolean and nonzero decimal output
-remains byte-exact, without a floating-point JSON formatter. It
-also requires both upstream CUE and the bootstrap tool to reject `conflicts/`
-and `incomplete/` fixtures with no result. Conflict messages and exit-code numbers need not match.
+and CLI failures. The Nix `bootstrap-source` check compares all `valid/*.cue`
+results with pinned upstream `cue export`. For numeric scalars it canonicalizes
+only Go's integer `-0` to `0`; other numeric and boolean output is byte-exact,
+without a floating-point JSON formatter. The check also requires both tools to
+reject `conflicts/` and `incomplete/` with empty stdout. Outside the arithmetic
+pairs below, failure status numbers and diagnostic text need not match.
 Existing interpreter, generated JSON CLI, and code-generation checks remain.
+
+The [arithmetic pair ledger](../../infra/tooling/nix/bootstrap-source-arithmetic.sh)
+keeps native `div`/`mod`/`quo`/`rem` fixtures in infix form. Go CUE v0.17 removed
+those infix operators, so the oracle reads separately authored function-form
+expressions. The ledger pins exact integers on both sides, including sign,
+precedence, left association, nested calls and i64 extrema. For failures it
+checks exact exit statuses, empty stdout, the native diagnostic and the Go
+semantic diagnostic line; a parser error is not an arithmetic failure. Add a
+pair when adding an infix fixture to the comparison, rather than rewriting
+source or sending the infix expression to Go.
+
+The two `MIN` with `-1` quotient probes deliberately differ: Go succeeds with
+`9223372036854775808`, while native reports overflow. The matching remainder
+probes still succeed with zero. Other native-only rejections, including `/`
+admission and malformed word operators, are not arithmetic parity claims.
+
+The [v0.18.0 candidate CLI](../../docs/upstream-v0.18-candidate-cli.md) agreed on
+status and values for all 29 pairs in a focused probe. The six division-by-zero
+cases now start with `error in call to NAME: division by zero:`; the probe
+checked those exact candidate messages separately. The required ledger still
+checks the v0.16.1 messages. Reconcile that diagnostic change at pin promotion,
+not by accepting either version's output indiscriminately.
 
 Build grammar data from the repository root:
 
