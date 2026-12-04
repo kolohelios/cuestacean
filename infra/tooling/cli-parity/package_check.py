@@ -1,5 +1,6 @@
 """Exercise package loading and source-scope admission through both public CLIs."""
 
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -8,18 +9,31 @@ import sys
 import tempfile
 
 
-def check(rust, cue):
+GO_EXPORT = b'{\n    "name": "museum",\n    "nights": 2,\n    "cost": 30000\n}\n'
+NATIVE_EXPORT = b'{"cost":30000,"name":"museum","nights":2}\n'
+
+
+def require(ok, result):
+    if not ok:
+        raise ValueError(result)
+
+
+def write_language(root, version):
+    (root / "cue.mod/module.cue").write_text(
+        f'module: "example.org/package-probe@v0"\nlanguage: version: "{version}"\n',
+        encoding="utf-8",
+    )
+
+
+@contextmanager
+def trip_fixture(*tools):
+    for tool in map(Path, tools):
+        require(tool.is_absolute() and tool.is_file() and os.access(tool, os.R_OK | os.X_OK),
+                f"expected an absolute path to a readable executable: {tool}")
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
         (root / "home").mkdir()
         (root / "cue.mod").mkdir()
-        def language(version):
-            (root / "cue.mod/module.cue").write_text(
-                f'module: "example.org/package-probe@v0"\nlanguage: version: "{version}"\n',
-                encoding="utf-8",
-            )
-
-        language("v0.14.0")
         package = root / "trip"
         package.mkdir()
         (package / "b.cue").write_text('package trip\nnights: 2\ncost: 15000 * 2\n', encoding="utf-8")
@@ -31,10 +45,66 @@ def check(rust, cue):
             return subprocess.run([tool, *args], cwd=cwd, env=env, capture_output=True,
                                   stdin=subprocess.DEVNULL, timeout=10, check=False)
 
-        def require(ok, result):
-            if not ok:
-                raise ValueError(result)
+        yield root, package, run
 
+
+def check_go_version(run, root, cue, *, executable, language):
+    proc = run(cue, root, "version")
+    lines = proc.stdout.splitlines()
+    expected = [f"cue version {executable}".encode(), f"CUE language version {language}".encode()]
+    reported = [line for line in lines if line.startswith((b"cue version ", b"CUE language version "))]
+    require(proc.returncode == 0 and not proc.stderr and lines[:1] == expected[:1]
+            and reported == expected, ("unexpected Go CUE version/setup", expected, proc))
+
+
+def check_language_rows(run, root, tool, export_stdout, rows):
+    for version, category in rows:
+        write_language(root, version)
+        for args in (("export", "./trip"), ("vet", "-c", "./trip")):
+            proc = run(tool, root, *args)
+            if category is None:
+                stdout = export_stdout if args[0] == "export" else b""
+                ok = (proc.returncode, proc.stdout, proc.stderr) == (0, stdout, b"")
+            else:
+                # Native prefixes the module diagnostic with a path and byte offset.
+                lines = proc.stderr.splitlines()
+                ok = (proc.returncode == 1 and not proc.stdout and len(lines) == 1
+                      and (lines[0] == category or lines[0].endswith(b": " + category)))
+            require(ok, ("module language", version, category, proc))
+
+
+def go_too_new(version, ceiling):
+    return (f'language version "{version}" declared in module.cue is too new '
+            f'for current language version "{ceiling}"').encode()
+
+
+def check_native_language(run, root, rust):
+    # These expectations are independent of the Go executable and its ceiling.
+    check_language_rows(run, root, rust, NATIVE_EXPORT, (
+        ("v0.14.0", None),
+        ("v0.16.1", None),
+        *((version, (f"unsupported module language version {version}; "
+                     "maximum supported is v0.16.1").encode())
+          for version in ("v0.16.2", "v0.17.0", "v0.18.0", "v0.18.1")),
+        ("v0.016.1", b"expected canonical language vX.Y.Z"),
+    ))
+
+
+def check_reviewed_go_language(run, root, cue):
+    check_go_version(run, root, cue, executable="(devel)", language="v0.16.1")
+    check_language_rows(run, root, cue, GO_EXPORT, (
+        ("v0.14.0", None),
+        ("v0.16.1", None),
+        *((version, go_too_new(version, "v0.16.1"))
+          for version in ("v0.16.2", "v0.17.0", "v0.18.0", "v0.18.1")),
+    ))
+
+
+def check(rust, cue):
+    with trip_fixture(rust, cue) as (root, package, run):
+        check_reviewed_go_language(run, root, cue)
+        check_native_language(run, root, rust)
+        write_language(root, "v0.14.0")
         expected = {"name": "museum", "nights": 2, "cost": 30000}
         for tool in (rust, cue):
             for cwd, target in ((root, ("./trip",)), (package, ())):
@@ -45,27 +115,6 @@ def check(rust, cue):
             for cwd, args in ((root, ("vet", "-c", "./trip")), (package, ("vet",))):
                 proc = run(tool, cwd, *args)
                 require((proc.returncode, proc.stdout, proc.stderr) == (0, b"", b""), proc)
-
-        for version in ("v0.16.1", "v0.16.2", "v0.17.0"):
-            language(version)
-            for tool in (rust, cue):
-                for args in (("export", "./trip"), ("vet", "-c", "./trip")):
-                    proc = run(tool, root, *args)
-                    if version == "v0.16.1":
-                        require(proc.returncode == 0 and not proc.stderr, proc)
-                        require(json.loads(proc.stdout) == expected if args[0] == "export"
-                                else not proc.stdout, proc)
-                    else:
-                        marker = (b"maximum supported is v0.16.1" if tool == rust
-                                  else b"too new")
-                        require(proc.returncode != 0 and not proc.stdout and
-                                version.encode() in proc.stderr and marker in proc.stderr, proc)
-        language("v0.016.1")
-        for args in (("export", "./trip"), ("vet", "-c", "./trip")):
-            proc = run(rust, root, *args)
-            require(proc.returncode != 0 and not proc.stdout and
-                    b"expected canonical language vX.Y.Z" in proc.stderr, proc)
-        language("v0.14.0")
 
         package_invocations = (
             (root, ("export", "./trip"), ("vet", "-c", "./trip")),

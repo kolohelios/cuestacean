@@ -116,7 +116,9 @@ package definitions are unsupported; `list` is limited to the documented
 Header-only siblings contribute no fields. The combined program uses the same
 64-node parser allowance across all files, including inserted conjunctions, and admits at most
 63 field declarations before assembly. Failure produces no JSON; successful
-package `vet` is silent.
+package `vet` is silent. The native module-language ceiling is `v0.16.1`,
+independent of the Go oracle. Admitting a module version does not imply support
+for all syntax or semantics of that version.
 
 Package export and vet reject shadowed uses of `int`, `bool`, `string`, `len`,
 `and`, and `close` before evaluation ([#481](https://github.com/kolohelios/cuestacean/issues/481)).
@@ -131,6 +133,40 @@ file.
 An enclosing bare record label that hides an import alias also blocks its
 qualified use. Linking does not rebind names across source scopes. These
 are unsupported-use diagnostics, not general reference resolution.
+
+### Module-language admission matrix (#401)
+
+The required package check exercises native admission and the reviewed Go CUE
+v0.16.1 oracle separately. It does not use the
+[packaged Go CUE v0.18.0 candidate](upstream-v0.18-candidate-cli.md). To compare
+all three using already realized artifacts, run from the repository root with
+absolute paths to the respective executables:
+
+```sh
+python3 -I -B infra/tooling/cli-parity/module_language_check.py \
+  "$NATIVE_CLI" "$REVIEWED_CUE" "$CANDIDATE_CUE"
+```
+
+The standalone probe changes only `language.version` in an import-free local
+module and runs both `export ./trip` and `vet -c ./trip` for each row:
+
+| Module version | Native | Reviewed Go v0.16.1 | Candidate Go v0.18.0 |
+| --- | --- | --- | --- |
+| `v0.14.0`, `v0.16.1` | Accept | Accept | Accept |
+| `v0.16.2`, `v0.17.0`, `v0.18.0` | Native ceiling | Too new | Accept |
+| `v0.18.1` | Native ceiling | Too new | Too new |
+| `v0.016.1` | Noncanonical version | Not probed | Not probed |
+
+Every acceptance requires status 0, exact engine-specific JSON bytes on export,
+silent vet, and empty stderr. Every rejection requires status 1, empty stdout,
+and the corresponding module-language diagnostic. Each invocation has a
+10-second timeout, stdin from `/dev/null`, and no inherited environment: a
+temporary `HOME`, unusable `PATH`, and `CUE_REGISTRY=none` are set explicitly. The Go
+roles require successful version readback: the reviewed Nix CLI reports
+`(devel)` with language `v0.16.1`; the candidate reports `v0.18.0` for both.
+Version readback guards against mixing roles; artifact provenance still comes
+from the Nix pins. This is admission evidence only, not a pin change or a claim
+of parity at newer language versions.
 
 ## Vet schemas
 
@@ -194,8 +230,9 @@ lists and unused tails incur no additional charge.
 
 ## Output and failures
 
-Successful exports terminate with a newline. The check compares representative
-scalars byte-for-byte and compares lists and records as JSON values, not by
-indentation or field order. Invalid arguments or input, conflicts, and incomplete
+Successful exports terminate with a newline. General parity checks compare
+representative scalars byte-for-byte and lists and records as JSON values, not
+by indentation or field order. The module-language matrix checks bytes for its
+fixed fixture. Invalid arguments or input, conflicts, and incomplete
 results return status 1, no stdout, and a diagnostic on stderr. Diagnostic
 wording need not match Go CUE. Unsupported features never fall back to Go CUE.
