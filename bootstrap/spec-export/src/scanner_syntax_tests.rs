@@ -124,6 +124,115 @@ fn whole_scanner_pairs_keep_unresolved_schema_constraints() {
 }
 
 #[test]
+fn scanner_demand_reaches_original_programs() {
+    use serde_json::json;
+    let schema = source("scanner-schema.cue");
+    for (name, byte, then, otherwise) in [
+        (
+            "group-open",
+            40,
+            json!([{"op":"setFlag","value":true},{"op":"advance"}]),
+            json!([]),
+        ),
+        (
+            "list-open",
+            91,
+            json!([{"op":"setFlag","value":true},{"op":"advance"}]),
+            json!([]),
+        ),
+        (
+            "list-close",
+            93,
+            json!([{"op":"setFlag","value":true},{"op":"advance"}]),
+            json!([]),
+        ),
+        (
+            "record-open",
+            123,
+            json!([{"op":"advance"}]),
+            json!([{"op":"reject","reason":"expected opening brace"}]),
+        ),
+        (
+            "record-close",
+            125,
+            json!([{"op":"advance"},{"op":"setFlag","value":true}]),
+            json!([]),
+        ),
+    ] {
+        let program = source(&format!("{name}.cue"));
+        for doc in [
+            parse_pair(&schema, &program, true, false),
+            parse_pair(&program, &schema, false, true),
+        ] {
+            let doc = doc.expect("original pair");
+            let expected = json!({"formatVersion":1,"body":[{"op":"if","condition":{"op":"byteIn","bytes":[byte]},"then":then,"else":otherwise}]});
+            assert_eq!(
+                crate::eval::evaluate_scanner_probe(&doc, 4096),
+                Ok(expected),
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn scanner_demand_keeps_raw_overrides_and_rejects_schema_conflicts() {
+    use serde_json::json;
+    let schema = source("scanner-schema.cue");
+    let program = |condition: &str, fields: &str| {
+        format!(
+            "package bootstrap\n#ScanProgram & {{body: [{{op: \"if\", condition: {condition}, then: [{{op: \"advance\"}}]{fields}}}]}}"
+        )
+    };
+    let demand = |schema: &str, program: &str, work| {
+        let doc = parse_pair(schema, program, true, false)?;
+        crate::eval::evaluate_scanner_probe(&doc, work)
+    };
+    let condition = r#"{op: "byteIn", ahead: 64, bytes: [0, 127]}"#;
+    for (fields, expected) in [
+        ("", json!([])),
+        (", else: []", json!([])),
+        (
+            r#", else: [{op: "setFlag", value: false}]"#,
+            json!([{"op":"setFlag","value":false}]),
+        ),
+    ] {
+        assert_eq!(
+            demand(&schema, &program(condition, fields), 4096),
+            Ok(json!({
+                "formatVersion": 1, "body": [{"op":"if", "condition":{"op":"byteIn","ahead":64,"bytes":[0,127]},
+                "then":[{"op":"advance"}], "else":expected}]
+            }))
+        );
+    }
+    for (condition, fields) in [
+        (r#"{op: "byteIn", ahead: 65, bytes: [1]}"#, ""),
+        (r#"{op: "byteIn", bytes: [128]}"#, ""),
+        (r#"{op: "byteIn", bytes: [-1]}"#, ""),
+        (r#"{op: "byteIn", bytes: []}"#, ""),
+        (r#"{op: "charIn", characters: ["ab"]}"#, ""),
+        (condition, ", surprise: true"),
+        (condition, r#", else: [{op: "reject", reason: ""}]"#),
+    ] {
+        assert_eq!(
+            demand(&schema, &program(condition, fields), 4096),
+            Err(Error::Conflict),
+            "{condition} {fields}"
+        );
+    }
+    let contextual = program(condition, "");
+    let tightened = schema.replacen("<=127", "<=126", 2);
+    assert_eq!(demand(&tightened, &contextual, 4096), Err(Error::Conflict));
+    assert!(matches!(
+        demand(&schema, &contextual, 32),
+        Err(Error::Limit(_))
+    ));
+    assert!(
+        matches!(demand("package bootstrap\n", &contextual, 4096), Err(Error::Unknown(name)) if name == "#ScanProgram")
+    );
+}
+
+#[test]
 fn scanner_probe_has_distinct_syntax_scope_and_resource_failures() {
     let schema = source("scanner-schema.cue");
     let program = source("record-open.cue");
