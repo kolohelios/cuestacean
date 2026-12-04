@@ -3,19 +3,15 @@
 mod batch_defaults;
 #[path = "../../spikes/recursive_default_scheduling.rs"]
 mod recursive_default_scheduling;
+#[path = "support/research_oracle.rs"]
+mod research_oracle;
 use Mode::{Default as D, Maybe as M, Not as N};
 use batch_defaults::{
     Append, Body, Comparison, Error, Leaf, Mode, Occurrence, Trial, execute, execute_audited,
 };
 use recursive_default_scheduling::{Alternative, Batch, Expr};
+use research_oracle::Scratch;
 use serde_json::{Value, json};
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::PathBuf,
-    process::Command,
-    sync::atomic::{AtomicUsize, Ordering},
-};
 fn leaf(value: i64, mode: Mode) -> Leaf {
     Leaf { value, mode }
 }
@@ -302,57 +298,28 @@ fn go_projection(phase: &Value) -> Value {
         json!({"candidate":e["candidate"],"index":e["index"],"coalesced":e["kind"]!="insert","comparisons":e["comparisons"].as_array().expect("comparison vector").iter().map(|c|json!({"index":c["index"],"existing":c["existing"],"accepted":c["accepted"]})).collect::<Vec<_>>()})
     }).collect())
 }
-struct Files(PathBuf);
-impl Files {
-    fn new(source: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let p = std::env::temp_dir().join(format!(
-            "cuestacean-native-audit-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&p).expect("exclusive scratch");
-        fs::write(p.join("probe.cue"), format!("probe: {source}\n")).expect("authored source");
-        Self(p)
-    }
-    fn trace(&self) -> Value {
-        let p = PathBuf::from(
-            std::env::var_os("CUESTACEAN_DEFAULT_TRACE").expect("mandatory provider"),
-        );
-        assert!(p.is_absolute());
-        let m = fs::metadata(&p).expect("provider metadata");
-        assert!(m.is_file() && m.permissions().mode() & 0o111 != 0);
-        fs::File::open(&p).expect("readable provider");
-        let run = || {
-            Command::new(&p)
-                .args(["trace-equality", "probe.cue", "probe"])
-                .current_dir(&self.0)
-                .env_clear()
-                .env("PATH", "/unusable")
-                .env("HOME", &self.0)
-                .output()
-                .expect("no fallback")
-        };
-        let out = run();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert!(out.stderr.is_empty() && out.stdout.len() <= 65536 && out.stdout.ends_with(b"\n"));
-        let again = run();
-        assert!(again.status.success() && again.stderr.is_empty());
-        assert_eq!(again.stdout, out.stdout);
-        let result: Value = serde_json::from_slice(&out.stdout).expect("v4 JSON");
-        assert_eq!(result["formatVersion"], 4);
-        assert_eq!(result["mode"], "trace-equality");
-        result
-    }
-}
-impl Drop for Files {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).expect("owned cleanup");
-    }
+fn trace(source: &str) -> Value {
+    let scratch = Scratch::new("native-audit", source);
+    let run = || {
+        scratch.run(
+            "CUESTACEAN_DEFAULT_TRACE",
+            &["trace-equality", "probe.cue", "probe"],
+        )
+    };
+    let out = run();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty() && out.stdout.len() <= 65536 && out.stdout.ends_with(b"\n"));
+    let again = run();
+    assert!(again.status.success() && again.stderr.is_empty());
+    assert_eq!(again.stdout, out.stdout);
+    let result: Value = serde_json::from_slice(&out.stdout).expect("v4 JSON");
+    assert_eq!(result["formatVersion"], 4);
+    assert_eq!(result["mode"], "trace-equality");
+    result
 }
 fn source_compare(ir: Expr, source: &str) -> Value {
     // Separate native evidence invocations, all BEFORE Go, with aggregate work.
@@ -381,7 +348,7 @@ fn source_compare(ir: Expr, source: &str) -> Value {
     }
     assert!(charged <= 4096);
     assert_eq!(ir, saved);
-    let trace = Files::new(source).trace();
+    let trace = trace(source);
     let batches = trace["batches"].as_array().expect("batches");
     assert_eq!(batches.len(), expected.len());
     for ((got, want), batch) in batches.iter().zip(expected).zip(&constructed.batches) {
