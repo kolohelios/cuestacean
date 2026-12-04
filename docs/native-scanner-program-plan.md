@@ -65,9 +65,18 @@ schema bound. The empty-list preference is selected at the individual field
 demand, not stored as selected input data. The ordinary exporter does not
 select this entry.
 
-Before exposing a constructor, finish whole-schema admission for dormant
-branches and relate shallow tag evidence to the existing expansion path
-without erasing closure groups. The prototype still uses bounded trial
+The test entry checks every definition before demand, including unused
+ones. It admits records, typed lists, the scanner scalar constraints and
+optional scalar fields; checks literal tag sets for overlap; and rejects
+cycles in union heads that follow aliases without crossing a data boundary.
+Recursive references under fields and typed lists are not unfolded during
+admission. The check uses the same work allowance as demand. Negative tests
+mutate dormant definitions, so a good demanded branch cannot hide an invalid
+schema shape.
+
+Before exposing a constructor, relate shallow tag evidence to the existing
+expansion path without erasing closure groups and enforce the exact delimiter
+PROGRAM profile at the entry point. The prototype still uses bounded trial
 alternatives; it does not establish the production dispatch or error contract.
 
 ## Routing and delivery gates

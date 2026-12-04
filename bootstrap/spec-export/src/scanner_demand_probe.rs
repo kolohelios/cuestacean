@@ -1,7 +1,7 @@
 //! Experimental demand profile. No public exporter or seed route selects it.
 use super::*;
 
-impl Evaluator<'_> {
+impl<'a> Evaluator<'a> {
     fn empty_else(&self, id: Id) -> Option<(Id, Id, Id)> {
         let Expr::Or(mark, open) = self.doc.nodes[id] else {
             return None;
@@ -43,41 +43,156 @@ impl Evaluator<'_> {
                 _ => return Err(Error::Unsupported("literal scanner program required")),
             }
         }
-        let mut admitted_marks = BTreeSet::new();
-        for node in &self.doc.nodes {
-            self.step(1)?;
-            match node {
-                Expr::Struct(fields) => {
-                    for (label, child) in fields {
-                        self.step(1)?;
-                        if label == "else"
-                            && let Some((mark, _, _)) = self.empty_else(*child)
-                        {
-                            admitted_marks.insert(mark);
-                        }
-                    }
-                }
-                Expr::List(..)
-                | Expr::Ref(_)
-                | Expr::Literal(_)
-                | Expr::Type(_)
-                | Expr::And(..)
-                | Expr::Or(..)
-                | Expr::Optional(_)
-                | Expr::UpperBound(_)
-                | Expr::SingleScalarPattern
-                | Expr::NotEqual(_)
-                | Expr::Marked(_) => {}
-                _ => return Err(Error::Unsupported("scanner schema syntax")),
-            }
+        if self.doc.lets != 0 {
+            return Err(Error::Unsupported("scanner schema declarations"));
         }
-        for (id, node) in self.doc.nodes.iter().enumerate() {
+        // Every definition is checked, not just branches reached by this input.
+        // References in fields/lists cross a data boundary and are not unfolded.
+        // Only shallow union heads follow references without consuming data.
+        for (name, &id) in &self.doc.definitions {
             self.step(1)?;
-            if matches!(node, Expr::Marked(_)) && !admitted_marks.contains(&id) {
-                return Err(Error::Unsupported("scanner else preference only"));
+            if matches!(self.doc.nodes[id], Expr::Struct(_)) {
+                let mut tags = BTreeSet::new();
+                self.schema_record(id, (name != "#ScanProgram").then_some(&mut tags))?;
+            } else if name != "#ScanProgram" {
+                self.schema_alternatives(id, &mut BTreeSet::new(), &mut BTreeSet::new())?;
+            } else {
+                return Err(Error::Unsupported("scanner root schema must be a record"));
             }
         }
         Ok(())
+    }
+
+    fn schema_alternatives(
+        &mut self,
+        id: Id,
+        active: &mut BTreeSet<Id>,
+        tags: &mut BTreeSet<&'a str>,
+    ) -> Result<(), Error> {
+        self.step(1)?;
+        if active.len() == 32 {
+            return Err(Error::Limit("scanner schema head depth"));
+        }
+        if !active.insert(id) {
+            return Err(Error::Unsupported("cyclic scanner schema head"));
+        }
+        match &self.doc.nodes[id] {
+            Expr::Ref(name) => {
+                self.schema_alternatives(self.doc.definitions[name], active, tags)?
+            }
+            Expr::Or(a, b) => {
+                self.schema_alternatives(*a, active, tags)?;
+                self.schema_alternatives(*b, active, tags)?;
+            }
+            Expr::Struct(_) => self.schema_record(id, Some(tags))?,
+            _ => {
+                return Err(Error::Unsupported(
+                    "scanner alternatives require tagged records",
+                ));
+            }
+        }
+        active.remove(&id);
+        Ok(())
+    }
+
+    fn schema_tags(&mut self, id: Id, tags: &mut BTreeSet<&'a str>) -> Result<(), Error> {
+        self.step(1)?;
+        match &self.doc.nodes[id] {
+            Expr::Or(a, b) => {
+                self.schema_tags(*a, tags)?;
+                self.schema_tags(*b, tags)
+            }
+            Expr::Literal(Value::String(tag)) if !tag.is_empty() => {
+                if tags.insert(tag) {
+                    Ok(())
+                } else {
+                    Err(Error::Unsupported("overlapping scanner tags"))
+                }
+            }
+            _ => Err(Error::Unsupported("nonliteral scanner tag")),
+        }
+    }
+
+    fn schema_record(
+        &mut self,
+        id: Id,
+        mut tags: Option<&mut BTreeSet<&'a str>>,
+    ) -> Result<(), Error> {
+        self.step(1)?;
+        let Expr::Struct(fields) = &self.doc.nodes[id] else {
+            return Err(Error::Unsupported("scanner schema record"));
+        };
+        let mut names = BTreeSet::new();
+        let mut saw_tag = false;
+        for (name, field) in fields {
+            let name = name.as_str();
+            let field = *field;
+            self.step(1)?;
+            if !names.insert(name) {
+                return Err(Error::Unsupported("duplicate scanner schema field"));
+            }
+            if name == "op"
+                && let Some(tags) = tags.as_deref_mut()
+            {
+                self.schema_tags(field, tags)?;
+                saw_tag = true;
+                continue;
+            }
+            if name == "else"
+                && tags.is_some()
+                && let Some((_, _, open)) = self.empty_else(field)
+            {
+                self.schema_field(open)?;
+                continue;
+            }
+            if let Expr::Optional(child) = self.doc.nodes[field] {
+                self.schema_scalar(child)?;
+            } else {
+                self.schema_field(field)?;
+            }
+        }
+        if tags.is_some() && !saw_tag {
+            return Err(Error::Unsupported("missing scanner tag"));
+        }
+        Ok(())
+    }
+
+    fn schema_field(&mut self, id: Id) -> Result<(), Error> {
+        self.step(1)?;
+        match &self.doc.nodes[id] {
+            Expr::Ref(_) => Ok(()),
+            Expr::List(prefix, Some(tail)) => {
+                for &item in prefix.iter().chain([tail]) {
+                    if !matches!(self.doc.nodes[item], Expr::Ref(_)) {
+                        self.schema_scalar(item)?;
+                    } else {
+                        self.step(1)?;
+                    }
+                }
+                Ok(())
+            }
+            _ => self.schema_scalar(id),
+        }
+    }
+
+    fn schema_scalar(&mut self, id: Id) -> Result<(), Error> {
+        self.step(1)?;
+        match &self.doc.nodes[id] {
+            Expr::Literal(value) => {
+                Self::literal_type(value)?;
+                Ok(())
+            }
+            Expr::Type(_) => Ok(()),
+            Expr::And(a, b) => match (&self.doc.nodes[*a], &self.doc.nodes[*b]) {
+                (Expr::Type(Type::Uint), Expr::UpperBound(n)) if *n >= 0 => self.step(2),
+                (Expr::Type(Type::String), Expr::NotEqual(Value::String(s))) if s.is_empty() => {
+                    self.step(2)
+                }
+                (Expr::Type(Type::String), Expr::SingleScalarPattern) => self.step(2),
+                _ => Err(Error::Unsupported("scanner scalar constraint")),
+            },
+            _ => Err(Error::Unsupported("scanner schema field constraint")),
+        }
     }
 
     pub(super) fn scanner_else(&mut self, mut terms: Vec<Term>) -> Result<Vec<Term>, Error> {
