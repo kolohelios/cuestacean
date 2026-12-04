@@ -395,6 +395,34 @@ There are no generated shell files to exclude. Shell bodies embedded in Nix and
 workflow YAML are not standalone shell files; extracted `.sh` helpers enter
 coverage as soon as they are tracked, without editing an allowlist.
 
+### Provider unit tests
+
+Run the sandboxed [slice-lower provider Bats suite](slice-lower-provider.bats)
+from the repository root, without building the executor:
+
+```sh
+system=$(nix eval --impure --raw --expr builtins.currentSystem)
+nix build --no-link "path:$PWD?dir=infra/tooling#checks.$system.slice-lower-provider-bats"
+```
+
+The check is part of `nix flake check` in required validation. It uses pinned
+Bats (also in the developer shell), CUE and jq, with fixtures and scratch files
+created per test. Extend Bats for shell routing, quoting and failure handling;
+keep PROGRAM comparisons, producer/closure proofs and runtime behavior in
+integration checks such as `native-slice-lower`.
+
+[`slice-lower-provider.sh`](slice-lower-provider.sh) is sourced in Bash with
+`cue` and `jq` wrappers supplied by the caller. Call
+`slice_lower_provider FIXTURE NATIVE_JSON RAW_OWNER` with a private, writable
+`TMPDIR`; calls in one shell are serial. `slice-control` imports the selected
+JSON; `tests/valid/slice-control-lower-one` and `tests/valid/slice-control-tail`
+validate the raw CUE owner in isolation and retain its original path. Success
+returns 0 and sets `slice_provider` to the validated path; unrelated fixtures
+return 0 with an empty slot. Wrong arity, validation and tool failures return 1
+without publishing a path. Read `slice_provider` only after success: files
+such as `candidate.json` and `provider.cue` under `TMPDIR/slice-lower.N` are
+scratch and may remain after failure. The caller owns cleanup.
+
 ## Default research artifacts and oracles
 
 [`nix/demand-policies.nix`](nix/demand-policies.nix) owns the six-file source

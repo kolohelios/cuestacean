@@ -35,6 +35,7 @@
     packages = [
       pkgs.cue
       pkgs.jq
+      pkgs.bats
       pkgs.python3
       pkgs.time
       pkgs.rustc
