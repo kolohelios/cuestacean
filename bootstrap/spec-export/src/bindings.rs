@@ -31,7 +31,7 @@ pub(crate) fn resolve(
     doc: &mut Document,
     scopes: &[Scope],
     bindings: &[Binding],
-    #[cfg(test)] scanner: bool,
+    scanner: bool,
 ) -> Result<(), Error> {
     // Check both directions, including fields declared after an alias or in a
     // descendant scope. Quoted labels were deliberately not collected here.
@@ -99,7 +99,6 @@ pub(crate) fn resolve(
                         "string" => Expr::Type(Type::String),
                         "int" => Expr::Type(Type::Int),
                         "bool" => Expr::Type(Type::Bool),
-                        #[cfg(test)]
                         "uint" if scanner => Expr::Type(Type::Uint),
                         "bytes" | "number" | "float" | "uint" | "int8" | "int16" | "int32"
                         | "int64" | "uint8" | "uint16" | "uint32" | "uint64" => {
@@ -133,7 +132,6 @@ fn reject_cycles(doc: &Document) -> Result<(), Error> {
     for (id, node) in doc.nodes.iter().enumerate() {
         match node {
             Expr::Binding(body) | Expr::Marked(body) => edges[id].push(*body),
-            #[cfg(test)]
             Expr::Optional(body) => edges[id].push(*body),
             Expr::Comprehension { source, .. } => edges[id].push(*source),
             Expr::Ref(name)

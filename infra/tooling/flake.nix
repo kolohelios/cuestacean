@@ -111,6 +111,13 @@
           rightOperand = nativeInstructionRightOperand pkgs;
           unaryTables = nativeInstructionUnaryTables pkgs;
         };
+      delimiterPrograms =
+        pkgs:
+        import ./nix/delimiter-scanner-programs.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          exporter = specExporter pkgs;
+        };
       makeJsonExports =
         pkgs:
         import ./nix/bootstrap-exports.nix {
@@ -135,6 +142,7 @@
           metaPolicy = nativeMetaLoweringPolicy pkgs;
           astPolicy = nativeAstLoweringPolicy pkgs;
           builders = nativeBuilders pkgs;
+          delimiterPrograms = delimiterPrograms pkgs;
           fileProfile = nativePrattProfilePolicy pkgs "file";
           vetProfile = nativePrattProfilePolicy pkgs "vet";
           sliceLower = nativeSliceLower pkgs;
@@ -1304,6 +1312,8 @@
             inherit pkgs;
             bootstrapRoot = ../../bootstrap;
             probe = (specExporterFor pkgs).delimiterProbe;
+            programs = delimiterPrograms pkgs;
+            exporter = specExporter pkgs;
             scanner = nativeScanCodegen pkgs;
             harness = ./delimiter-scanner-round-trip.rs;
           };

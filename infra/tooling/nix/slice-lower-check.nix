@@ -83,6 +83,7 @@ pkgs.runCommand "cuestacean-native-slice-lower-verification" { } ''
     ./spec-export/src/bindings.rs ./spec-export/src/comprehension.rs \
     ./spec-export/src/eval.rs ./spec-export/src/lib.rs ./spec-export/src/main.rs \
     ./spec-export/src/model.rs ./spec-export/src/parser.rs ./spec-export/src/projection.rs \
+    ./spec-export/src/scanner_delimiter.rs \
     > expected-exporter-inventory
   cmp exporter-inventory expected-exporter-inventory
   test "$(find ${artifact} -type f | wc -l)" -eq 1

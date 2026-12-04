@@ -55,7 +55,7 @@ pkgs.runCommand "cuestacean-native-instruction-module-verification" { } ''
   done
   grep -F '${module.artifact}/module.json' ${loweringVerification.drvPath}
   test "$(find ${module.sources} -type f | wc -l)" -eq 2
-  test "$(find ${exporterSources} -type f | wc -l)" -eq 10
+  test "$(find ${exporterSources} -type f | wc -l)" -eq 11
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export

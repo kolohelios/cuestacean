@@ -16,14 +16,19 @@ fn source(path: &Path) -> Result<String, Box<dyn Error>> {
     Ok(text)
 }
 fn run() -> Result<(), Box<dyn Error>> {
-    let paths: Vec<_> = std::env::args_os().skip(1).collect();
-    if paths.len() != 2 {
-        return Err("usage: cuestacean-spec-export <schema.cue> <program.cue>".into());
-    }
-    let output = cuestacean_spec_export::export(
-        &source(Path::new(&paths[0]))?,
-        &source(Path::new(&paths[1]))?,
-    )?;
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let (schema, program, delimiter) = match args.as_slice() {
+        [profile, schema, program] if profile == "--scanner-delimiter" => (schema, program, true),
+        [schema, program] if schema != "--scanner-delimiter" => (schema, program, false),
+        _ => return Err("usage: cuestacean-spec-export <schema.cue> <program.cue>".into()),
+    };
+    let schema = source(Path::new(schema))?;
+    let program = source(Path::new(program))?;
+    let output = if delimiter {
+        cuestacean_spec_export::export_delimiter(&schema, &program)?
+    } else {
+        cuestacean_spec_export::export(&schema, &program)?
+    };
     std::io::stdout().lock().write_all(output.as_bytes())?;
     Ok(())
 }

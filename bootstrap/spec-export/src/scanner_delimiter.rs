@@ -1,4 +1,4 @@
-//! Experimental demand profile. No public exporter or seed route selects it.
+//! Explicit delimiter scanner construction profile; never used by ordinary export.
 use super::*;
 
 impl<'a> Evaluator<'a> {

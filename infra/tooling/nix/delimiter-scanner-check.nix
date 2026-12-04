@@ -3,11 +3,15 @@
   pkgs,
   bootstrapRoot,
   probe,
+  programs,
+  exporter,
   scanner,
   harness,
 }:
 let
   probeClosure = pkgs.closureInfo { rootPaths = [ probe.drvPath ]; };
+  programRoots = map (program: program.drvPath) (builtins.attrValues programs);
+  programClosure = pkgs.closureInfo { rootPaths = programRoots; };
   names = [
     "group-open"
     "list-open"
@@ -17,7 +21,8 @@ let
   ];
   comparisons = pkgs.lib.concatMapStringsSep "\n" (name: ''
     cp ${bootstrapRoot + "/${name}.cue"} oracle/${name}.cue
-    verify ${name}
+    cmp ${programs.${name}}/${name}.json ${probe}/${name}.json
+    verify ${name} ${programs.${name}}/${name}.json
     cmp ../delimiter-rust/${name}.rs ${bootstrapRoot + "/generated/${name}.rs"}
   '') names;
 in
@@ -27,14 +32,23 @@ scanner.overrideAttrs (_: {
   postPatch = ''
     (
       set -euo pipefail
-      mkdir oracle ../delimiter-rust tests "$TMPDIR/delimiter-home"
+      mkdir oracle ../delimiter-rust ../delimiter-input tests "$TMPDIR/delimiter-home"
       cp ${harness} tests/delimiter_programs.rs
       for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${scanner.drvPath}; do
         if grep -Fx "$forbidden" ${probeClosure}/store-paths; then
           echo "forbidden verifier dependency in raw PROGRAM probe: $forbidden" >&2; exit 1
         fi
       done
+      for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${scanner.drvPath} ${probe.drvPath}; do
+        if grep -Fx "$forbidden" ${programClosure}/store-paths; then
+          echo "forbidden dependency in delimiter PROGRAM construction: $forbidden" >&2; exit 1
+        fi
+      done
       cp ${bootstrapRoot + "/scanner-schema.cue"} oracle/schema.cue
+      export_delimiter() {
+        env -i PATH=/nonexistent HOME="$TMPDIR/delimiter-home" \
+          ${exporter}/bin/cuestacean-spec-export --scanner-delimiter "$@"
+      }
       generate() {
         env -i PATH=/nonexistent HOME="$TMPDIR/delimiter-home" \
           ${scanner}/bin/bootstrap-scan-codegen "$1" |
@@ -42,7 +56,10 @@ scanner.overrideAttrs (_: {
             ${pkgs.rustfmt}/bin/rustfmt --edition 2024
       }
       verify() {
-        local name="$1" native=${probe}/"$1.json"
+        local name="$1" native="$2"
+        export_delimiter oracle/schema.cue "oracle/$name.cue" > repeated.json
+        cmp "$native" repeated.json
+        cp "$native" "../delimiter-input/$name.json"
         env -i PATH=/nonexistent HOME="$TMPDIR/delimiter-home" CUE_REGISTRY=none \
           ${pkgs.cue}/bin/cue export oracle/schema.cue "oracle/$name.cue" --out json > upstream.json
         ${pkgs.jq}/bin/jq -S . upstream.json > expected.json
@@ -57,7 +74,14 @@ scanner.overrideAttrs (_: {
       ${comparisons}
       test "$(grep -Fc '[40]' oracle/group-open.cue)" = 1
       substitute oracle/group-open.cue oracle/altered-group-open.cue --replace-fail '[40]' '[41]'
-      verify altered-group-open
+      export_delimiter oracle/schema.cue oracle/altered-group-open.cue > altered-group-open.json
+      cmp altered-group-open.json ${probe}/altered-group-open.json
+      verify altered-group-open altered-group-open.json
+      status=0
+      export_delimiter oracle/group-open.cue oracle/schema.cue > rejected.json 2> rejected.err || status=$?
+      test "$status" -eq 2
+      test ! -s rejected.json
+      grep -q '^unsupported:' rejected.err
       if cmp -s ../delimiter-rust/group-open.rs ../delimiter-rust/altered-group-open.rs; then
         echo "altered delimiter did not change generated Rust" >&2; exit 1
       fi
@@ -65,7 +89,7 @@ scanner.overrideAttrs (_: {
   '';
   checkPhase = ''
     runHook preCheck
-    export CUESTACEAN_DELIMITER_PROGRAMS=${probe}
+    export CUESTACEAN_DELIMITER_PROGRAMS="$PWD/../delimiter-input"
     export CUESTACEAN_DELIMITER_RUST="$PWD/../delimiter-rust"
     cargo test --offline --locked --no-default-features --test delimiter_programs
     cargo test --offline --locked --release --no-default-features --test delimiter_programs
@@ -76,6 +100,8 @@ scanner.overrideAttrs (_: {
     mkdir "$out"
     cp ../delimiter-rust/*.rs "$out/"
     cp ${probeClosure}/store-paths "$out/probe-build-paths"
+    cp ${programClosure}/store-paths "$out/production-build-paths"
+    printf '%s\n' ${builtins.concatStringsSep " " programRoots} > "$out/production-build-roots"
     printf '%s\n' ${probe.drvPath} ${scanner.drvPath} > "$out/build-roots"
     runHook postInstall
   '';
