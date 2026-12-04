@@ -44,18 +44,11 @@
     }:
     rustPackage.overrideAttrs (old: {
       pname = "bootstrap-legacy-codegen-seed";
-      # This build selects only bootstrap-codegen. The full executor still
-      # builds and checks the public CLI from the unfiltered Rust sources.
-      src = pkgs.lib.fileset.toSource {
-        root = bootstrapRoot;
-        fileset =
-          pkgs.lib.fileset.difference (pkgs.lib.fileset.fileFilter (file: !file.hasExt "md") bootstrapRoot)
-            (
-              pkgs.lib.fileset.unions [
-                (bootstrapRoot + "/executor/src/bin/cuestacean.rs")
-                (bootstrapRoot + "/executor/src/bin/cuestacean")
-              ]
-            );
+      # This build selects only bootstrap-codegen, not the public CLI.
+      src = import ./executor-sources.nix {
+        inherit (pkgs) lib;
+        inherit bootstrapRoot;
+        includeCli = false;
       };
       # Policy is fresh upstream CUE data, not a generated Rust seed dependency.
       CUESTACEAN_BOOTSTRAP_JSON = bootstrapJson;
