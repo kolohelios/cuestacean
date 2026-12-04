@@ -6,6 +6,10 @@ and [CI reporting (#369)](https://github.com/kolohelios/cuestacean/issues/369).
 Inventory does not mean execution or compatibility. The first runner must keep
 unsupported and harness-incompatible rows visible.
 
+The [v0.18.0 upgrade review](upstream-v0.18-review.md) records the candidate
+source, corpus delta and validation gates for #401. It does not change the
+v0.16.1 pin or baseline documented here.
+
 ## Source and reproduction
 
 The tooling flake uses Nixpkgs `pkgs.cue.src` directly. The pinned source is
