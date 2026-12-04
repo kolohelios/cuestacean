@@ -8,10 +8,9 @@ pkgs.rustPlatform.buildRustPackage {
   pname = "bootstrap-executor";
   meta.mainProgram = "bootstrap-executor";
   version = "0.1.0";
-  # Documentation is not an input to either Rust package build.
-  src = pkgs.lib.fileset.toSource {
-    root = bootstrapRoot;
-    fileset = pkgs.lib.fileset.fileFilter (file: !file.hasExt "md") bootstrapRoot;
+  src = import ./executor-sources.nix {
+    inherit (pkgs) lib;
+    inherit bootstrapRoot;
   };
   postUnpack = ''
     sourceRoot="$sourceRoot/executor"

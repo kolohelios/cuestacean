@@ -380,6 +380,24 @@ still owns public outputs and chooses which test consumers receive the oracles.
 provides `CUESTACEAN_DEFAULT_OBSERVER` and `CUESTACEAN_DEFAULT_TRACE`; neither
 oracle is a compiler seed input. The observer check verifies this exclusion.
 
+## Exporter test source isolation
+
+[`nix/executor-sources.nix`](nix/executor-sources.nix) excludes the independent
+`bootstrap/spec-export` crate from the staged executor and legacy seed source.
+Both still depend on their explicit generated inputs; the exporter and its
+required `native-spec-tests` check retain their own source cuts. Nothing in
+this split removes tests or changes cache policy.
+
+In tracked-only snapshots based on `641a50b4`, appending a comment to
+`bootstrap/spec-export/src/scanner_syntax_tests.rs` used to change the exporter
+verifier, executor, and CLI derivations on all three systems. With the cut, only
+the exporter verifier changes among those roots. A comment in the executor
+parser still changes executor and CLI identities; one in the production
+exporter parser still changes the exporter and its downstream consumers. Keep
+probe-only edits in test files where possible: `#[cfg(test)]` in a shared Rust
+source file does not stop Nix from hashing that file into the production source.
+These are derivation identity observations, not hosted timing measurements.
+
 ## Additional Jujutsu workspaces
 
 From an additional workspace, explicitly root Nix at that workspace:
