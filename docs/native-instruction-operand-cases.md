@@ -1,5 +1,11 @@
 # Native instruction operand-case DATA (#266)
 
+> **Historical delivery record.** Native whole Group DATA shipped in
+> [PR #267](https://github.com/kolohelios/cuestacean/pull/267), commit
+> `c3e840e1c2b86e75562cd9b5a8bef8cc65ed5fc9`. See the [native Runtime delivery](native-instruction-binary-runtime.md)
+> and [current policy DATA contract](native-instruction-lowering-policy.md).
+> The selected native Group was not a replacement for unresolved raw owners.
+
 ## Fresh publication scope after #264 — reviewed implementation GO
 
 Read the [Go-owned boundary](instruction-operand-cases-boundary.md),
@@ -181,6 +187,7 @@ ALL24 other old package IDs stable, ONLY exports changes among baseline25;249JSO
 Whole Group independently authored artifact and canonical eight cases/binary L match.
 Capture-watcher scratch parser failures remain separate from actual execution/source
 proof; no pending/canceled/failed watcher is relabeled as a completed build/rebuild.
-Pinned local preflight13/13 (seven skips) passed; final immutable whole-tree reviews,
-final documentation checks and protected required CI/confirmed merge remain gates.
-Validation is x86_64-linux ONLY. FIVE/FIVE, full instruction/compiler/#175 held.
+Pinned local preflight13/13 (seven skips) passed. At this checkpoint, final immutable
+whole-tree reviews, final documentation checks and protected required CI/merge
+were still gates. Validation is x86_64-linux ONLY. FIVE/FIVE, full instruction/
+compiler/#175 held at this cut.

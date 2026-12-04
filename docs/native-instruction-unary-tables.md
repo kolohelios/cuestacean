@@ -1,5 +1,10 @@
 # Native instruction unary tables / bounded string templates (#238)
 
+> **Historical delivery record.** The unary tables and bounded string templates
+> shipped in [PR #239](https://github.com/kolohelios/cuestacean/pull/239), commit
+> `2d316380e58798e5fd0b6ec9d1b15a0986cc1587`. The Go-built whole-policy dependency
+> below describes that partial cut. See the [current policy DATA contract](native-instruction-lowering-policy.md).
+
 ## Actual dependency and delivery boundary
 
 After #236 five complete policy DATA inputs/three compiler construction paths are

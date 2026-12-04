@@ -1,5 +1,11 @@
 # Native ordinary instruction core cases
 
+> **Historical delivery record.** The sixteen native Core cases shipped in
+> [PR #257](https://github.com/kolohelios/cuestacean/pull/257), commit
+> `4307ffc20d6873f9608a68de1572a84e0a03ef09`. The five-policy count below describes
+> that cut. See the [current policy DATA contract](native-instruction-lowering-policy.md)
+> for composition; the type-only Go check is not native schema evaluation.
+
 ## Selected dependency after #254
 
 Move the SIXTEEN ordinary cases and their FOUR lexical helper lets out of Go

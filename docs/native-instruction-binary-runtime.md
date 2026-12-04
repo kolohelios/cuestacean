@@ -1,5 +1,10 @@
 # Native instruction binary-runtime DATA (#274)
 
+> **Historical delivery record.** Native whole Runtime DATA shipped in
+> [PR #275](https://github.com/kolohelios/cuestacean/pull/275), commit
+> `3589d6a5b91f3e7acfd07604c019548135815d80`. See the [current policy DATA contract](native-instruction-lowering-policy.md)
+> for production composition. This cut did not make raw refinements native.
+
 ## Fresh contract after the budget pause
 
 Baseline merged main `9b942d6fd456c4c2194c5985d40aae6e85c812ba` (#273).
@@ -238,5 +243,6 @@ actual ok in the SAME block, without changing counts/strict warning checks.
 Exclusion orchestration first failed127 on a missing Python-path receipt BEFORE
 the auditor ran; NEW absolute verified-Python execution passed the UNCHANGED auditor.
 Original setup/parser failures remain separate, not relabeled successful checks.
-Final full preflight/whole docs/TWO exact-tree GOs/protected required CI through
-confirmed merge/tree equality/clean main remain release gates. FIVE/FIVE/#175 held.
+At this checkpoint, final full preflight, whole documentation checks, two exact-tree
+reviews, protected required CI through merge, tree equality and clean main were
+still release gates. FIVE/FIVE and held #175 describe the boundary at this cut.

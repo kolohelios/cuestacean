@@ -1,9 +1,11 @@
 # Instruction binary-runtime source/consumer boundary (#270)
 
 > **Historical delivery record.** The binary-runtime split shipped in
-> [PR #271](https://github.com/kolohelios/cuestacean/pull/271). Pending gates
-> below describe earlier revisions. See the [current constructor
-> contract](native-instruction-codegen.md) and [policy contract](native-instruction-lowering-policy.md).
+> [PR #271](https://github.com/kolohelios/cuestacean/pull/271), commit
+> `0148784521f1f1e5e51cfdcaa979dae6721c594d`. It did not publish native Runtime
+> DATA; the [native Runtime delivery](native-instruction-binary-runtime.md) did.
+> See the [current constructor contract](native-instruction-codegen.md) and
+> [policy contract](native-instruction-lowering-policy.md).
 
 ## Reviewed contract / historical scoped~1800 approval
 
@@ -179,7 +181,7 @@ USER~1800 applies ONLY #270, ALL changes counted; native publication remains HEL
 EARLY complete naturally formatted diff +remaining docs/unspent repairs is mandatory;
 FIRST credible overrun/ambiguity/identity or inverse defect suspends continuation.
 
-## Unpassed release gates / current disposition
+## Planned release gates before local validation
 
 Boundary-only expected29 checks/26 packages/55 names/54 unique/23 constructor/control graphs;
 publication later would add package/check (30/27/57/56/24), not evaluated now.
@@ -231,5 +233,6 @@ independent hand-JSON Core genuine backfill. Failed/canceled/setup/tool attempts
 separate; registered upstream .drv unavailability is not fabricated metadata or GC fact.
 Pinned preflight13/13 (seven skips) passed. Code1541; actual WHOLE delta1775
 includes documentation under USER's #270-only~1800 allowance; no future exception.
-Final exact-tree reviews/whole documentation checks/protected CI/confirmed merge
-remain mandatory. No native Runtime publication/package/check/companion is added.
+At this checkpoint, final exact-tree reviews, whole documentation checks and
+protected CI through merge were still mandatory. This boundary cut added no native
+Runtime publication/package/check/companion.

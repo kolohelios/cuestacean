@@ -1,5 +1,11 @@
 # Native instruction right-field preference
 
+> **Historical delivery record.** Native Right DATA shipped in
+> [PR #255](https://github.com/kolohelios/cuestacean/pull/255), commit
+> `f4f24f57f01aa9489c1941f568993f65e42a41c8`. See the [native R wrapper delivery](native-instruction-right-operand.md)
+> and [current policy DATA contract](native-instruction-lowering-policy.md).
+> The nine-site raw-context cases do not establish native reuse semantics.
+
 ## Actual dependency after #252
 
 Select ONLY the original *"right" | "left" literal preference in lexical let R.
@@ -172,12 +178,13 @@ bypass, real fail-stop wrappers under if/||, raw-gate-then-context, selected-nat
 conflict, wrong type/extra, empty-field Go schema and129-byte real typed negatives
 pass. No verifier output feeds native construction.
 
-Fresh final49 named attributes/captured roots build+rebuild,20 recursive AND full
-retained inventories/current exclusions, stable21 other package IDs/exporter9/four
-façade source cuts/BOTH oracle package IDs/249JSON/12builders/oldDATA/generated Rust,
-four actual feature-root rebuild matches, final pinned preflight/whitespace/links,
-two immutable exact-tree reviews and protected CI/confirmed merge remain release
-gates. No pending attempt counts as pass; broader #175 obligations remain held.
+At this local checkpoint, the release gates still included fresh final49 named
+attributes/captured roots build+rebuild,20 recursive AND full retained inventories/
+current exclusions, stable21 other package IDs/exporter9/four façade source cuts/
+BOTH oracle package IDs/249JSON/12builders/oldDATA/generated Rust, four actual
+feature-root rebuild matches, final pinned preflight/whitespace/links, two immutable
+exact-tree reviews and protected CI/confirmed merge. No pending attempt counts as
+pass; broader #175 obligations remain held.
 
 The separate [#260 wrapper follow-up](native-instruction-right-operand.md) keeps
 this raw preference/native23-byte constructor unchanged. It supplies whole native

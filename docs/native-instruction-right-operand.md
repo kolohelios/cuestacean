@@ -1,5 +1,11 @@
 # Native instruction right-operand input (#260, producer/consumer scope)
 
+> **Historical delivery record.** The scoped R wrapper shipped in
+> [PR #263](https://github.com/kolohelios/cuestacean/pull/263), commit
+> `3b2b5ec27f71cffbe9e7a923b781b894d6120678`. This narrower delivery did not revive
+> the held combined proposal. See [native Group publication](native-instruction-operand-cases.md)
+> and the [current policy DATA contract](native-instruction-lowering-policy.md).
+
 ## Fresh scope after merged #261 — reviewed producer/consumer GO
 
 The combined #260 slice paused at approximately1679 projected lines. Its immutable
