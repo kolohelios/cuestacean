@@ -1,5 +1,14 @@
 # Native instruction module-program DATA (#278)
 
+> **Historical delivery record.** Native whole Module DATA shipped in
+> [PR #279](https://github.com/kolohelios/cuestacean/pull/279), commit
+> `3b38ecf74e4ac40be207afc172931e76c791cb5d`. The NO-GOs below exposed a real
+> provider-identity hole: shape checks do not establish coherence. The shipped
+> Go consumer used a closed canonical cohort and unresolved owners in raw contexts.
+> See the [current policy DATA contract](native-instruction-lowering-policy.md) for
+> where that Go consumer runs now and the [module assembly contract](../bootstrap/module.md)
+> for statement semantics.
+
 ## Renewed contract after two NO-GOs
 
 Initial contract `4a0fe50449d90b1c76588dad44cfa0912ade848a` received TWO NO-GOs.
@@ -359,5 +368,6 @@ aliases and DB/NAR/SRI, all24native+seed+4feature ledgers, source witnesses and
 provider environments. Original276 bytes remain unchanged, mode0644; held parent
 770 and repaired57b are0444. No filesystem-readonly claim applies to original276.
 The withdrawn Text diff-reading allegation and all earlier setup/held attempts
-remain separate. These local receipts do not replace final ENTIRE-tree review,
-pinned preflight or protected exact-head CI/rebase-merge/tree comparison.
+remain separate. These local receipts described the pre-merge checkpoint, not its
+final ENTIRE-tree review, pinned preflight or protected exact-head CI/rebase-merge/
+tree comparison.

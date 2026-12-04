@@ -2,11 +2,17 @@
 
 The final legacy compiler constructor built `bootstrap-codegen` against the
 full Go-backed export bundle even after the [instruction policy DATA cut](native-instruction-lowering-policy.md)
-made its canonical policy native. This slice changes who builds the existing
-binary, not how it parses instructions or emits Rust.
+made its canonical policy native. [PR #284](https://github.com/kolohelios/cuestacean/pull/284)
+shipped the isolated production constructor in commit
+`90fb2e6bf2b0bb9397475768ab73031767c1659e`; its merge-commit
+[validation passed](https://github.com/kolohelios/cuestacean/actions/runs/45516827921/job/138878293352).
+It changed who builds the existing binary, not how it parses instructions or
+emits Rust.
 
 ## Constructor and consumer
 
+The [production constructor](../infra/tooling/nix/instruction-codegen.nix) is
+separate from the [sandbox verifier](../infra/tooling/nix/instruction-codegen-check.nix).
 The internal `bootstrap/native-instruction-codegen` Cargo façade uses the same
 `bootstrap_executor` library name for the unchanged CLI. Its production source
 set is exactly seven files: the façade manifest, lockfile and library, and the

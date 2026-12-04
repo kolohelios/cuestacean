@@ -1,5 +1,11 @@
 # Native instruction Binary tables
 
+> **Historical delivery record.** The native Binary table cut shipped in
+> [PR #253](https://github.com/kolohelios/cuestacean/pull/253), commit
+> `1464e6700c90faae93292cb0d9ae2c7a02e9e884`. See the [native Runtime delivery](native-instruction-binary-runtime.md)
+> and [current policy DATA contract](native-instruction-lowering-policy.md).
+> Isolated Go validation prevents `select.op` backfill; it is not a native input.
+
 ## Selected actual dependency after #250
 
 Move ONLY the original eleven-row Binary map and TWO CUE comprehensions (eleven
@@ -173,9 +179,9 @@ ALL20 old package IDs other than exports unchanged, including exporter9 and BOTH
 oracle packages; exports/full legacy/verification IDs legitimately change. All249
 JSON/12builders/old DATA/generated Rust/four façade source cuts/six origins unchanged.
 Three native feature generators Go-free; scanner source-feature positively Go-backed
-VERIFICATION ONLY. Separately rebuilt feature roots, refreshed final identities/
-inventories/preflight, two immutable exact-tree reviews and protected CI through
-confirmed merge remain required gates, not pending passes. FIVE complete native
+VERIFICATION ONLY. At this local checkpoint, separate feature rebuilds, refreshed
+final identities/inventories/preflight, two immutable exact-tree reviews and
+protected CI through merge were still release gates, not passes. FIVE complete native
 policy DATA/FIVE native compilers and broader #175 obligations remain unchanged.
 
 After [#254 right-field extraction](native-instruction-right-field.md), full Go

@@ -1,5 +1,11 @@
 # Native instruction module controls
 
+> **Historical delivery record.** The two native cursor preferences shipped in
+> [PR #251](https://github.com/kolohelios/cuestacean/pull/251), commit
+> `7744181897eb535bf33665ca81b3df611c1b9604`. See the [whole Module DATA delivery](native-instruction-module.md)
+> and current [module assembly contract](../bootstrap/module.md). Raw refinements
+> still require the unresolved owners; the selected controls are not substitutes.
+
 ## Actual next dependency after #248
 
 Header/footer DATA is native; instruction policy still embeds two independent
@@ -216,5 +222,6 @@ canonical, raw left-twice/reverse/mixed, selected+reverse conflict/no JSON and t
 missing-op controls pass. No verifier feeds construction. Initial120/200-second
 worker interruptions excluded and completed explicit runs replace them; early
 feature-rebuild setup missed uncaptured roots, not a semantic negative/pass.
-Final same-captured-root builds/rebuilds, separately rebuilt feature roots, refreshed
-inventories/preflight and immutable exact-tree reviews/CI remain release gates.
+At this local checkpoint, final same-captured-root builds/rebuilds, separate feature
+rebuilds, refreshed inventories/preflight, exact-tree reviews and CI were still
+release gates.

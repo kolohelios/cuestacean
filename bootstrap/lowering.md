@@ -2,9 +2,11 @@
 
 Canonical `lowering.json` is now [complete native policy DATA](../docs/native-instruction-lowering-policy.md):
 Core/Unary/Group/Runtime/Module and explicit version wiring assemble disjointly.
-All SIX canonical compiler-policy inputs are native DATA; FIVE compiler binaries
-construct independently. Go still handles raw overrides/schema/PROGRAM exports;
-the remaining compiler and joined seed still depend on its full bundle.
+All six canonical compiler-policy inputs are native DATA. The
+[instruction compiler constructor](../docs/native-instruction-codegen.md) supplies
+`bootstrap-codegen` to the joined seed without the mixed export bundle. The full
+executor build still uses that bundle for Go-backed raw overrides, schemas and
+PROGRAM exports; see the [bootstrap checkpoint](../docs/bootstrap-status.md).
 
 [`lowering-fragments.cue`](lowering-fragments.cue) defines executable expression
 lowering for the evaluation instructions, including scalar equality/inequality.

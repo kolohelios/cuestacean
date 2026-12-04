@@ -1,8 +1,9 @@
 # Instruction compiler/runtime source boundary
 
 > **Historical delivery record.** The source split shipped in
-> [PR #259](https://github.com/kolohelios/cuestacean/pull/259). The plans, gates,
-> and receipts below describe that slice. See the [current instruction compiler
+> [PR #259](https://github.com/kolohelios/cuestacean/pull/259), commit
+> `99b44ade28ac1c4c7de1ba9be067ac3f1ffbcfcd`. That cut separated the typed core,
+> but did not isolate production compiler construction. See the [current instruction compiler
 > construction contract](native-instruction-codegen.md) for production routing.
 
 ## Selected dependency after #256 (#258)

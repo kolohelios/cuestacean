@@ -1,6 +1,30 @@
 # Complete native instruction lowering policy DATA (#280)
 
-## Fresh slice-specific authority
+## Current publication contract
+
+The complete native `lowering.json` shipped in
+[PR #281](https://github.com/kolohelios/cuestacean/pull/281), commit
+`f37451f4418014d0a4e8c5cc1af23035a0aaf77a`; its merge-commit
+[validation passed](https://github.com/kolohelios/cuestacean/actions/runs/45508695775/job/138850484935).
+The [native policy producer](../infra/tooling/nix/instruction-lowering-policy.nix)
+composes five materialized parts (Core, Unary, Group placement, shell and Module).
+This is disjoint DATA composition, not a CUE meet or schema evaluation.
+
+Production exports copy canonical `lowering.json` from that producer, and the
+[current instruction compiler constructor](native-instruction-codegen.md) consumes
+it directly with native meta-lowering DATA. The
+[policy verifier](../infra/tooling/nix/instruction-lowering-policy-check.nix)
+retains the independent canonical Go consumer and its completeness/identity
+checks; its results never feed construction. Raw left-twice/reverse exports
+still use the unresolved owners before context. Selected DATA is not a
+late-refinement interface. See the [bootstrap checkpoint](bootstrap-status.md)
+for remaining Go dependencies and the held #175 research boundary.
+
+## Historical delivery plan: slice-specific authority
+
+The rest of this page records the proposal, early pauses, proof obligations and
+resumption for #280. Those checkpoints are not pending implementation tasks or
+validation receipts for today's tree.
 
 Baseline merged #279: `3b38ecf74e4ac40be207afc172931e76c791cb5d`.
 Two complete assessments exceeded the ordinary1500 allowance:2100–3410 and
@@ -254,7 +278,8 @@ including source/consumer/proof/budget: build review87d216ae and evidence1c9b5a5
 Bounded read-only BOTH-order/TWO-repeat default exports and Go value comparisons
 pass; one fixed composition matches retained15553-byte canonical DATA. These
 observations are FEASIBILITY ONLY, never construction/expected seeds or exhaustive
-composition/Rust/release proof. All13440 required compositions remain unexecuted.
+composition/Rust/release proof. None of the 13,440 required compositions had
+been executed at this feasibility checkpoint.
 
 Independent source derivations agree: Group N164/A472/E2082/T2554, copied1013;
 shell N118/A221/E1028/T1249, copied810. A-1 preparation failures and exact T-1/T
@@ -291,7 +316,10 @@ relocation is already counted. Highest complete upper is now2304+known remaining
 code450+ALL docs400+UNSPENT repairs300=3454. No old smaller estimate/midpoint or
 matrix deletion supplies the fit. Known gaps include new full-cut source effects,
 real typed/assembly controls, native member/shape/target negatives and formatting.
-Coordinator resumes ONLY those identified obligations under the unchanged contract,
-not validation yet. Retain BOTH saved full composition matrices; no proof reduction
-or advance reserve spending. Re-measure BEFORE execution; STOP FIRST credible
-excess/identity ambiguity/failure. This narrow46 margin is NOT guaranteed final fit.
+At that checkpoint the coordinator resumed ONLY those identified obligations
+under the unchanged contract, not validation. That decision required retaining
+both saved full composition matrices; it did not authorize proof reduction or
+advance reserve spending.
+The plan required re-measurement before execution and a stop at the first credible
+excess, identity ambiguity or failure. The narrow46 margin was not a guarantee of
+final fit. The merged outcome is recorded above.

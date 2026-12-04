@@ -1,5 +1,11 @@
 # Native instruction module text / bounded multiline literals (#248)
 
+> **Historical delivery record.** Native header/footer literals shipped in
+> [PR #249](https://github.com/kolohelios/cuestacean/pull/249), commit
+> `883b69442074fc746f50244c4a58c5a642ae0d80`. The Go-owned newline and release
+> gates below describe that partial cut. See the [whole Module DATA delivery](native-instruction-module.md)
+> and current [module assembly contract](../bootstrap/module.md).
+
 ## Selected boundary after #246
 
 Five existing compiler binaries construct independently; instruction/evaluator
@@ -210,8 +216,8 @@ construction; core/unifier/Pratt features remain independently native, scanner
 source-feature positively Go-backed VERIFICATION ONLY. Native text is PARTIAL
 instruction DATA: FIVE complete policies/FIVE compiler binaries remain. Full policy/
 Binary/reused-R/module-control defaults/schema/PROGRAM/seed closure stay Go-dependent;
-#175 OPEN. Linuxx86_64 only; exact-tree reviews/retirement/protected CI/confirmed merge
-remain mandatory.
+#175 OPEN. The local receipt covers Linux x86_64 only. At this checkpoint,
+exact-tree reviews, retirement, protected CI and merge were still release gates.
 
 After [#250 module control extraction](native-instruction-module-controls.md), Go
 full-policy helpers also load both unresolved first/step owners for raw contexts.

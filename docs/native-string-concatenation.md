@@ -1,9 +1,12 @@
 # Bounded native string concatenation prerequisite (#276)
 
 > **Historical delivery record.** The bounded concatenation slice shipped in
-> [PR #277](https://github.com/kolohelios/cuestacean/pull/277). The pause and
-> pending release gates below predate that merge. See the [bootstrap
-> checkpoint](bootstrap-status.md) for the current production boundary.
+> [PR #277](https://github.com/kolohelios/cuestacean/pull/277), commit
+> `e5e999c901edb6c80672aa0a6d306bc8a7e69704`. Its merge-commit
+> [validation passed](https://github.com/kolohelios/cuestacean/actions/runs/45118171432/job/137505674796).
+> It removed no Go construction edge on its own. The [Module DATA delivery](native-instruction-module.md)
+> put it to use. See the [bootstrap checkpoint](bootstrap-status.md) for the
+> current production boundary.
 
 ## Fresh scope and authority
 
@@ -201,8 +204,9 @@ Both issued budget NO-GO: complete naturally formatted forecasts1492–1852 and
 UNSPENT repairs. The earlier1750 ceiling is not treated as authority for1865.
 The larger forecasts reflect full evidence/release-document accounting, not a
 new feature or reduced proof. No production code, Cargo tests or builds ran.
-Implementation remains paused pending explicit budget/scope resolution, renewed
-ENTIRE-contract approvals and coordinator GO. No old proof was compressed/deleted.
+At that review, implementation paused pending explicit budget/scope resolution,
+renewed ENTIRE-contract approvals and coordinator GO. No old proof was
+compressed/deleted.
 The held child also clarifies source identity: ALL33 old integration files remain
 byte-identical; the existing defensive unit permits ONLY the already-authorized
 counter/rejection assertion extension, not literal byte identity of that unit.
@@ -229,7 +233,8 @@ before node allocation, preserving semantics/charges and immutable original byte
 Corrected integratedba74a299 passes all13 focused cases EACH FOUR profiles (52
 executions, including16 new), strict all-target Clippy4, owned formatting and
 before/after source hashes. Original101 is retained separately, not relabeled pass.
-No old integration file or assertion changed. Full release gates remain pending.
+No old integration file or assertion changed. Full release gates were still
+pending at this focused checkpoint; the completed local receipts follow.
 
 A missing required auditor-prefix argument was caught while orchestration wrappers
 were still waiting; neither the auditor nor Shaka had run. Those wrappers were
@@ -271,6 +276,6 @@ metadata-field inspection failed before that auditor ran; its receipt remains
 separate, not a test/auditor pass. The reviewed auditor's first execution passed.
 Actual pinned d07 Shaka full preflight13/13 (seven skips) and whole-tree whitespace
 1437 files pass;697 relative inline Markdown targets have0 missing. Final immutable
-ENTIRE-tree GOs/protected CI through confirmed merge/tree equality remain release
-gates. FIVE/FIVE and
-broader #175 stay held. No other platform or performance/closure claim follows.
+ENTIRE-tree reviews, protected CI through merge and tree equality were still gates
+at this local checkpoint. FIVE/FIVE describe this cut; broader #175 stays held. No
+other platform or performance/closure claim follows.

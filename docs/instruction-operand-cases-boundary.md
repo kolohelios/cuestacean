@@ -1,8 +1,10 @@
 # Instruction operand-case source/consumer boundary
 
 > **Historical delivery record.** The operand-case split shipped in
-> [PR #265](https://github.com/kolohelios/cuestacean/pull/265). Pauses and
-> release gates below applied to that slice. See the [current constructor
+> [PR #265](https://github.com/kolohelios/cuestacean/pull/265), commit
+> `02941d84b332451e87446ea887e8359c4bfa5704`. Pauses and release gates below
+> record earlier checkpoints. The split did not publish native Group DATA;
+> [PR #267 did](native-instruction-operand-cases.md). See the [current constructor
 > contract](native-instruction-codegen.md) and [policy contract](native-instruction-lowering-policy.md).
 
 ## Resumed #264 — user-approved same-boundary repairs
@@ -190,9 +192,10 @@ no Cargo/test jobs launched. No focused cross-review, full sandbox validation,
 release root capture/rebuild/inventory refresh/final reviews/preflight/CI/PR/merge
 claim follows. Existing main/old native constructors and held175 are unchanged.
 
-Both drafts and this plan are preserved. Await explicit USER scope/budget decision,
-fresh complete review authority and GO before further implementation/validation.
-No automatic resume, proof reduction, budget exception or further scope split.
+At the pause, both drafts and this plan were preserved; further implementation
+or validation required an explicit USER scope/budget decision, fresh complete
+review authority and GO. No automatic resume, proof reduction, budget exception
+or further scope split was authorized. The next section records the later decision.
 
 ## Explicit resumed authority after the user's “it's fine”
 
