@@ -200,6 +200,69 @@ class RunnerTests(unittest.TestCase):
                     invoke.assert_called_once()
                     self.assertEqual(invoke.call_args.args[0], "oracle")
 
+    def missing_package_fixture(self):
+        path = self.directory / "fixture.txtar"
+        members = {
+            "cue.mod/module.cue": b'module: "fixture.test"\n',
+            "issue174/issue174.cue": b"value: 1\n",
+            "expect-stderr": b"./issue174/issue174.cue: no package name\n",
+            "untouched": b"keep these bytes\r\n",
+        }
+        script = b"! exec cue export ./issue174\ncmp stderr expect-stderr\n\n"
+        data = script + b"".join(f"-- {name} --\n".encode() + content for name, content in members.items())
+        path.write_bytes(data)
+        return path, data, members
+
+    def test_missing_package_context_and_typed_argv(self):
+        path, data, members = self.missing_package_fixture()
+        key = runner.CLI + "issue174.txtar"
+        with patch.object(runner, "execute", return_value=("pass", "matched")) as execute:
+            self.assertEqual(list(runner.cases(key, path, "native", "oracle")), [
+                ("reject-missing-package-declaration", "upstream-assertion+live-oracle", ("pass", "matched")),
+            ])
+            execute.assert_called_once()
+            self.assertEqual(execute.call_args.args, ("native", "oracle", ["export", "./issue174"], members))
+        for malformed in (
+            b"cd issue174\n" + data,
+            data.replace(b"export ./issue174", b"export issue174"),
+            data.replace(b"cmp stderr", b"cmp stdout"),
+            data.replace(b"-- cue.mod/module.cue --", b"-- missing-module --"),
+            data.replace(b"-- issue174/issue174.cue --", b"-- missing-source --"),
+            data.replace(b"-- expect-stderr --", b"-- missing-golden --"),
+            data.replace(members["expect-stderr"], b""),
+        ):
+            path.write_bytes(malformed)
+            with patch.object(runner, "invoke") as invoke:
+                self.assertEqual([result[0] for _, _, result in runner.cases(key, path, None, None)], ["error"])
+                invoke.assert_not_called()
+
+    def test_missing_package_requires_specific_rejections(self):
+        path, _, members = self.missing_package_fixture()
+        key = runner.CLI + "issue174.txtar"
+        golden = members["expect-stderr"]
+        oracle = (1, b"", golden)
+        diagnostic = (b"cuestacean: /tmp/example/work/issue174/issue174.cue: "
+                      b"package declaration at byte 0: expected package declaration\n")
+        for native, outcome in (
+            ((1, b"", diagnostic), "pass"),
+            ((0, b"", diagnostic), "mismatch"),
+            ((1, b"{}", diagnostic), "mismatch"),
+            ((1, b"", b"cuestacean: no enclosing cue.mod/module.cue\n"), "mismatch"),
+            ((1, b"", diagnostic.replace(b"issue174.cue", b"other.cue")), "mismatch"),
+            ((1, b"", diagnostic.replace(b"byte 0", b"byte 1")), "mismatch"),
+            ((1, b"", diagnostic + b"warning\n"), "mismatch"),
+            ((-9, b"", b""), "error"),
+            ((None, b"", b""), "timeout"),
+        ):
+            with self.subTest(native=native), patch.object(runner, "invoke", side_effect=[oracle, native]):
+                self.assertEqual([result[0] for _, _, result in runner.cases(key, path, None, None)], [outcome])
+        for wrong_oracle in ((1, b"{}", golden), (1, b"", golden + b"warning\n"),
+                             (1, b"", golden.replace(b"issue174.cue", b"issue174Xcue"))):
+            with self.subTest(oracle=wrong_oracle), patch.object(runner, "invoke", return_value=wrong_oracle) as invoke:
+                self.assertEqual([result[0] for _, _, result in runner.cases(key, path, "native", "oracle")], ["error"])
+                invoke.assert_called_once()
+                self.assertEqual(invoke.call_args.args[0], "oracle")
+
     def test_file_operand_rejections(self):
         for contract, diagnostic in (
             ("empty-file-name", b"cuestacean: empty file name\n"),

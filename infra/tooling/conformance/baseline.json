@@ -1,6 +1,6 @@
 {
   "revision": "6d609d768f1686f9a3a2a20197cacdbb70e5c79d",
-  "adapterVersion": 10,
+  "adapterVersion": 11,
   "cases": {
     "cmd/cue/cmd/testdata/script/cmd_filetypes.txtar": {
       "export-absolute-file": "pass",
@@ -29,6 +29,7 @@
       "reject-json-input-none": "pass",
       "remaining-script": "harness-incompatible"
     },
+    "cmd/cue/cmd/testdata/script/issue174.txtar": {"reject-missing-package-declaration": "pass"},
     "cmd/cue/cmd/testdata/script/issue425.txtar": {"archive": "unsupported"},
     "cmd/cue/cmd/testdata/script/json_syntax_error.txtar": {
       "reject-bare-key": "pass",
