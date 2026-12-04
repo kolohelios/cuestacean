@@ -82,10 +82,15 @@ its reference path intact so ordinary expansion still assigns closure groups.
 The guard and the tag lookup charge the same work ledger as evaluation.
 Alias, altered-delimiter, and closed-field controls exercise this path.
 
-This still isn't a published constructor. The next gate is to verify the
-materialized PROGRAMs through the scanner compiler and interpreter with
-independent behavior and Rust-byte comparisons before routing production.
-Unrelated scanner PROGRAM profiles remain out of scope.
+The required `delimiter-scanner-round-trip` check exercises all five raw pairs
+plus a changed group-open delimiter. A focused, test-only emitter makes two
+forward exports and one reversed export and compares bytes. The verifier checks
+complete JSON against pinned Go CUE, compares repeated formatted compiler output
+with Go-fed output and the five committed Rust baselines, then executes the
+fresh generated scanners and the interpreter against independent cursor, flag
+and rejection expectations. The probe's build closure excludes Go and the
+scanner compiler; the latter consumes its outputs only on the verifier side.
+This is evidence for #471, not a published constructor or production routing.
 
 ## Routing and delivery gates
 

@@ -1300,6 +1300,13 @@
             checker = ./check-markdown-links.py;
           };
           native-spec-tests = specTests pkgs;
+          delimiter-scanner-round-trip = import ./nix/delimiter-scanner-check.nix {
+            inherit pkgs;
+            bootstrapRoot = ../../bootstrap;
+            probe = (specExporterFor pkgs).delimiterProbe;
+            scanner = nativeScanCodegen pkgs;
+            harness = ./delimiter-scanner-round-trip.rs;
+          };
           default-observer = defaultObserverVerification pkgs;
           native-spec-closure = nativeVerification pkgs;
           native-builder-family = nativeBuilderVerification pkgs;
