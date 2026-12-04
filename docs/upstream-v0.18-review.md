@@ -69,20 +69,13 @@ and [v0.18.0](https://github.com/cue-lang/cue/blob/81b90d2963ed1d60b99306e45507f
 
 ## Read-only corpus delta
 
-Ran the repository's [`inventory.py`](../infra/tooling/conformance/inventory.py)
-against both unpacked commit archives. `--check` matched the current manifest
-on v0.16.1. For the candidate, compared only `families`: the script emits its
-hard-coded **old** `pin` for any input and is not a source authenticator.
-Reproduction after verifying the source and unpacking its top-level directory:
-
-```sh
-python3 -I -B infra/tooling/conformance/inventory.py "$CANDIDATE_SOURCE" |
-  jq -S '.families' | sha256sum
-```
-
-Candidate family-array SHA-256: `5a1168158f37128929ed659183938ec8787765870b67a65faaf320c8f5113891`.
-In the table, counts are **families / files**. Changes are by repository path;
-renames can appear as an addition and a removal.
+The initial review compared both unpacked commit archives. `--check` matched
+the current manifest on v0.16.1; on v0.18.0 only `families` was used because
+`inventory.py` attaches the **old** pin. The opt-in procedure below now
+verifies both NARs and reproduces the family inventory, counts and family
+delta with the correct labels. The table's path-level counts are from the
+initial review; renames can appear as an addition and a removal. Inventory
+counts are **families / files**.
 
 | Disposition | v0.16.1 | v0.18.0 | Added / removed / modified paths |
 | --- | ---: | ---: | ---: |
@@ -102,6 +95,55 @@ tree, not just missing from the download. The inventory is a path-and-content
 receipt under today's discovery rules, not a count of upstream tests or native
 passes. The evaluator's inline `@test` and `out/errors.txt` format is harness
 data, not a portable CLI expectation by default.
+
+### Reproduce the source-only inventory
+
+From the repo root, in Bash, with the locked Nixpkgs tree, its Python and Nix
+executables, and **both** fixed source outputs already realized in the local
+`/nix/store` (verified on `x86_64-linux`):
+
+```bash
+(
+  set -euo pipefail
+  # Compute the locked Nixpkgs store path from the local lock, without fetching.
+  hash=$(nix eval --impure --offline --read-only --raw --expr '
+    let l = builtins.fromJSON (builtins.readFile ./infra/tooling/flake.lock);
+        n = l.nodes;
+    in n.${n.${n.${l.root}.inputs.kolohelios-nix}.inputs.nixpkgs}.locked.narHash')
+  nixpkgs=$(nix-store --print-fixed-path --recursive sha256 "$hash" source)
+  test -d "$nixpkgs" || { echo "Missing locked Nixpkgs: $nixpkgs" >&2; exit 1; }
+  dir=infra/tooling/conformance
+  paths=$(nix eval --impure --offline --read-only --option allow-import-from-derivation false \
+    --raw --file "$dir/candidate-inputs.nix" --apply "f: f { nixpkgs = $nixpkgs; }")
+  mapfile -t inputs <<< "$paths"
+  "${inputs[0]}" -I -B "$dir/test_candidate_inventory.py" "${inputs[@]:1}"
+  report=$(mktemp)
+  "${inputs[0]}" -I -B "$dir/candidate_inventory.py" "${inputs[@]:1}" > "$report"
+  printf 'Generated report: %s\n' "$report"
+)
+```
+
+The local [input expression](../infra/tooling/conformance/candidate-inputs.nix)
+selects Python, Nix, `pkgs.cue.src` and the existing candidate recipe's `src`.
+It evaluates only output paths, without flake wiring, builds or fetches; missing
+local inputs must be prepared separately. The [comparison helper](../infra/tooling/conformance/candidate_inventory.py)
+reads trusted, immutable store trees on the host (not in a build sandbox),
+recomputes both full-tree NAR hashes before producing any JSON, and checks the
+reviewed tree against the committed manifest. Supplying the wrong release for
+either role fails with empty stdout. Neither CLI, vendor tree, upstream test
+nor workflow is executed.
+
+`candidateInventory` uses the required manifest schema and discovery rules but
+carries the verified candidate pin. `comparison` records the reviewed pin,
+counts by disposition and sorted family names added, removed or changed.
+Shared rows are changed if any field differs, including the digest of relative
+paths and content. The candidate family array (sorted object keys, two-space
+indentation, trailing newline) reproduces SHA-256
+`5a1168158f37128929ed659183938ec8787765870b67a65faaf320c8f5113891`.
+The generated report is for review only; do not commit it or promote it to a
+required receipt, runner input or baseline.
+
+### Explicit runner cases (static review)
 
 All ten paths with explicit [v11 case rows](../infra/tooling/conformance/baseline.json)
 survive. Four archives are byte-identical (`dotfile`, `issue174`, `issue425`,
