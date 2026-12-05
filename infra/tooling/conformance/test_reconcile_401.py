@@ -113,8 +113,72 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(bad.stdout, b"")
 
 
+class ExpandedLedgerTests(unittest.TestCase):
+    pilot_path = None
+
+    @classmethod
+    def setUpClass(cls):
+        if cls.pilot_path is None:
+            raise unittest.SkipTest("pass --pilot-v11 and the fixed v11 report")
+        cls.baseline = (HERE / "baseline.json").read_bytes()
+        cls.review = (HERE / "reconciliation-401.json").read_bytes()
+        cls.pilot = cls.pilot_path.read_bytes()
+
+    def test_only_unmapped_filetype_rows_change(self):
+        prior = json.loads(RECONCILE(self.baseline, LedgerTests.pilot_path.read_bytes(), self.review))
+        result = json.loads(RECONCILE(self.baseline, self.pilot, self.review))
+        self.assertEqual(result["required"], prior["required"])
+        self.assertEqual(result["pilot"]["inputs"], prior["pilot"]["inputs"])
+        self.assertCountEqual([(r["path"], r["pilotCase"]) for r in result["rows"] if r["pilotCase"]],
+                              [(r["path"], r["case"]) for r in json.loads(self.pilot)["cases"]])
+        self.assertEqual(len(result["rows"]), 40)
+        for previous, current in zip(prior["rows"], result["rows"], strict=True):
+            if previous["finding"] != "untested":
+                self.assertEqual(current, previous)
+                continue
+            self.assertEqual(current["path"], FILETYPES)
+            self.assertEqual(current["requiredCase"], current["pilotCase"])
+            bare = current["requiredCase"] == "reject-bare-extensionless"
+            self.assertEqual(current["finding"], "observational" if bare else "matched-cli-contract")
+            self.assertEqual(current["pilotOutcomes"]["native"], "unsupported" if bare else "pass")
+
+    def test_missing_added_duplicate_or_bad_native_result_rejects(self):
+        for change, message in (("missing", "v11 additions: missing"),
+                                ("added", "v11 additions: .*unexpected"),
+                                ("duplicate", "duplicate pilot row"),
+                                ("native", "bare lookup must remain"),
+                                ("historical", "did not preserve the fixed v10 receipt"),
+                                ("receipt", "pilot SHA-256")):
+            with self.subTest(change=change):
+                pilot = json.loads(self.pilot)
+                rows = pilot["cases"]
+                if change == "missing":
+                    rows.pop()
+                elif change == "added":
+                    rows.append(dict(rows[-1], case="extra"))
+                elif change == "duplicate":
+                    rows.append(rows[-1])
+                elif change == "native":
+                    next(r for r in rows if r["case"] == "reject-bare-extensionless")["results"]["native"]["outcome"] = "pass"
+                elif change == "historical":
+                    rows[0]["argv"].append("extra")
+                else:
+                    rows[-1]["argv"].append("extra")
+                with self.assertRaisesRegex(ValueError, message):
+                    RECONCILE(self.baseline, pack(pilot), self.review)
+
+    def test_receipt_emitted_deterministically(self):
+        first = RECONCILE(self.baseline, self.pilot, self.review).encode()
+        command = [sys.executable, "-I", "-B", str(SCRIPT), str(self.pilot_path)]
+        second = subprocess.run(command, cwd=HERE, capture_output=True, check=True).stdout
+        self.assertEqual(first, second)
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        sys.exit("usage: test_reconcile_401.py FIXED_V10_REPORT [unittest options]")
+        sys.exit("usage: test_reconcile_401.py FIXED_V10_REPORT [--pilot-v11 FIXED_V11_REPORT] [unittest options]")
     LedgerTests.pilot_path = Path(sys.argv.pop(1)).resolve()
+    if len(sys.argv) >= 3 and sys.argv[1] == "--pilot-v11":
+        sys.argv.pop(1)
+        ExpandedLedgerTests.pilot_path = Path(sys.argv.pop(1)).resolve()
     unittest.main()

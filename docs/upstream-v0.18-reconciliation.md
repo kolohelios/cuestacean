@@ -1,4 +1,4 @@
-# #401 conformance reconciliation (v11 → pilot v10)
+# #401 conformance reconciliation
 
 This is an accounting ledger, **not a candidate baseline, an adapter admission,
 or new conformance credit**. It reconciles all 38 explicit required v11 rows
@@ -7,7 +7,23 @@ at `54d281c88e48850230b2ab4e0532067794d8935c` with the 27 rows in the fixed
 The 1,996 implicit `file: harness-incompatible` rows in the existing required
 report are outside the ledger; the two explicit script remainders are included.
 
-## Reading the ledger
+## Expanded pilot v11
+
+[#525](https://github.com/kolohelios/cuestacean/pull/525) added the eleven
+previously untested `cmd_filetypes` cases. The expanded reconciliation maps
+all 36 live explicit required rows and the two candidate-only rows; the two
+explicit script remainders remain harness-only. Ten new rows matched their CLI
+contracts. Bare `somefile` is observational: Go rejects at standard-library
+lookup, while native stops before lookup at operand admission. That is not a
+native pass. The earlier findings and required outcomes are unchanged.
+
+The expanded ledger has 18 matched CLI contracts, 12 diagnostic differences,
+two behavior differences, two different-stage findings, four observations,
+and two harness-only rows (40 rows total, including the candidate-only rows).
+There are no unaccounted explicit rows; this does not qualify the whole
+candidate inventory or approve any changed guard or expected result.
+
+## Reading the historical v10 ledger
 
 The [reviewed mapping](../infra/tooling/conformance/reconciliation-401.json)
 references the original txtar line numbers (`L…`) in the
@@ -34,24 +50,19 @@ questions separate:
 
 ## Remaining conformance work before any promotion
 
-1. Replay the ten untested v11 passes in `cmd_filetypes`: empty name, unknown
-   filetype, three implicit `.cue` operands, two relative package forms, two
-   remaining post-copy `cue:` operands, and `./somefile` file-as-package
-   rejection. Review the bare standard-library lookup as its own unsupported
-   row. Preserve literal argv, cwd, copy order and golden, not a nearby form.
-2. Review the changed `json_syntax_error`, `encoding_jsonl` and typed
+1. Review the changed `json_syntax_error`, `encoding_jsonl` and typed
    `cmd_filetypes` guards against both original directives and pinned Go
    diagnostics. Preserve native categories, exact locations and empty stdout.
    The original `vet_trailing` regex is unchanged despite Go wrapper drift.
    Keep JSONL refusal distinct; the `encoding_jsonl` import/JSONL and
    `vet_trailing` JSONL/other-verb remainders are still harness-only.
-3. Decide how to carry the three changed absolute `cmd_filetypes` assertions
+2. Decide how to carry the three changed absolute `cmd_filetypes` assertions
    (including the two rejection-to-success changes); the pilot did not replay
    Windows branches. Keep the two nested assertions separate from the root
    controls and from each other. `dotfile` still needs module admission and
    `issue425` still needs root-list schema admission; their observations do not
    resolve either boundary.
-4. Re-review the exact export fixture preamble guards without weakening the
+3. Re-review the exact export fixture preamble guards without weakening the
    independent literals or silent vet. Decide under [#368](https://github.com/kolohelios/cuestacean/issues/368)
    how to account for the resolve/023 conflict row on unchanged candidate bytes;
    neither the Go CLI conflict nor native parse refusal satisfies the inline
@@ -61,24 +72,29 @@ questions separate:
 
 ## Read-only reproduction
 
-Supply the **existing** v10 JSON receipt; the renderer neither finds a newer
-report nor launches the pilot. It checks both exact input digests and the
-explicit path/case bijection with the mapping, including alias uniqueness and
-candidate-only rows. A missing, additional, duplicate or changed input fails
-before any output. The ledger goes only to stdout; nothing feeds the runner.
+Supply an **existing** fixed v10 or expanded v11 JSON receipt. The renderer
+neither finds a newer report nor launches the pilot. It checks exact receipt
+and baseline digests and the path/case mapping, including alias uniqueness and
+candidate-only rows. For v11 it also verifies that removing exactly the eleven
+reviewed additions and restoring the format number recovers the v10 receipt.
+Missing, additional, duplicate or changed input fails before any output.
+Nothing feeds the required runner.
 
 ```sh
 python=/nix/store/kp6p38x6zb21n7gdlnp9nsm2aagq7sg2-python3-3.13.17/bin/python3
 dir=infra/tooling/conformance
-pilot=/path/to/fixed-v10.json
-"$python" -I -B "$dir/test_reconcile_401.py" "$pilot"
-"$python" -I -B "$dir/reconcile_401.py" "$pilot"
+old=/path/to/fixed-v10.json
+expanded=/path/to/fixed-v11.json
+"$python" -I -B "$dir/test_reconcile_401.py" "$old" --pilot-v11 "$expanded"
+"$python" -I -B "$dir/reconcile_401.py" "$expanded"
 ```
 
 | Evidence | SHA-256 |
 | --- | --- |
 | Immutable v11 `baseline.json` | `c95edf72a6be735589fd54066ad092dbd3d4dde7999a5fb0a7dbbf84f3e2f900` |
 | Fixed v10 pilot JSON | `1525d6f2e74cc1d3bbcfc37a5212322390a7d0f247d13af33afca2da63fd8da0` |
+| Fixed v11 pilot JSON | `d4fd78df7587d0d3ec6ebba5a154f1b2cafebe8e82fa460c00a037da04db1c6d` |
+| Expanded reconciliation JSON | `48df1c47c53a28346bf7e3a1364cfe54dfddb04d91570e9bfd7694de23b1967f` |
 | Existing v11 host `results.jsonl` (cross-checked, not regenerated) | `fd3e2a28b4f38f2e190496c467a740439889b51c5e6b62304ee0d1ca9633c2f4` |
 | Reconciled JSON (byte-identical across both fixed pilot copies and different cwd) | `70b83a928cf712b0d7810154c4489e4b45b83e3ade18172ff27a9d89dcc19bf9` |
 

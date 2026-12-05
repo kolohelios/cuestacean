@@ -10,6 +10,15 @@ HERE = Path(__file__).resolve().parent
 BASE = "54d281c88e48850230b2ab4e0532067794d8935c"
 BASELINE_SHA256 = "c95edf72a6be735589fd54066ad092dbd3d4dde7999a5fb0a7dbbf84f3e2f900"
 PILOT_SHA256 = "1525d6f2e74cc1d3bbcfc37a5212322390a7d0f247d13af33afca2da63fd8da0"
+PILOT_V11_SHA256 = "d4fd78df7587d0d3ec6ebba5a154f1b2cafebe8e82fa460c00a037da04db1c6d"
+PILOT_V11_BASE = "593bf1df11107e3bc2ef50463ce4fcfeb93352a8"
+FILETYPES = "cmd/cue/cmd/testdata/script/cmd_filetypes.txtar"
+V11_FILETYPE_MATCHES = (
+    "export-absolute-file", "export-cue-absolute-extensionless", "export-cue-dot-extensionless",
+    "export-dot-file", "export-file", "export-package", "export-package-slash",
+    "reject-empty-file-name", "reject-relative-file-as-package", "reject-unknown-filetype",
+)
+V11_FILETYPE_OBSERVATION = "reject-bare-extensionless"
 
 
 def unique_object(pairs):
@@ -64,16 +73,50 @@ def pilot_evidence(row):
     }
 
 
+def json_receipt(value):
+    return json.dumps(value, indent=2, sort_keys=True) + "\n"
+
+
+def v11_findings(pilot, mapping):
+    # Only #525's eleven append-only rows can extend the immutable #522 review.
+    require_keys("v11 pilot envelope", pilot, {"formatVersion", "adapterVersion", "inputs", "cases"})
+    delta = index_pilot(pilot["cases"][27:])
+    require_keys("v11 additions", delta, {(FILETYPES, case) for case in (
+        *V11_FILETYPE_MATCHES, V11_FILETYPE_OBSERVATION,
+    )})
+    v10 = dict(pilot, formatVersion=10, cases=pilot["cases"][:27])
+    if hashlib.sha256(json_receipt(v10).encode()).hexdigest() != PILOT_SHA256:
+        raise ValueError("v11 pilot did not preserve the fixed v10 receipt")
+
+    for path, case in sorted(delta):
+        previous = mapping[path, case]
+        if (previous["pilot"], previous["assertion"], previous["finding"]) != (None, "unchanged", "untested"):
+            raise ValueError(f"{(path, case)!r}: not an unchanged untested row in the historical review")
+        outcome = "matched-cli-contract"
+        note = previous["note"] + " #525 replays the original assertion and staging in all three roles."
+        if case == V11_FILETYPE_OBSERVATION:
+            evidence = pilot_evidence(delta[path, case])
+            expected = {"reviewed": "pass", "native": "unsupported", "candidate": "pass"}
+            if evidence["pilotCoverage"] != "observational" or evidence["pilotOutcomes"] != expected:
+                raise ValueError("bare lookup must remain a native unsupported observation")
+            outcome = "observational"
+            note = previous["note"] + " Both Go pins reject at lookup; native refuses at operand admission."
+        mapping[path, case] = dict(previous, pilot=case, finding=outcome, note=note)
+
+
 def reconcile(baseline_data, pilot_data, review_data):
     baseline, pilot, review = map(load, (baseline_data, pilot_data, review_data))
-    if baseline["adapterVersion"] != 11 or (pilot["adapterVersion"], pilot["formatVersion"]) != (11, 10):
-        raise ValueError("expected required adapter v11 and its fixed format-v10 pilot")
+    version = pilot["formatVersion"]
+    if baseline["adapterVersion"] != 11 or pilot["adapterVersion"] != 11 or version not in (10, 11):
+        raise ValueError("expected required adapter v11 and a fixed format-v10 or format-v11 pilot")
     require_keys("review sections", review, {"required", "candidateOnly"})
     required = flatten(baseline["cases"])
     mapping = flatten(review["required"])
     candidate_only = flatten(review["candidateOnly"])
     observed = index_pilot(pilot["cases"])
     require_keys("explicit baseline rows against review", required, mapping)
+    if version == 11:
+        v11_findings(pilot, mapping)
 
     links = set(candidate_only)
     for key, entry in sorted(mapping.items()):
@@ -85,11 +128,12 @@ def reconcile(baseline_data, pilot_data, review_data):
             if target in links:
                 raise ValueError(f"duplicate mapping to pilot row {target!r}")
             links.add(target)
-    require_keys("v10 pilot rows against review", observed, links)
+    require_keys(f"v{version} pilot rows against review", observed, links)
     if hashlib.sha256(baseline_data).hexdigest() != BASELINE_SHA256:
         raise ValueError("required baseline SHA-256 differs from the reviewed v11 input")
-    if hashlib.sha256(pilot_data).hexdigest() != PILOT_SHA256:
-        raise ValueError("pilot SHA-256 differs from the fixed v10 report")
+    pilot_hash = PILOT_SHA256 if version == 10 else PILOT_V11_SHA256
+    if hashlib.sha256(pilot_data).hexdigest() != pilot_hash:
+        raise ValueError(f"pilot SHA-256 differs from the fixed v{version} report")
 
     rows = []
     for key, entry in sorted(mapping.items()):
@@ -131,19 +175,19 @@ def reconcile(baseline_data, pilot_data, review_data):
         rows.append({"path": key[0], "requiredCase": None, "requiredOutcome": None,
                      "relation": "candidate-only", **details, **evidence})
 
-    return json.dumps({
+    return json_receipt({
         "kind": "conformance-reconciliation-only",
         "formatVersion": 1,
-        "baseCommit": BASE,
+        "baseCommit": BASE if version == 10 else PILOT_V11_BASE,
         "required": {"adapterVersion": 11, "revision": baseline["revision"], "sha256": BASELINE_SHA256},
-        "pilot": {"formatVersion": 10, "inputs": pilot["inputs"], "sha256": PILOT_SHA256},
+        "pilot": {"formatVersion": version, "inputs": pilot["inputs"], "sha256": pilot_hash},
         "rows": rows,
-    }, indent=2, sort_keys=True) + "\n"
+    })
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("pilot", type=Path, help="existing fixed v10 report (read-only)")
+    parser.add_argument("pilot", type=Path, help="existing fixed v10 or v11 report (read-only)")
     args = parser.parse_args()
     try:
         output = reconcile((HERE / "baseline.json").read_bytes(), args.pilot.read_bytes(),
