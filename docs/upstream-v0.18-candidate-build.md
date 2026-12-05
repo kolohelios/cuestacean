@@ -52,9 +52,10 @@ The first diagnostic was `aliases: field not allowed:` with locations in
 empty disjunction:`, starting with `cases.add.field: field not allowed:`.
 These are evaluation/closedness diagnostics on the unchanged provider
 composition, not a missing-tool, missing-reference or Rust build failure.
-The probe does not identify the underlying upstream change. It stops before
-later fixtures and the invalid-schema loop; there is no candidate output
-registered in the store and no complete bundle diff.
+The [closedness follow-up](upstream-v0.18-pratt-closedness.md) isolates the
+language v0.18 strict embedding rule and tests closed repair shapes separately.
+The bundle probe stops before later fixtures and the invalid-schema loop;
+there is no candidate output registered in the store and no complete bundle diff.
 
 | Route | Derivation under `/nix/store` | Result |
 | --- | --- | --- |
