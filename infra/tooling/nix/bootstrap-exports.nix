@@ -30,9 +30,11 @@
   prattMeetReference ? null,
   decimalMeet ? false,
   stringMeet ? false,
+  instructionMeet ? false,
 }:
 assert !decimalMeet || prattMeetReference != null;
 assert !stringMeet || decimalMeet;
+assert !instructionMeet || stringMeet;
 let
   cueSources = import ./bootstrap-export-sources.nix {
     inherit (pkgs) lib;
@@ -141,6 +143,19 @@ pkgs.runCommand "cuestacean-bootstrap-json"
             string_meet_staged=true
             ;;
         esac
+      ''}${meetHook instructionMeet ''
+        instruction_meet_staged=false
+        case "$fixture" in
+          tests/valid/lowering-left-twice|tests/valid/lowering-reverse)
+            staged="$PWD/''${fixture##*/}-meet.cue"
+            ${pkgs.python3}/bin/python3 -I -B ${toolingRoot + "/instruction-closedness-probe.py"} \
+              --stage-instruction-meet "$staged" ${cueSources} "$PWD" \
+              ${unaryTables}/instruction-unary-tables.json "$fixture.cue" "''${inputs[@]}"
+            # Only full exports receive the staged bridge; policy_gates keeps the original.
+            inputs[1]="$staged"
+            instruction_meet_staged=true
+            ;;
+        esac
       ''}
       export_policy "''${inputs[@]}" --out json | jq -S . > first.json
       export_policy "''${inputs[@]}" --out json | jq -S . > second.json
@@ -162,6 +177,11 @@ pkgs.runCommand "cuestacean-bootstrap-json"
         esac
       ''}${meetHook stringMeet ''
         if [ "$string_meet_staged" = true ]; then
+          cmp first.json "${prattMeetReference}/$fixture.json"
+          echo "$fixture matches reviewed bundle bytes"
+        fi
+      ''}${meetHook instructionMeet ''
+        if [ "$instruction_meet_staged" = true ]; then
           cmp first.json "${prattMeetReference}/$fixture.json"
           echo "$fixture matches reviewed bundle bytes"
         fi

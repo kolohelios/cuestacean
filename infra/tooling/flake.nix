@@ -124,9 +124,15 @@
           prattMeetReference ? null,
           decimalMeet ? false,
           stringMeet ? false,
+          instructionMeet ? false,
         }:
         import ./nix/bootstrap-exports.nix {
-          inherit prattMeetReference decimalMeet stringMeet;
+          inherit
+            prattMeetReference
+            decimalMeet
+            stringMeet
+            instructionMeet
+            ;
           inherit
             pkgs
             goCue
@@ -1237,6 +1243,12 @@
             prattMeetReference = jsonExports pkgs;
             decimalMeet = true;
             stringMeet = true;
+          };
+          cue-v018-candidate-exports-instruction-meet = makeJsonExports pkgs cue-v018-candidate {
+            prattMeetReference = jsonExports pkgs;
+            decimalMeet = true;
+            stringMeet = true;
+            instructionMeet = true;
           };
           exports = jsonExports pkgs;
           spec-export = specExporter pkgs;

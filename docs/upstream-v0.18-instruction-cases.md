@@ -6,7 +6,9 @@
 from the live Group owner clears the cases failure on the fixed v0.18.0
 candidate. Paired with the proven alias adjustment, it exports the full raw
 policy for both left-twice and the natural selection. This is a scratch
-replay, not a bundle repair or an upgrade decision.
+replay, not a bundle repair or an upgrade decision. The separate
+[instruction meet bundle](upstream-v0.18-candidate-build.md#opt-in-instruction-meet-follow-up)
+uses the same transform after checking the original ordered operands and bytes.
 
 ## One staged operand
 
@@ -86,6 +88,8 @@ python=/nix/store/1dhnkvvsw398m8haq18mjx6i95yid3dr-python3-minimal-3.13.17/bin/p
 The baseline still stops at the unchanged alias failure and at the cases
 failure with the alias-only edit. The follow-up prints its separate receipt
 root and keeps the staged fragment, operand hashes, exact argv, gate and
-full-export receipts, and normalized bytes there. No bundle wiring, production
-source, build, upstream script, conformance or trace work was done. No later
-bundle fixture or invalid loop was attempted.
+full-export receipts, and normalized bytes there. The current `--cases` replay
+also covers the distinct `tests/valid/lowering-reverse.cue` selector, with both
+operand orders and the original gate inputs, for the opt-in bundle follow-up.
+The original #521 proof did not run a build, upstream script, conformance or
+trace; it did not attempt later bundle fixtures or the invalid loop.
