@@ -189,6 +189,36 @@ def execute(native, oracle, operands, files, expected=None, contract="json", tim
         return "error", "fixture setup or execution failed"
 
 
+def missing_package_case(path):
+    # Go CUE v0.16.1 (Apache-2.0): one read-only package export assertion.
+    script, members = archive(path)
+    if script != b"! exec cue export ./issue174\ncmp stderr expect-stderr\n\n":
+        raise ValueError("unexpected missing-package assertion")
+    golden = members["expect-stderr"]
+    if not golden or not {"cue.mod/module.cue", "issue174/issue174.cue"} <= members.keys():
+        raise ValueError("missing expected diagnostic or package context")
+    contract = Rejection(
+        "missing package declaration",
+        rb"\A" + re.escape(golden) + rb"\Z",
+        rb"\Acuestacean: [^\r\n]+/work/issue174/issue174\.cue: "
+        rb"package declaration at byte 0: expected package declaration\n\Z",
+    )
+    return ["export", "./issue174"], members, contract
+
+
+def vet_trailing_case(path, label):
+    operand = f"data-trailing-{label}.json"
+    script, members = archive(path)
+    directive = (f"! exec cue vet schema.cue {operand}\n"
+                 "stderr 'invalid JSON.*after top-level value'\n").encode()
+    if (b"\n" + script).count(b"\n" + directive) != 1:
+        raise ValueError("expected script assertion not found")
+    if "schema.cue" not in members or operand not in members:
+        raise ValueError("missing staged operand")
+    # The preceding blocks are read-only; stage the intact archive.
+    return ["vet", "schema.cue", operand], members, "vet-trailing-json"
+
+
 def cases(path, full_path, native, oracle):
     if path == CLI + "encoding_jsonl.txtar":
         specs = [
@@ -262,21 +292,9 @@ def cases(path, full_path, native, oracle):
             yield f"{'reject' if error_contract else 'export'}-{label}", "upstream-assertion+live-oracle", result
         yield from filetype_package_cases(full_path, native, oracle)
     elif path == CLI + "issue174.txtar":
-        # Go CUE v0.16.1 (Apache-2.0): one read-only package export assertion.
         try:
-            script, members = archive(full_path)
-            if script != b"! exec cue export ./issue174\ncmp stderr expect-stderr\n\n":
-                raise ValueError("unexpected missing-package assertion")
-            golden = members["expect-stderr"]
-            if not golden or not {"cue.mod/module.cue", "issue174/issue174.cue"} <= members.keys():
-                raise ValueError("missing expected diagnostic or package context")
-            contract = Rejection(
-                "missing package declaration",
-                rb"\A" + re.escape(golden) + rb"\Z",
-                rb"\Acuestacean: [^\r\n]+/work/issue174/issue174\.cue: "
-                rb"package declaration at byte 0: expected package declaration\n\Z",
-            )
-            result = execute(native, oracle, ["export", "./issue174"], members, contract=contract)
+            args, members, contract = missing_package_case(full_path)
+            result = execute(native, oracle, args, members, contract=contract)
         except (OSError, KeyError, ValueError):
             result = "error", "upstream missing-package fixture could not be loaded"
         yield "reject-missing-package-declaration", "upstream-assertion+live-oracle", result
@@ -284,18 +302,9 @@ def cases(path, full_path, native, oracle):
         yield from json_syntax_cases(full_path, native, oracle)
     elif path == CLI + "vet_trailing.txtar":
         for label in ("garbage", "mismatch"):
-            operand = f"data-trailing-{label}.json"
             try:
-                script, members = archive(full_path)
-                directive = (f"! exec cue vet schema.cue {operand}\n"
-                             "stderr 'invalid JSON.*after top-level value'\n").encode()
-                if (b"\n" + script).count(b"\n" + directive) != 1:
-                    raise ValueError("expected script assertion not found")
-                if "schema.cue" not in members or operand not in members:
-                    raise ValueError("missing staged operand")
-                args = ["vet", "schema.cue", operand]
-                # The preceding blocks are read-only; stage the intact archive.
-                result = execute(native, oracle, args, members, contract="vet-trailing-json")
+                args, members, contract = vet_trailing_case(full_path, label)
+                result = execute(native, oracle, args, members, contract=contract)
             except (OSError, KeyError, ValueError):
                 result = "error", "upstream vet fixture could not be loaded"
             yield f"vet-trailing-{label}", "upstream-assertion+live-oracle", result
