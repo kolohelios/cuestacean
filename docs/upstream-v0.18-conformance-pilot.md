@@ -1,12 +1,14 @@
 # Go CUE v0.18.0 conformance pilot
 
 This [#401](https://github.com/kolohelios/cuestacean/issues/401) pilot compares
-three already-adapted rejections and four positive export/vet cases with the
-existing packaged Cuestacean at
-`0e627ec493966e56fc57420a5b7bbc0f4ae4a9e9`, the required Go CUE v0.16.1 and the
-isolated Go CUE v0.18.0 candidate. It does not change the pin, assertions or
-baseline of the [required runner](upstream-conformance.md). It is not an upgrade
-verdict or new conformance credit.
+three unchanged-archive rejections, four positive export/vet cases and five
+`json_syntax_error.txtar` rejections across the existing packaged Cuestacean,
+the required Go CUE v0.16.1 and the isolated Go CUE v0.18.0 candidate. The JSON
+syntax extension starts from Cuestacean `a895b5b1456e13ce8d18d17b85c8fd0ec7c1ae32`
+and reuses all binaries from the previous pilot, including native from
+`0e627ec493966e56fc57420a5b7bbc0f4ae4a9e9`. It does not change the pin, assertions
+or baseline of the [required runner](upstream-conformance.md). It is not an
+upgrade verdict or new conformance credit.
 
 ## Exact inputs
 
@@ -32,17 +34,24 @@ candidate derivation references the fixed source, the vendor derivation
 `9mnkk4mvd689vdgs1p0b6g8q7q4jv4ar-cue-v018-candidate-vendor.drv`, and Go 1.26.10.
 Observed `cue version` output identifies the reviewed executable as `(devel)`
 with language v0.16.1 and the candidate as v0.18.0 with language v0.18.0; both
-report Go 1.26.10.
+report Go 1.26.10. The JSON syntax extension confirmed the CLI outputs and
+source edges with read-only `nix-store --query` calls: the reviewed CLI
+references `jma8gpdq79kgbrbfyyh895kpwicaizv8-source.drv`, and the candidate
+references `l89q9qk2sbdfq6j0apswj6y59mrrvamv-cue-81b90d2963ed1d60b99306e45507fe6d73f37bb5-source.drv`.
+The declared outputs of those source derivations are exactly the roots above.
+Reproduction uses the fixed output paths and hashes, not the presence of local
+`.drv` files or the version strings as authentication.
 
 ## Unchanged archives: rejection controls
 
-All four upstream fixtures in the pilot are Apache-2.0 and stay in the pinned
-source trees. For the two script archives the pilot requires byte-for-byte
-archive equality, then uses the reviewed copy for all three CLIs. It stages
+All upstream fixtures in the pilot are Apache-2.0 and stay in the pinned source
+trees. For these two script archives the pilot requires byte-for-byte archive
+equality, then uses the reviewed copy for all three CLIs. It stages
 every unchanged member, including the `issue174` enclosing module (language
 v0.9.0), with the original typed argv.
 No script, shell command from an archive, or upstream harness runs. Earlier
-`vet_trailing` blocks are read-only; JSONL and other verbs are not exercised.
+`vet_trailing` blocks are read-only; its JSONL and other command blocks are not
+exercised.
 
 | Upstream archive under `cmd/cue/cmd/testdata/script` | Case | Native | Reviewed | Candidate |
 | --- | --- | --- | --- | --- |
@@ -62,8 +71,8 @@ contracts stays an unexpected mismatch; it is not assumed to be semantic drift.
 
 ## Changed archives: literal export and concrete vet
 
-Only `cue/testdata/export/000.txtar` and `cue/testdata/export/003.txtar` are
-admitted from the changed archives. The reviewed archive must have a zero-byte
+The only evaluator archives admitted are `cue/testdata/export/000.txtar` and
+`cue/testdata/export/003.txtar`. The reviewed archive must have a zero-byte
 preamble and exactly `in.cue`, `out/compile`, `out/eval/stats` and `out/evalalpha`.
 The candidate must have exactly the preamble line below (UTF-8, one final LF),
 and the same member names except for the removed `out/compile`. Its
@@ -94,6 +103,50 @@ CLIs emitted the same bytes for `export in.cue`: `"hello"` for `000` and
 `vet -c in.cue` produced no output on either stream. No positive case showed CLI
 output or exit-status drift.
 
+## Changed script: JSON syntax rejection
+
+[`json_syntax_error.txtar` (reviewed)](https://github.com/cue-lang/cue/blob/6d609d768f1686f9a3a2a20197cacdbb70e5c79d/cmd/cue/cmd/testdata/script/json_syntax_error.txtar)
+and [the candidate copy](https://github.com/cue-lang/cue/blob/81b90d2963ed1d60b99306e45507fe6d73f37bb5/cmd/cue/cmd/testdata/script/json_syntax_error.txtar)
+contain the same five read-only `export` commands. Only the preamble changes:
+comments describe Go 1.27's JSON v2 offsets, all stderr assertions gain end
+anchors, and `x1`, `x2` and `x5` allow alternative columns (`2`, `5` and `11`
+respectively). The pilot pins the raw preamble (all directives, comments and
+whitespace) and the complete archive separately for each source role.
+
+| Source role | Archive SHA-256 | Directive preamble SHA-256 |
+| --- | --- | --- |
+| Reviewed (also native) | `3009c000a94096745be4df99a21a8ad4a632af5d17720100cb6d5c3b3813e5b0` | `706af76e7fd2223df4be9fe649aaec91e090ecc40ee088b83263951ff426415d` |
+| Candidate | `ef5e6c8889734aedfc862190b5ef2835cf01ffa14c1a3aa7c2d5634f3af3fbde` | `c311b0727d5f32a7304db622878345f7175f8b44255897d6701a70ea16b3d95b` |
+
+The member set must be exactly `x1.json` through `x4.json` and `x5.jsonl`, and
+all five member byte strings, including the zero-byte `x4.json`, must match
+across sources. The pilot stages the complete original member map from each
+role's source (reviewed for native) for every invocation. It passes fixed
+`["export", FILE]` arguments; it does not interpret the script, apply its
+regexes at runtime, rewrite a file, or run any command from the preamble.
+
+All fifteen invocations exited 1 with empty stdout. Both Go executables
+reported the same decoder message and `./FILE:line:column` per case, at the
+exact Go 1.26.10 positions below. Reviewed stderr starts with
+`invalid JSON for file "<workdir>/<file>": `; only the staging prefix varies.
+The candidate starts with `invalid JSON: ` and must match the entire remaining
+message and location, including its newline. Each candidate row is
+`known-diagnostic-drift`, not `pass`. The alternative offsets in the candidate
+script are **not** accepted for these binaries. The native column below gives
+its exact message after `cuestacean: `.
+
+| Operand | Go diagnostic and position (both roles) | Native diagnostic and outcome |
+| --- | --- | --- |
+| `x1.json` | `invalid character '"' after object key:value pair`, `4:3` | ``invalid JSON: expected `,` or `}` at line 4 column 3`` — pass |
+| `x2.json` | `invalid character ':' after top-level value`, `1:6` | `invalid JSON: trailing characters at line 1 column 6` — pass |
+| `x3.json` | `invalid character 'b' looking for beginning of value`, `1:1` | `invalid JSON: expected value at line 1 column 1` — pass |
+| `x4.json` | `unexpected end of JSON input`, `1:1` | `invalid JSON: EOF while parsing a value at line 1 column 0` — pass |
+| `x5.jsonl` | `invalid character ']' looking for beginning of value`, `8:12` | `input must be an explicit .cue/.json file or - for stdin` — unsupported |
+
+The exact native file-format refusal is a required control for `x5.jsonl`, not
+an acceptable malformed-input diagnostic from either Go role. No native JSON
+Lines parsing or general JSON/JSONL parity is established.
+
 ## Reproduce without building
 
 From the repository root with the exact cited assets already in the local
@@ -116,24 +169,37 @@ archive, source or context drift, or a failed adapter guard) exit nonzero with
 no JSON, before any fixture invocation. Each case reports launch/staging
 errors and abnormal exits as `error`, timeouts as
 `timeout`, and unexpected process results as `mismatch`. Both control roles
-must pass before the candidate runs. Exit zero permits only controls passing
-and candidate results that match or show the exact named diagnostic drift;
-it does not count drift as a pass or feed a baseline. JSON format v2 reports
-`archiveSha256` by executable role and adds `inCueSha256` for the positive
-cases. The report was byte-identical across two runs (SHA-256
+must match before the candidate runs, including the exact `unsupported` native
+outcome for `x5.jsonl`. Exit zero requires those controls and candidate results
+that match or show the exact named drift. Neither `unsupported` nor drift is a
+pass, and the report does not feed a baseline. JSON format v3 retains the v2
+fields and adds `directiveSha256` by role and the shared `operandSha256` for the
+JSON syntax rows. Two runs were byte-identical (SHA-256
+`83c2440855ff4d4885ea6dcf56ebab5b5b6e7f7c6cc68e131637835086af0d9f`). The
+previous seven case rows, input receipts and adapter version were identical
+to those in the v2 report (SHA-256
 `c20c49c5c891048de34ee07c47adc950a4874d620a174e1bbedf7b2621af03f4`).
-Except for the digest field's shape, the three prior rejection rows were
-identical to the v1 report at `35f2b00c7e2940af96bf6f17fc366cd990cdbe09`.
 
-The focused tests passed, including negative controls for either preamble,
-source drift (even if both sources change together), missing or changed
-context, and nonsilent vet. Comparing the base and current required v11
-runner on just the four reviewed archives produced identical rows matching
-the committed baseline, including the unadapted remainder of `vet_trailing`.
-Both required runner versions still reject the two candidate archives at the
+The earlier four-archive pilot checked both evaluator preambles, source drift
+(even if both copies change together), missing or changed context, and
+nonsilent vet. Its focused v11 run on the four reviewed archives matched the
+committed baseline, including the unadapted remainder of `vet_trailing`.
+The required runner rejected the two candidate evaluator archives at the
 preamble guard before invoking either CLI.
 
+For the JSON syntax extension, focused tests also checked role/directive
+substitution, whitespace drift, missing or changed members (including equal
+modifications in both trees), and whole-archive drift. Substituting the live
+candidate source or executable for the reviewed input also failed before any
+fixture launch. Process controls rejected alternate columns, a wrong filename
+or category, truncated or extra stderr, nonempty stdout, and the old wrapper
+in the candidate role. Launch
+failures, abnormal exits and timeouts remained distinct. A focused live v11 run
+on the reviewed JSON syntax archive matched the committed baseline (four passes
+and one unsupported). The candidate copy still fails all five required v11
+fixture guards before any CLI invocation.
+
 No other changed archives, language-version changes, broader corpus parity,
-construction or research gates were tested. Neither the full required Nix
-checks nor Shaka preflight were rerun for this pilot. The remaining
+construction or research gates were tested. No builds or fetches were needed;
+neither the full required Nix checks nor Shaka preflight were rerun. The remaining
 [upgrade gates](upstream-v0.18-review.md#staged-upgrade-gates-not-run) still apply.
