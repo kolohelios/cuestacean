@@ -393,7 +393,7 @@ class EncodingJsonlPilotTests(unittest.TestCase):
               patch.object(pilot, "prepare_cases", side_effect=pilot.encoding_jsonl_cases),
               patch.object(pilot.runner, "invoke", side_effect=invoke) as process):
             report = pilot.report()
-        self.assertEqual(report["formatVersion"], 4)
+        self.assertEqual(report["formatVersion"], 5)
         self.assertEqual(report["adapterVersion"], 11)
         specs = (
             ("export-input-one", ["export", "input-one.json"], "pass"),
@@ -508,6 +508,174 @@ class EncodingJsonlPilotTests(unittest.TestCase):
                 self.assertEqual(pilot.main(), 1)
             results = json.loads(out.getvalue())["cases"][0]["results"]
             self.assertEqual(results[role]["outcome"], outcome)
+            self.assertEqual(results["candidate"]["outcome"], "not-run")
+            self.assertEqual([call.args[0] for call in invoke.call_args_list],
+                             [pilot.TOOLS[role][0] for role in ("reviewed", "native")])
+
+
+class FiletypePilotTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        roots = {role: root / role for role in ("reviewed", "candidate")}
+        self.enterContext(patch.object(pilot, "ROOTS", roots))
+        self.golden = b'{\n    "a": 5\n}\n'
+        shared = {"cue.mod/module.cue": b'module: "example.org/root"\n', "somefile.cue": b"a: 5\n",
+                  "somepkg/somefile.cue": b"package somepkg\n\na: 5\n", "export.golden": self.golden}
+        self.members = {
+            "reviewed": shared,
+            "candidate": {**shared, "nested/cue.mod/module.cue": b'module: "example.org/nested"\n',
+                          "nested/x.cue": b"package nested\n"},
+        }
+        template = (b"! exec cue export json: somefile.cue\nstderr '%s'\n\n"
+                    b"exec cue export cue: somefile.cue\ncmp stdout export.golden\n\n"
+                    b"exec cue export ./somepkg\ncmp stdout export.golden\n\n"
+                    b"cp somefile.cue somefile\n\n"
+                    b"! exec cue export json: somefile\nstderr '%s'\n\n"
+                    b"exec cue export cue: somefile\ncmp stdout export.golden\n\n")
+        self.preamble = {"reviewed": template % ((b"invalid JSON for file",) * 2),
+                         "candidate": template % ((b"invalid JSON",) * 2)}
+        self.paths = {role: path / pilot.FILETYPES for role, path in roots.items()}
+        self.data = {}
+        for role, path in self.paths.items():
+            members = b"".join(f"-- {name} --\n".encode() + data for name, data in self.members[role].items())
+            self.data[role] = self.preamble[role] + members
+            path.parent.mkdir(parents=True)
+            path.write_bytes(self.data[role])
+        self.archives = {role: self.digest(data) for role, data in self.data.items()}
+        self.directives = {role: self.digest(preamble) for role, preamble in self.preamble.items()}
+        self.enterContext(patch.object(pilot, "FILETYPES_ARCHIVE_SHA256", self.archives))
+        self.enterContext(patch.object(pilot, "FILETYPES_DIRECTIVE_SHA256", self.directives))
+
+    @staticmethod
+    def digest(data):
+        return hashlib.sha256(data).hexdigest()
+
+    @staticmethod
+    def stderr(operand):
+        name = operand.encode()
+        tail = b"invalid character 'a' looking for beginning of value:\n    ./" + name + b":1:1\n"
+        return {
+            "reviewed": b'invalid JSON for file "/tmp/conformance-test/work/' + name + b'": ' + tail,
+            "candidate": b"invalid JSON: " + tail,
+            "native": b"cuestacean: invalid JSON: expected value at line 1 column 1\n",
+        }
+
+    def test_four_literal_rows_with_role_and_copy_specific_context(self):
+        def invoke(binary, argv, members):
+            role = next(role for role, tool in pilot.TOOLS.items() if tool[0] == binary)
+            if argv[1] == "json:":
+                return 1, b"", self.stderr(argv[-1])[role]
+            return 0, b'{"a":5}\n' if role == "native" else self.golden, b""
+
+        with (patch.object(pilot, "verify_inputs", return_value={}),
+              patch.object(pilot, "prepare_cases", side_effect=pilot.filetype_cases),
+              patch.object(pilot.runner, "invoke", side_effect=invoke) as process):
+            rows = pilot.report()["cases"]
+        specs = (
+            ("reject-json-file", ["export", "json:", "somefile.cue"], False),
+            ("export-cue-file", ["export", "cue:", "somefile.cue"], False),
+            ("reject-json-extensionless", ["export", "json:", "somefile"], True),
+            ("export-cue-extensionless", ["export", "cue:", "somefile"], True),
+        )
+        calls = []
+        for row, (label, argv, copied) in zip(rows, specs, strict=True):
+            self.assertEqual((row["path"], row["case"], row["argv"]), (pilot.FILETYPES, label, argv))
+            self.assertEqual(row["archiveSha256"], dict(self.archives, native=self.archives["reviewed"]))
+            self.assertEqual(row["directiveSha256"], dict(self.directives, native=self.directives["reviewed"]))
+            self.assertEqual(row["operandSha256"], self.digest(self.members["reviewed"]["somefile.cue"]))
+            self.assertEqual(row["fixtureCopy"], {"from": "somefile.cue", "to": "somefile"} if copied else None)
+            export = argv[1] == "cue:"
+            self.assertEqual(row.get("goldenSha256"), self.digest(self.golden) if export else None)
+            self.assertEqual({role: result["outcome"] for role, result in row["results"].items()}, {
+                "reviewed": "pass", "native": "pass", "candidate": "pass" if export else "known-diagnostic-drift",
+            })
+            for role in ("reviewed", "native", "candidate"):
+                members = dict(self.members["candidate" if role == "candidate" else "reviewed"])
+                if copied:
+                    members["somefile"] = members["somefile.cue"]
+                calls.append((pilot.TOOLS[role][0], argv, members))
+        self.assertEqual([call.args for call in process.call_args_list], calls)
+
+    def test_input_and_copy_guard_fail_before_launch_or_json(self):
+        copy = b"cp somefile.cue somefile\n"
+        assertion = b"exec cue export cue: somefile\ncmp stdout export.golden\n"
+        shared_source = b"-- somefile.cue --\na: 5\n"
+        for roles, before, after, repin, diagnostic in (
+            (("reviewed",), self.preamble["reviewed"], self.preamble["candidate"], False, "reviewed .* directives"),
+            (("candidate",), copy, copy + b"\n", False, "candidate .* directives"),
+            (("reviewed",), copy, b"", True, "reviewed .* copy"),
+            (("candidate",), self.preamble["candidate"], self.preamble["candidate"].replace(copy, b"") + copy,
+             True, "candidate .* copy position: reject-json-extensionless"),
+            (("candidate",), assertion, assertion * 2, True, "candidate .* assertion .*: export-cue-extensionless"),
+            (("candidate",), b"-- nested/x.cue --\npackage nested\n", b"", False, "candidate .* members"),
+            (("reviewed",), shared_source, shared_source + b"-- somefile --\na: 5\n", False, "reviewed .* members"),
+            (("candidate",), shared_source, shared_source.replace(b"5", b"6"), False, "shared .* not byte-identical"),
+            (("reviewed", "candidate"), self.golden, self.golden.replace(b"5", b"6"), False,
+             "reviewed .* archive digest"),
+            (("candidate",), b"-- nested/x.cue --\n", b"-- nested/x.cue --\r\n", False, "candidate .* archive digest"),
+        ):
+            with self.subTest(roles=roles, diagnostic=diagnostic):
+                altered = {}
+                for role in roles:
+                    altered[role] = self.data[role].replace(before, after, 1)
+                    self.paths[role].write_bytes(altered[role])
+                archives = {role: self.digest(data) for role, data in altered.items()} if repin else {}
+                directives = {role: self.digest(data.split(b"-- cue.mod/module.cue --\n", 1)[0])
+                              for role, data in altered.items()} if repin else {}
+                out, err = io.StringIO(), io.StringIO()
+                try:
+                    with (patch.dict(self.archives, archives), patch.dict(self.directives, directives),
+                          patch.object(pilot, "verify_inputs"),
+                          patch.object(pilot, "prepare_cases", side_effect=pilot.filetype_cases),
+                          patch.object(pilot.runner, "invoke") as invoke, patch("sys.argv", ["candidate_pilot.py"]),
+                          redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as exit_status):
+                        pilot.main()
+                    self.assertEqual(exit_status.exception.code, 1)
+                    self.assertEqual(out.getvalue(), "")
+                    self.assertRegex(err.getvalue(), diagnostic)
+                    invoke.assert_not_called()
+                finally:
+                    for role in roles:
+                        self.paths[role].write_bytes(self.data[role])
+
+    def test_json_requires_exact_role_and_operand_diagnostic(self):
+        cases = pilot.filetype_cases()
+        for case in (cases[0], cases[2]):
+            stderr = self.stderr(case.argv[-1])
+            drift = stderr["candidate"]
+            for role, result in (
+                ("reviewed", (1, b"", drift)),
+                ("candidate", (1, b"", stderr["reviewed"])),
+                ("candidate", (1, b"", drift.replace(case.argv[-1].encode() + b":", b"wrong.cue:"))),
+                ("candidate", (1, b"", drift.replace(b":1:1", b":1:2"))),
+                ("candidate", (1, b"", drift.replace(b"'a'", b"'b'"))),
+                ("candidate", (1, b"", drift[:-1])),
+                ("candidate", (1, b"", drift + b"warning\n")),
+                ("candidate", (1, b"{}\n", drift)),
+                ("candidate", (0, b"", drift)),
+                ("reviewed", (1, b"", b"no such file or directory\n")),
+                ("native", (1, b"", b"cuestacean: input must be an explicit .cue/.json file or - for stdin\n")),
+            ):
+                with (self.subTest(case=case.name, role=role, result=result),
+                      patch.object(pilot.runner, "invoke", return_value=result)):
+                    self.assertEqual(pilot.observe(role, case)[0], "mismatch")
+
+    def test_copy_launch_failure_and_missing_operand_do_not_unlock_candidate(self):
+        case = pilot.filetype_cases()[2]
+        reviewed = (1, b"", self.stderr("somefile")["reviewed"])
+        native = (1, b"", self.stderr("somefile")["native"])
+        for controls, role, expected in (
+            ((OSError("copy failed"), native), "reviewed", "error"),
+            ((reviewed, (1, b"", b"cuestacean: no such file or directory\n")), "native", "mismatch"),
+        ):
+            out = io.StringIO()
+            with (self.subTest(role=role), patch.object(pilot, "verify_inputs", return_value={}),
+                  patch.object(pilot, "prepare_cases", return_value=[case]),
+                  patch.object(pilot.runner, "invoke", side_effect=controls) as invoke,
+                  patch("sys.argv", ["candidate_pilot.py"]), redirect_stdout(out)):
+                self.assertEqual(pilot.main(), 1)
+            results = json.loads(out.getvalue())["cases"][0]["results"]
+            self.assertEqual(results[role]["outcome"], expected)
             self.assertEqual(results["candidate"]["outcome"], "not-run")
             self.assertEqual([call.args[0] for call in invoke.call_args_list],
                              [pilot.TOOLS[role][0] for role in ("reviewed", "native")])
