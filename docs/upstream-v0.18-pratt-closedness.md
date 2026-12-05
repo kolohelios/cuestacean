@@ -231,4 +231,6 @@ all missing-slot and malformed-shape controls, and compiler/driver equivalence
 before rerunning the opt-in bundle. Do not substitute materialized policy or
 retry a failed native route. This probe did not run a build or preflight,
 exercise later bundle fixtures, change the production language/pin, or clear
-any other #401 gate.
+any other #401 gate. The [opt-in real-policy follow-up](upstream-v0.18-pratt-raw-proof.md)
+replays the first repair option against both actual selections without changing
+those production inputs.
