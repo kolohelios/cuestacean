@@ -393,7 +393,7 @@ class EncodingJsonlPilotTests(unittest.TestCase):
               patch.object(pilot, "prepare_cases", side_effect=pilot.encoding_jsonl_cases),
               patch.object(pilot.runner, "invoke", side_effect=invoke) as process):
             report = pilot.report()
-        self.assertEqual(report["formatVersion"], 6)
+        self.assertEqual(report["formatVersion"], 7)
         self.assertEqual(report["adapterVersion"], 11)
         specs = (
             ("export-input-one", ["export", "input-one.json"], "pass"),
@@ -826,6 +826,148 @@ class ResolvePilotTests(unittest.TestCase):
         with patch.object(pilot.runner, "invoke") as invoke:
             rows = list(pilot.runner.cases(pilot.RESOLVE, self.paths["candidate"], "native", "oracle"))
         self.assertEqual([(case, result[0]) for case, _, result in rows], [("in.cue:vet-concrete", "error")])
+        invoke.assert_not_called()
+
+
+class ArchiveGapPilotTests(unittest.TestCase):
+    # Exact small archive bytes from the pinned Go CUE sources (Apache-2.0).
+    # CLI calls are mocked; a mutated archive is never staged for a CLI.
+    dotfile = (
+        b'exec cue export ./.foo\ncmp stdout stdout.golden\n\n'
+        b'-- .foo/x.cue --\npackage foo\n\nx: 1\n\n-- stdout.golden --\n{\n    "x": 1\n}\n'
+    )
+    issue425 = (
+        b"exec cue vet list.cue list.json\n\ncmp stdout expect-stdout\n\n"
+        b"-- list.cue --\n[]\n\n-- list.json --\n[]\n\n-- expect-stdout --\n"
+    )
+    members = {"list.cue": b"[]\n\n", "list.json": b"[]\n\n", "expect-stdout": b""}
+    silence = (0, b"", b"")
+    refusal = (1, b"", b"cuestacean: invalid vet schema: source byte 0: ordinary file fields required\n")
+
+    def setUp(self):
+        temporary = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.roots = {role: temporary / role for role in ("reviewed", "candidate")}
+        self.enterContext(patch.object(pilot, "ROOTS", self.roots))
+        for root in self.roots.values():
+            for path, data in ((pilot.DOTFILE, self.dotfile), (pilot.ISSUE425, self.issue425)):
+                fixture = root / path
+                fixture.parent.mkdir(parents=True, exist_ok=True)
+                fixture.write_bytes(data)
+        self.enterContext(patch.object(pilot, "verify_inputs", return_value={}))
+        self.enterContext(patch.object(pilot, "prepare_cases", side_effect=pilot.prepare_archive_gaps))
+        self.enterContext(patch("sys.argv", ["candidate_pilot.py"]))
+
+    def run_report(self, results):
+        out = io.StringIO()
+        with patch.object(pilot.runner, "invoke", side_effect=results) as invoke, redirect_stdout(out):
+            status = pilot.main()
+        return status, json.loads(out.getvalue())["cases"], [call.args for call in invoke.call_args_list]
+
+    def assert_preflight_rejection(self, diagnostic):
+        out, err = io.StringIO(), io.StringIO()
+        with (patch.object(pilot.runner, "invoke") as invoke, redirect_stdout(out), redirect_stderr(err),
+              self.assertRaises(SystemExit) as exit_status):
+            pilot.main()
+        self.assertEqual(exit_status.exception.code, 1)
+        self.assertEqual(out.getvalue(), "")
+        self.assertRegex(err.getvalue(), diagnostic)
+        invoke.assert_not_called()
+
+    def test_dotfile_is_not_covered_and_only_original_list_vet_runs(self):
+        status, (dotfile, vet), calls = self.run_report([self.silence, self.refusal, self.silence])
+        self.assertEqual(status, 0)
+        self.assertEqual((dotfile["path"], dotfile["argv"], dotfile["coverage"]),
+                         (pilot.DOTFILE, ["export", "./.foo"], "not-covered"))
+        for result in dotfile["results"].values():
+            self.assertEqual(result["outcome"], "not-run")
+            self.assertIn("harness-created parent cue.mod", result["reason"])
+            self.assertNotIn("exitCode", result)
+        argv = ["vet", "list.cue", "list.json"]
+        self.assertEqual((vet["path"], vet["argv"], vet["coverage"]), (pilot.ISSUE425, argv, "observational"))
+        self.assertEqual(calls, [(pilot.TOOLS[role][0], argv, self.members)
+                                 for role in ("reviewed", "native", "candidate")])
+        for row, raw, members in (
+            (dotfile, self.dotfile, {".foo/x.cue": b"package foo\n\nx: 1\n\n",
+                                    "stdout.golden": b'{\n    "x": 1\n}\n'}),
+            (vet, self.issue425, self.members),
+        ):
+            self.assertEqual(row["archiveSha256"], dict.fromkeys(pilot.TOOLS, hashlib.sha256(raw).hexdigest()))
+            directives = hashlib.sha256(raw.split(b"-- ", 1)[0]).hexdigest()
+            self.assertEqual(row["directiveSha256"], dict.fromkeys(pilot.TOOLS, directives))
+            self.assertEqual(row["memberSha256"], dict.fromkeys(pilot.TOOLS, {
+                name: hashlib.sha256(data).hexdigest() for name, data in members.items()
+            }))
+        for role in pilot.TOOLS:
+            result = vet["results"][role]
+            native = role == "native"
+            self.assertEqual(result["sourceRole"], "reviewed" if native else role)
+            self.assertEqual(result["outcome"], "unsupported" if native else "pass")
+            self.assertEqual(result["exitCode"], int(native))
+            self.assertIs(result["stdoutEmpty"], True)
+            self.assertEqual(result["diagnostic"], self.refusal[2].decode("ascii") if native else "")
+
+    def test_archive_drift_even_in_not_covered_row_is_fatal_before_report(self):
+        for path, raw, roles, before, after, diagnostic in (
+            (pilot.DOTFILE, self.dotfile, ("candidate",), b"./.foo\n", b"./.foo \n", "candidate gap directives"),
+            (pilot.DOTFILE, self.dotfile, ("reviewed",), b"-- stdout.golden --", b"-- other --", "reviewed gap members"),
+            (pilot.DOTFILE, self.dotfile, ("candidate",), b"-- .foo/x.cue --\n", b"-- .foo/x.cue --\r\n",
+             "gap archive is not byte-identical"),
+            (pilot.ISSUE425, self.issue425, ("candidate",), b"-- list.json --", b"-- list.data --", "candidate gap members"),
+            (pilot.ISSUE425, self.issue425, ("reviewed",), b"-- expect-stdout --\n", b"-- expect-stdout --\n\n",
+             "nonempty reviewed vet golden"),
+            (pilot.ISSUE425, self.issue425, ("reviewed", "candidate"), b"[]", b"value: []", "reviewed gap archive digest"),
+        ):
+            with self.subTest(path=path, diagnostic=diagnostic):
+                for role in roles:
+                    (self.roots[role] / path).write_bytes(raw.replace(before, after, 1))
+                try:
+                    self.assert_preflight_rejection(diagnostic)
+                finally:
+                    for role in roles:
+                        (self.roots[role] / path).write_bytes(raw)
+
+    def test_ambient_module_is_not_allowed(self):
+        # Simulate detection without creating a cue.mod anywhere.
+        with patch.object(pilot.os.path, "lexists", return_value=True):
+            self.assert_preflight_rejection("ambient cue.mod")
+
+    def test_refusals_never_substitute_for_go_success_or_native_admission_check(self):
+        for role, result, outcome in (
+            ("reviewed", self.refusal, "mismatch"),
+            ("native", self.silence, "mismatch"),
+            ("native", (1, b"", b"cuestacean: invalid vet schema: source byte 0: unexpected token\n"), "mismatch"),
+            ("native", (1, b"", b"cuestacean: vet setup: cannot read schema\n"), "mismatch"),
+            ("native", (1, b"", b"cuestacean: unsupported vet data: object root required\n"), "mismatch"),
+            ("native", (1, b"", self.refusal[2][:-1]), "mismatch"),
+            ("native", (1, b"", self.refusal[2] + b"warning\n"), "mismatch"),
+            ("native", (1, b"unexpected output", self.refusal[2]), "mismatch"),
+            ("native", (2, b"", self.refusal[2]), "error"),
+            ("native", OSError("fixture setup failed"), "error"),
+            ("reviewed", (None, b"", b""), "timeout"),
+            ("candidate", self.refusal, "mismatch"),
+            ("candidate", (0, b"\n", b""), "mismatch"),
+            ("candidate", (0, b"", b"unexpected warning\n"), "mismatch"),
+            ("candidate", (-9, b"", b""), "error"),
+        ):
+            with self.subTest(role=role, result=result):
+                roles = ("reviewed", "native", "candidate")
+                responses = [self.silence, self.refusal, self.silence]
+                responses[roles.index(role)] = result
+                status, (_, row), calls = self.run_report(responses)
+                self.assertEqual(status, 1)
+                self.assertEqual(row["results"][role]["outcome"], outcome)
+                self.assertNotIn("diagnostic", row["results"][role])
+                self.assertEqual([args[0] for args in calls], [pilot.TOOLS[key][0]
+                                 for key in (roles if role == "candidate" else roles[:2])])
+                if role != "candidate":
+                    self.assertEqual(row["results"]["candidate"]["outcome"], "not-run")
+
+    def test_required_runner_retains_archive_level_unsupported_without_cli(self):
+        with patch.object(pilot.runner, "invoke") as invoke:
+            for path in (pilot.DOTFILE, pilot.ISSUE425):
+                for root in self.roots.values():
+                    rows = list(pilot.runner.cases(path, root / path, "native", "oracle"))
+                    self.assertEqual([(case, result[0]) for case, _, result in rows], [("archive", "unsupported")])
         invoke.assert_not_called()
 
 

@@ -6,8 +6,10 @@ three unchanged-archive rejections, four positive export/vet cases, five
 exports, four typed relative-file `cmd_filetypes.txtar` assertions, and one
 concrete-vet probe for `resolve/023_correct_error_messages.txtar` across the
 existing packaged Cuestacean, the required Go CUE v0.16.1 and the isolated Go CUE
-v0.18.0 candidate. The JSON syntax, encoding and filetypes extensions started
-from `a895b5b1456e13ce8d18d17b85c8fd0ec7c1ae32`,
+v0.18.0 candidate. The unchanged `dotfile.txtar` and `issue425.txtar` cohort
+records one uncovered directory assertion and one live vet observation (Go
+success versus native refusal). The JSON syntax, encoding and filetypes
+extensions started from `a895b5b1456e13ce8d18d17b85c8fd0ec7c1ae32`,
 `a32f7e7d3e264c77e29deb157f40d4839f21cdb3` and
 `fdb035b5d5192e4345919c358c93e2a14765c5b7`, respectively. All reuse the original
 pilot binaries, including native from `0e627ec493966e56fc57420a5b7bbc0f4ae4a9e9`.
@@ -300,6 +302,59 @@ mode. `evaluatorComparison` is `not-compared`, and no new native conformance
 credit follows. The required v11 adapter still rejects the candidate's empty
 preamble at its legacy fixture guard; its reviewed row remains a pass.
 
+## Unchanged archives: directory export and top-level-list vet
+
+This cohort started from `c25dfd9d2e59ff1e46c0f0671cc9270492ea1e3c` and
+uses the same realized inputs above. For each of these two Apache-2.0 archives,
+the pilot checks byte equality across pins and the fixed whole-archive digest,
+exact directive preamble and member set before running any probe. It records
+archive, preamble and individual member SHA-256s by role (native uses the
+reviewed snapshot).
+
+| Archive under `cmd/cue/cmd/testdata/script` | Shared archive SHA-256 | Shared directive SHA-256 |
+| --- | --- | --- |
+| [`dotfile.txtar`](https://github.com/cue-lang/cue/blob/6d609d768f1686f9a3a2a20197cacdbb70e5c79d/cmd/cue/cmd/testdata/script/dotfile.txtar) | `ecde39ec359998933727dfc06b97b83c4c28edb4267ce27f24321a548ec115fd` | `0a34501d290e1522ad87a66014efccc1796f6df706fcbf4c0bf2c289573d4d8d` |
+| [`issue425.txtar`](https://github.com/cue-lang/cue/blob/6d609d768f1686f9a3a2a20197cacdbb70e5c79d/cmd/cue/cmd/testdata/script/issue425.txtar) | `d0cc9596e217ca163be44969ffb2d957f594a56bb038fb9c8fbc1e4e7b9ac327` | `744fc42de00484f187fb460ce3e0236686c931a7091efca9bae70f0b1bbcd22e` |
+
+**`dotfile`: not covered.** The sole assertion is `export ./.foo` with
+`stdout.golden`. Neither archive contains a module, but the
+[reviewed harness setup](https://github.com/cue-lang/cue/blob/6d609d768f1686f9a3a2a20197cacdbb70e5c79d/cmd/cue/cmd/script_test.go#L350-L365)
+and [candidate harness setup](https://github.com/cue-lang/cue/blob/81b90d2963ed1d60b99306e45507fe6d73f37bb5/internal/cuetestscript/cuetestscript.go#L124-L159)
+both create an empty `cue.mod` directory above `WORK`. The original command
+loads a directory, so the enclosing module-search context is part of the
+setup. The pilot neither creates that directory nor substitutes a module-free
+or explicit-file export. All three roles are `not-run`; nothing from the
+archive is staged and no live result is claimed.
+
+**`issue425`: observational only.** The sole command uses explicit,
+import-free files, not package lookup or module declarations. No earlier script
+commands supply state. Each invocation stages only `list.cue`, `list.json`
+(both `[]` followed by two LF bytes) and the zero-byte `expect-stdout`, all unchanged
+from its source snapshot. The typed argv is `['vet', 'list.cue', 'list.json']`,
+without added flags. The pilot does not need the harness's empty parent marker
+for these explicit files and refuses to run under an ambient `cue.mod`.
+Both Go CLIs independently match exit 0, stdout exactly equal to the empty
+golden, and empty stderr. Native exits 1 with empty stdout and this exact
+stderr, including its final LF:
+
+```text
+cuestacean: invalid vet schema: source byte 0: ordinary file fields required
+```
+
+That is `unsupported` on the guarded original list schema, not parser parity
+or a vet conflict: native refuses the root form before vetting the data. A
+missing file, another parser diagnostic, a data-side refusal, or unexpected
+native success does not match. A failed Go reviewed or native control leaves
+the Go candidate `not-run` and fails the pilot.
+
+Focused negatives check that neither archive can drift (even if both copies
+change together), the empty golden and staged files stay intact, and no
+module is staged or inherited. They also check exact exit and stream
+contracts, launch errors, abnormal exits, timeouts and candidate gating. A
+focused host check against both pinned archive copies confirmed that unchanged
+v11 still returns only `archive: unsupported` for each archive, matching the
+required baseline without launching either CLI for those rows.
+
 ## Reproduce without building
 
 From the repository root with the exact cited assets already in the local
@@ -317,18 +372,29 @@ The [pilot](../infra/tooling/conformance/candidate_pilot.py) accepts no fixture
 or tool overrides and does not fetch or build missing assets. It uses the
 runner's isolated temporary working directories, cleared environment, disabled
 registry, no stdin, five-second timeout and 1 MiB per output file. This is a
-host probe, not an OS sandbox. Input or setup failures (missing or wrong inputs,
+host probe, not an OS sandbox. Preflight failures (missing or wrong inputs,
 archive, source or context drift, or a failed adapter guard) exit nonzero with
-no JSON, before any fixture invocation. Each case reports launch/staging
+no JSON, before any fixture invocation. Each live case reports launch/staging
 errors and abnormal exits as `error`, timeouts as
 `timeout`, and unexpected process results as `mismatch`. Both control roles
 must match before the candidate runs, including the exact `unsupported` native
-outcome for `x5.jsonl`. Exit zero requires those controls, candidate Go results
-that match or show the exact named drift, and the expected `unsupported` result
-for `nativeOnCandidate` on resolve/023. Neither `unsupported` nor drift is a
-pass, and the report does not feed a baseline. JSON format v6 appends only the
-resolve row. Its digest maps are keyed by archive source role, and each result
-names its `sourceRole` and records exact live stderr, exit and stdout status
+outcome for `x5.jsonl` and `issue425`. Exit zero requires those controls,
+candidate Go results that match or show the exact named drift, and the expected
+`unsupported` result for `nativeOnCandidate` on resolve/023. The fixed
+`not-covered` row for `dotfile` does not satisfy a live contract and does not
+block exit zero. Neither `unsupported` nor drift is a pass, and the report does
+not feed a baseline.
+
+JSON format v7 appends only the `dotfile` and `issue425` rows. Two live v7
+reports were byte-identical (SHA-256
+`e2d1920ee04bce26e868c453bce457255562fb1844c094dda85ba6cca0928b07`). Removing those
+two rows and restoring `formatVersion: 6` reproduces the entire prior v6 report,
+including all 20 rows, adapter version and input receipts (SHA-256
+`ca896dc2a4c8e4ff3c63ad627f64130c5ea613886826b71e9d83701a91efedc1`).
+
+JSON format v6 appends only the resolve row. Its digest maps are keyed by
+archive source role, and each result names its `sourceRole` and records exact
+live stderr, exit and stdout status
 when it matches its contract. Two v6 reports were byte-identical (SHA-256
 `ca896dc2a4c8e4ff3c63ad627f64130c5ea613886826b71e9d83701a91efedc1`). Removing
 that row and restoring `formatVersion: 5` reproduces the entire previous v5
