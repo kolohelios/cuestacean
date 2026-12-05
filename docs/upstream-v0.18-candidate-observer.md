@@ -136,6 +136,34 @@ run candidate "$new" "$newcue"
 printf 'Observer test receipts: %s\n' "$work"
 ```
 
+## Standalone sandbox consumer check
+
+The [opt-in verifier](../infra/tooling/nix/cue-v018-public-observer-replay.nix)
+repeats both Rust consumer runs in a strict sandbox. It verifies the five
+input hashes above, compiles just the unchanged test target using the locked
+Rust and C linker, and requires successful exit and empty stderr for both
+process-isolated runs. It emits only a pass receipt, not a binary or captured
+observations. No trace, executor, seed, or research-check routing changes.
+
+On `x86_64-linux` the verifier alone built at one job and two cores:
+`/nix/store/iy7p8ra0dczzpjm2gz6sdrsyhqmsn562-cue-v018-public-observer-replay.drv`.
+Both sets of exact assertions passed. Its output is
+`/nix/store/7kazpspywbx4wxbybax513i34ijr6krp-cue-v018-public-observer-replay`.
+The provider and Go CLI pairs were already realized; no dependency was
+rebuilt. This still does not qualify a trace provider or the full research
+suite. Reproduce from the repository root with all locked inputs realized:
+
+```bash
+nixpkgs=/nix/store/7sa2x9c9566lfxkaxs36n3z4yayl5cy4-source
+expr=infra/tooling/nix/cue-v018-public-observer-replay.nix
+opts=(--offline --no-substitute --no-link --max-jobs 1 --cores 2
+      --option sandbox true --option sandbox-fallback false --option builders ''
+      --option allow-import-from-derivation false --option netrc-file /dev/null)
+nix build "${opts[@]}" --dry-run --file "$expr" --arg nixpkgs "$nixpkgs"
+# Stop if any dependency needs realization; the only allowed builder is the verifier.
+timeout -k 5s 180s nix build "${opts[@]}" -L --file "$expr" --arg nixpkgs "$nixpkgs"
+```
+
 ## Historical compile blocker (before the port)
 
 [#401](https://github.com/kolohelios/cuestacean/issues/401), Cuestacean base
