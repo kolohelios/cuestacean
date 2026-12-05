@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay the #517 instruction row, or probe the closed cases follow-up; no builds."""
+"""Replay the raw instruction proofs or stage the opt-in bundle bridge; no builds."""
 
 import hashlib
 import json
@@ -30,6 +30,14 @@ CORE_GATE = (
     STORE / '4n5vp1rvj1krdlvcvzcchjbj24xz2g64-instruction-core-cases.cue',
 )
 SELECTOR = 'tests/valid/lowering-left-twice.cue'
+REVERSE_SELECTOR = 'tests/valid/lowering-reverse.cue'
+OVERRIDE_SELECTORS = (SELECTOR, REVERSE_SELECTOR)
+SELECTOR_HASHES = {
+    SELECTOR: '82c4cb970148a503721d50ed8033b06b1d9828f32a78aa07133b6e1a74c463f4',
+    REVERSE_SELECTOR: 'a4979518477c2ae34c6946ec00543aa3c79441d69c24e4db883fd64baa4af742',
+    # Natural selection on the raw tuple is a replay control, not a bundle route.
+    'lowering.cue': '77bd4dad9b41edc7b5c85849f072fb9660e1485beb282e1886722192c90ecf42',
+}
 ALIAS_ERROR = '#InstructionLowering.aliases.length: field not allowed:'
 CASE_ERROR = '#InstructionLowering.cases.binaryRuntime: field not allowed:'
 UNARY_ERROR = 'cases.unaryRuntime.parts.0.cases: field not allowed:'
@@ -309,6 +317,34 @@ def closed_cases(fragment):
     return bridge
 
 
+def stage_instruction_meet(output, source, imports, unary, selector, inputs):
+    check(selector in SELECTOR_HASHES, f'unsupported instruction selector: {selector}')
+    # Same order as the raw export; imports are checked as CUE bytes, not JSON.
+    reviewed = (
+        (source / 'schema.cue', '3dd6b4f094e11f59a5a9e50ab9f44b78218722e4877eb555357d4a9821728ade'),
+        (source / 'lowering-fragments.cue', '73a76afcb600fe18027e9730369acb81d90adfe95782eb93875f04eb63e31228'),
+        (unary, 'c4dc4c29bb9d4fa8a97e42124a00b72e21c53f22d1733828bdbba32c73e2bec9'),
+        (source / 'instruction-module.cue', '4efe9c003157240c59baf55f4eb9ff5fdff619ddae7ddea26b7e6ffc0f80bb48'),
+        (imports / 'instruction-module-text.cue', '830ae4e41277291889d516266bb86bd05f1692e442b7772ed0978ef7d83014cc'),
+        (source / 'instruction-module-first.cue', '0b9256fb069d867d65d6d7a7c1825110c22e0d80be15465ad97dc1790a64038f'),
+        (source / 'instruction-module-step.cue', 'd837cfdad35cddf130233f51844c3014f7a2ceff1d240a35ab1334be658a5f2d'),
+        (imports / 'instruction-binary-tables.cue', 'b9f386f49a1c1ad1070adc9d6f0f2f9de6d6713106ebecdd826236e1177f1993'),
+        (source / 'instruction-core-cases.cue', '49a4cbc4d9af15654969fa2288c9d847b35fa8856742b8156b4a98b4f3886a7b'),
+        (source / 'instruction-operand-cases.cue', '913a26c4ab930e0465af6dfde34415f3da811778a3d2ed26009d8a3b5c0d21b7'),
+        (source / 'instruction-binary-runtime.cue', '2a48e9963ecbeeaf9475f2357533c9414fc6fc0f5543ff43a9e96b464e866f82'),
+        (source / 'instruction-right-operand.cue', '9e974e43fb310e89de1f17db11f2cc7ae0078e0390e8a3aa7d7b2478d26d2154'),
+        (source / 'instruction-right-field.cue', 'a47ea153b1921368e900235365210df4fdee0564f2ee1bee2beb8a7a01bd4a6b'),
+        (source / selector, SELECTOR_HASHES[selector]),
+    )
+    check(tuple(inputs) == tuple(path for path, _ in reviewed), 'unexpected ordered raw instruction tuple')
+    originals = [path.read_bytes() for path, _ in reviewed]
+    for (path, digest), data in zip(reviewed, originals, strict=True):
+        check(sha(data) == digest, f'reviewed instruction operand drift: {path}')
+    patched = closed_cases(originals[1])
+    with output.open('xb') as staged:
+        staged.write(patched)
+
+
 def cases_negatives(run, row):
     def full_rejection(label, changed, diagnostic):
         # All positive gates still run in their original order. Only the full
@@ -374,18 +410,21 @@ def cases_main():
         record_tuple(run, rows[run])
     for i in (4, 7):
         check(rows[reviewed][i].read_bytes() == rows[candidate][i].read_bytes(), 'CLI import bytes differ')
-    staged = root / 'lowering-fragments.cue'
-    staged.write_bytes(closed_cases(rows[candidate][1].read_bytes()))
-    rows[candidate] = with_operand(rows[candidate], 1, staged)
-
-    selections = {}
-    for context, selector in (('twice', SRC / SELECTOR), ('natural', SRC / 'lowering.cue')):
+    selections, staged_rows = {}, {}
+    for context, selector in (('twice', SELECTOR), ('natural', 'lowering.cue'), ('reverse-selector', REVERSE_SELECTOR)):
         references = {}
         for run in (reviewed, candidate):
-            row = (*rows[run][:-1], selector)
+            row = (*rows[run][:-1], SRC / selector)
             record_tuple(run, row, context)
-            for order, args in orders(row):
+            full = row
+            if run is candidate:
+                staged = root / f'{context}-meet.cue'
+                stage_instruction_meet(staged, SRC, run.cwd, UNARY, selector, row)
+                full = staged_rows[context] = with_operand(row, 1, staged)
+                record_tuple(run, full, context + '-staged')
+            for order, args in orders(full):
                 label = f'{context}-{order}'
+                # The bundle's gates still use the unchanged bridge.
                 run.gates(label, row)
                 got = run.norm(label, run.export(label, *args))
                 if run is reviewed:
@@ -394,8 +433,8 @@ def cases_main():
                     check(got == references[order], f'{label}: normalized full bytes differ from fresh reviewed export')
         agreed = references['bundle']
         check(agreed == references['reverse'], f'{context}: normalized bytes differ by order')
-        if context == 'twice':
-            check(agreed == (BUNDLE / SELECTOR).with_suffix('.json').read_bytes(), 'reviewed fixture bytes differ')
+        if selector in OVERRIDE_SELECTORS:
+            check(agreed == (BUNDLE / selector).with_suffix('.json').read_bytes(), 'reviewed fixture bytes differ')
         print(f'{context}: {len(agreed)} normalized bytes {sha(agreed)} (both orders)')
         selections[context] = json.loads((candidate.cwd / f'{context}-bundle.sorted.json').read_bytes())
 
@@ -404,13 +443,19 @@ def cases_main():
         check(len(policy['cases']) == 26 and len(policy['aliases']) == 21, f'{context}: slot inventory changed')
         check(policy['cases']['sum']['args'][1]['value']['value'].pop('field') == wanted, 'live sum RHS lost')
     check(selections['natural'] == selections['twice'], 'selector changed more than the sum RHS field')
-    cases_negatives(candidate, (*rows[candidate][:-1], SRC / 'lowering.cue'))
+    cases_negatives(candidate, staged_rows['natural'])
     print('Closed cases: candidate parity and negative controls verified')
 
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['--cases']:
         cases_main()
+    elif sys.argv[1:2] == ['--stage-instruction-meet']:
+        check(len(sys.argv) == 21, 'expected output, source, imports, Unary, selector and 14 instruction operands')
+        output, source, imports, unary = map(Path, sys.argv[2:6])
+        selector = sys.argv[6]
+        check(selector in OVERRIDE_SELECTORS, f'unsupported bundle instruction selector: {selector}')
+        stage_instruction_meet(output, source, imports, unary, selector, map(Path, sys.argv[7:]))
     else:
         check(len(sys.argv) == 1, 'usage: instruction-closedness-probe.py [--cases]')
         main()

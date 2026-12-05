@@ -12,6 +12,8 @@ passes both decimal-family fixtures and stops at `string-literal`. The
 [string closedness follow-up](upstream-v0.18-string-literal-closedness.md)
 isolates that failure. The [string meet follow-up](#opt-in-string-meet-follow-up)
 passes all five string tuples and stops at `tests/valid/lowering-left-twice`.
+The [instruction meet follow-up](#opt-in-instruction-meet-follow-up) completes
+construction and matches the entire reviewed bundle; the pin stays unchanged.
 
 ## What switches
 
@@ -263,6 +265,67 @@ if printf 'this derivation will be built:\n  %s\n' "$drv" | cmp - "$work/plan"; 
 fi
 "${clean[@]}" nix log --offline "$drv"
 ```
+
+## Opt-in instruction meet follow-up
+
+Base `54d281c88e48850230b2ab4e0532067794d8935c`, Linux x86-64. The additional
+`cue-v018-candidate-exports-instruction-meet` route retains the Pratt, decimal
+and string meets and uses [#521's closed aliases and cases projection](upstream-v0.18-instruction-cases.md)
+for exactly two raw instruction selectors: `tests/valid/lowering-left-twice`
+and `tests/valid/lowering-reverse`. The latter is a distinct Module override,
+not the left-twice tuple in reverse operand order. The shared replay compares
+both selectors in both operand orders with fresh, unchanged v0.16.1 exports
+and their own reviewed bundle fixtures. The natural selector on the raw tuple
+remains a replay control only. Canonical `lowering.json` is still a native copy.
+
+The [shared stager](../infra/tooling/instruction-closedness-probe.py) checks the
+14 ordered paths and all 14 input byte hashes, including the live selector,
+Unary DATA, and the imported Text and Binary Tables CUE bytes. It requires
+unique edit anchors, the reviewed staged fragment hash, and a fresh output
+path. Reordered or missing operands, a provider or selector substitution,
+mutation of any input's bytes, and writing over an existing output all reject.
+Only operand 2 of each full export changes. The rendered builder differs
+from the string route only by the staging and comparison hooks, with identical
+input derivations. In particular, both repeats run the original ten gates
+with the original bridge. Raw Module/First/Step, Core and Right → R → Group
+and Runtime remain source. The reviewed JSON is a byte oracle only; there
+is no fallback, forced language, schema opening, or provider swap.
+
+The strict offline dry run planned only the new bundle derivation, with all
+inputs already realized. One sandbox build under the caps below exited 0,
+logged all ten staged fixture comparisons and finished the unchanged final
+invalid-fixture rejection loop. Both instruction fixtures matched their own
+reviewed normalized bytes:
+
+| Selector in `tests/valid/` | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `lowering-left-twice` | 15,552 | `81b29cbbff20c10458dc560281e70709185204a63c5e226b9dd9386acfa241b1` |
+| `lowering-reverse` | 15,556 | `197c4d35e06203dbbb314fab378da1eb3929750f9c434a2468f7dafab461007b` |
+
+| Receipt | Store path (under `/nix/store`) |
+| --- | --- |
+| Derivation | `8k0ygl1s374ydl1dx7sb3zdc24g4718x-cuestacean-bootstrap-json.drv` |
+| Candidate output | `0bj7j2c60m1hk4ng9fq20j995m6bdalw-cuestacean-bootstrap-json` |
+| Reviewed `exports` | `h42ijq275fl447i8h7aml2fpz3rhcnw6-cuestacean-bootstrap-json` |
+
+The complete recursive tree diff exited 0 with no output (266 files in each
+bundle). Both NARs hash to `sha256-cxWmj/eAQieiTvGkfVpL2CFYrnzvYlcqgUiCKAzjnRE=`.
+The `nix log --offline` stdout SHA-256 was
+`72521dd3d8a02fbd3d9e8c39d87efb34e469c8862e0972cca0aa337be61ae573`.
+
+Offline evaluation matched all 46 existing package identities (including
+`exports` and all four earlier candidate bundle routes), 49 non-snapshot
+checks, three apps, two devshells and the formatter on `x86_64-linux`,
+`aarch64-linux` and `aarch64-darwin`. The `markdown-links` and `shell-quality`
+repository snapshots see the edits; their recipes are unchanged. No additional
+builds or full preflight ran. Construction parity for this route does not
+validate generated Rust, executor, conformance, trace, or a pin change.
+
+To replay only this sandbox probe, use the settings in the string meet
+section above with the new attr and derivation from this section and add
+`--option allow-import-from-derivation false` to `opts`. Require the dry run
+to contain only that builder and no fetches or substitutions. If the output
+is already valid, compare it to the reviewed tree without another build.
 
 ## Reproduce with locally realized dependencies
 
