@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay the #517 instruction row and diagnose its first blocker; no builds."""
+"""Replay the #517 instruction row, or probe the closed cases follow-up; no builds."""
 
 import hashlib
 import json
@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 STORE = Path('/nix/store')
@@ -81,20 +82,25 @@ class Replay:
     def export(self, label, *args, **kw):
         return self.call(label, 'export', *args, '--out', 'json', **kw)
 
-    def gates(self, label, files):
+    def gates(self, label, files, *, reject=None):
         schema, fragment, _, module, text, first, step, binary, _, group, runtime, operand, right, _ = files
-        for helper in ('InstructionModuleText', 'InstructionModuleFirst', 'InstructionModuleStep',
-                       'InstructionModule'):
-            self.call(f'{label}-gate-{helper}', 'export', MODULE_SCHEMA, module, text, first, step,
-                      '-e', '#' + helper)
-        self.call(f'{label}-gate-Core', 'export', *CORE_GATE)
-        for helper, providers in (
-            ('RightField', (right,)), ('RightOperand', (right, operand)),
-            ('OperandCases', (right, operand, group)), ('BinaryTables', (binary,)),
-            ('BinaryRuntime', (right, operand, group, binary, runtime)),
-        ):
-            self.call(f'{label}-gate-{helper}', 'export', schema, fragment, *providers,
-                      '-e', '#Instruction' + helper)
+        gates = [(helper, (MODULE_SCHEMA, module, text, first, step), '#' + helper)
+                 for helper in ('InstructionModuleText', 'InstructionModuleFirst', 'InstructionModuleStep',
+                                'InstructionModule')]
+        gates.append(('Core', CORE_GATE, None))
+        gates.extend((helper, (schema, fragment, *providers), '#Instruction' + helper)
+                     for helper, providers in (
+                         ('RightField', (right,)), ('RightOperand', (right, operand)),
+                         ('OperandCases', (right, operand, group)), ('BinaryTables', (binary,)),
+                         ('BinaryRuntime', (right, operand, group, binary, runtime)),
+                     ))
+        for helper, providers, expr in gates:
+            args = tuple(p for p in providers if p is not None) + (('-e', expr) if expr else ())
+            if reject and helper == reject[0]:
+                self.call(f'{label}-gate-{helper}', 'export', *args, status=1, contains=(reject[1],))
+                return
+            self.call(f'{label}-gate-{helper}', 'export', *args)
+        check(reject is None, f'{label}: expected gate not found')
         (self.cwd / f'{label}.full-export-started').touch()
 
     def tuple(self, source):
@@ -167,20 +173,34 @@ def language_controls(root, old, new, unary_select):
                 check(json.loads(out) == want, f'{name}-{label}: unexpected output')
 
 
+def record_tuple(run, row, name='tuple'):
+    workspace = Path(__file__).resolve().parents[2] / 'bootstrap'
+    for operand in row:
+        if operand.is_relative_to(SRC):
+            check(operand.read_bytes() == (workspace / operand.relative_to(SRC)).read_bytes(),
+                  f'workspace source drift: {operand.name}')
+    (run.cwd / f'{name}.sha256').write_text(''.join(f'{sha(f.read_bytes())}  {f}\n' for f in row))
+
+
+def alias_fragments(fragment):
+    unclosed = replace_once(fragment, b'\t\t#InstructionBinaryTables.aliases\n',
+                            b'\t\tfor key, value in #InstructionBinaryTables.aliases {"\\(key)": value}\n')
+    closed = replace_once(unclosed, b'#LoweringPolicy & {\n\taliases: {', b'#LoweringPolicy & {\n\taliases: close({')
+    closed = replace_once(closed, b'\n\t}\n\tmodule: #InstructionModule.module',
+                          b'\n\t})\n\tmodule: #InstructionModule.module')
+    check(sha(closed) == 'bc55811198e6bd2be221c5b2e4d9a1b63d4f90a8c7dd18bfe8b6a9f0497c3f93', 'scratch fragment drift')
+    return unclosed, closed
+
+
 def main():
     root = Path(tempfile.mkdtemp(prefix='instruction-closedness.'))
     print(f'Receipts: {root}', flush=True)
     old, new = Replay(root, 'old', OLD), Replay(root, 'new', NEW)
-    workspace = Path(__file__).resolve().parents[2] / 'bootstrap'
     files, full = {}, {}
     for run, version in ((old, b'v0.16.1'), (new, b'v0.18.0')):
         check(b'CUE language version ' + version in run.call('version', 'version'), 'wrong CLI language version')
         row = files[run] = run.tuple(SRC)
-        for operand in row:
-            if operand.is_relative_to(SRC):
-                check(operand.read_bytes() == (workspace / operand.relative_to(SRC)).read_bytes(),
-                      f'workspace source drift: {operand.name}')
-        (run.cwd / 'tuple.sha256').write_text(''.join(f'{sha(f.read_bytes())}  {f}\n' for f in row))
+        record_tuple(run, row)
         # #517 stops after one attempt; only the good pin proceeds to the repeat.
         for n in range(1, 3 if run is old else 2):
             label = f'full-{n}'
@@ -210,12 +230,7 @@ def main():
         check(data == unary_select, 'native select does not match original schema bytes')
     language_controls(root, old, new, unary_select)
 
-    unclosed = replace_once(files[old][1].read_bytes(), b'\t\t#InstructionBinaryTables.aliases\n',
-                            b'\t\tfor key, value in #InstructionBinaryTables.aliases {"\\(key)": value}\n')
-    closed = replace_once(unclosed, b'#LoweringPolicy & {\n\taliases: {', b'#LoweringPolicy & {\n\taliases: close({')
-    closed = replace_once(closed, b'\n\t}\n\tmodule: #InstructionModule.module',
-                          b'\n\t})\n\tmodule: #InstructionModule.module')
-    check(sha(closed) == 'bc55811198e6bd2be221c5b2e4d9a1b63d4f90a8c7dd18bfe8b6a9f0497c3f93', 'scratch fragment drift')
+    unclosed, closed = alias_fragments(files[old][1].read_bytes())
     staged = root / 'lowering-fragments.cue'
     staged.write_bytes(closed)
     open_control = root / 'bare-projection.cue'
@@ -273,5 +288,129 @@ def main():
     print(f'Closed alias projection: sorted {len(want_alias)} bytes {sha(want_alias)}; no full candidate output')
 
 
+def with_operand(row, index, value):
+    return row[:index] + (value,) + row[index + 1:]
+
+
+def orders(row):
+    return (('bundle', row), ('reverse', row[::-1]))
+
+
+def closed_cases(fragment):
+    _, bridge = alias_fragments(fragment)
+    bridge = replace_once(bridge, b'\tcases: {\n\t\t#InstructionOperandCases.cases\n', b'\tcases: close({\n')
+    for name in (b'sum', b'less', b'lessEqual', b'greater', b'greaterEqual', b'notEqual', b'remainder', b'unify'):
+        slots = re.findall(rb'\t\t' + name + rb': +_\n', bridge)
+        check(len(slots) == 1, f'expected one Group slot: {name!r}')
+        bridge = replace_once(bridge, slots[0], b'\t\t' + name + b': #InstructionOperandCases.cases.' + name + b'\n')
+    bridge = replace_once(bridge, b'\t\tlistSlice:        _\n\t}\n}', b'\t\tlistSlice:        _\n\t})\n}')
+    check(sha(bridge) == '74b92d1534f11ef8ca97e887e01001b204b6451b0770de3ac5525985df8e0a27',
+          'closed cases fragment drift')
+    return bridge
+
+
+def cases_negatives(run, row):
+    def full_rejection(label, changed, diagnostic):
+        # All positive gates still run in their original order. Only the full
+        # operand list is reversed, with deliberately absent operands removed.
+        for order, inputs in orders(tuple(p for p in changed if p is not None)):
+            attempt = f'{label}-{order}'
+            run.gates(attempt, changed)
+            run.export(attempt, *inputs, status=1, contains=(diagnostic,))
+
+    for label, constraint, diagnostic in (
+        ('extra-case', 'cases: unknown: {op: "text", value: "unused"}', 'cases.unknown: field not allowed:'),
+        ('extra-alias', 'aliases: unknown: "unaryRuntime"', 'aliases.unknown: field not allowed:'),
+        ('extra-sum-field', 'cases: sum: unknown: true', 'cases.sum.unknown: field not allowed:'),
+        ('wrong-sum-type', 'cases: sum: args: [_, {value: value: field: 42}]',
+         'cases.sum.args.1.value.value.field: conflicting values 42 and string (mismatched types int and string):'),
+        ('wrong-int-type', 'cases: int: value: value: 42',
+         'cases.int.value.value: conflicting values "runtime::Value::Int" and 42 (mismatched types string and int):'),
+    ):
+        context = run.cwd / f'{label}.cue'
+        context.write_text('package bootstrap\n#InstructionLowering & {' + constraint + '}\n')
+        full_rejection(label, row[:-1] + (context,), diagnostic)
+
+    # The Core gate uses its dedicated oracle, not the live raw Core file.
+    # There is no separate gate for the native Unary JSON in this route.
+    full_rejection('missing-core', with_operand(row, 8, None), 'cases.null: incomplete value')
+    full_rejection('missing-unary', with_operand(row, 2, None), 'cases.unaryRuntime: incomplete value')
+    for label, index, diagnostic in (
+        ('int', 8, 'cases.int: incomplete value'),
+        ('sum', 9, '#InstructionOperandCases.cases.sum.path: incomplete value string:'),
+    ):
+        path = run.cwd / f'missing-slot-{label}.cue'
+        data, n = re.subn(rb'^\t\t' + label.encode() + rb': .*\n', b'', row[index].read_bytes(), flags=re.M)
+        check(n == 1, f'expected one owner line: {label}')
+        path.write_bytes(data)
+        variant = with_operand(row, index, path)
+        if label == 'int':
+            full_rejection('missing-slot-int', variant, diagnostic)
+        else:
+            run.gates('missing-slot-sum', variant, reject=('OperandCases', diagnostic))
+
+    # Actual absent operands, not substitution with selected data. Stop at
+    # the first failing provider gate, with no full-export-started marker.
+    for index, gate, field in (
+        (3, 'InstructionModule', 'module.0.op'), (4, 'InstructionModuleText', 'footer'),
+        (5, 'InstructionModuleFirst', 'op'), (6, 'InstructionModuleStep', 'op'),
+        (7, 'BinaryTables', 'aliases.difference'),
+        (9, 'OperandCases', 'cases.sum.path'), (10, 'BinaryRuntime', 'op'),
+        (11, 'RightOperand', 'op'), (12, 'RightField', 'field'),
+    ):
+        definition = gate if gate.startswith('Instruction') else 'Instruction' + gate
+        run.gates('missing-' + row[index].stem, with_operand(row, index, None),
+                  reject=(gate, f'#{definition}.{field}: incomplete value string:'))
+
+
+def cases_main():
+    root = Path(tempfile.mkdtemp(prefix='instruction-cases.'))
+    print(f'Receipts: {root}', flush=True)
+    reviewed, candidate = Replay(root, 'reviewed', OLD), Replay(root, 'candidate', NEW)
+    rows = {}
+    for run, version in ((reviewed, b'v0.16.1'), (candidate, b'v0.18.0')):
+        check(b'CUE language version ' + version in run.call('version', 'version'), 'wrong CLI language version')
+        rows[run] = run.tuple(SRC)
+        record_tuple(run, rows[run])
+    for i in (4, 7):
+        check(rows[reviewed][i].read_bytes() == rows[candidate][i].read_bytes(), 'CLI import bytes differ')
+    staged = root / 'lowering-fragments.cue'
+    staged.write_bytes(closed_cases(rows[candidate][1].read_bytes()))
+    rows[candidate] = with_operand(rows[candidate], 1, staged)
+
+    selections = {}
+    for context, selector in (('twice', SRC / SELECTOR), ('natural', SRC / 'lowering.cue')):
+        references = {}
+        for run in (reviewed, candidate):
+            row = (*rows[run][:-1], selector)
+            record_tuple(run, row, context)
+            for order, args in orders(row):
+                label = f'{context}-{order}'
+                run.gates(label, row)
+                got = run.norm(label, run.export(label, *args))
+                if run is reviewed:
+                    references[order] = got
+                else:
+                    check(got == references[order], f'{label}: normalized full bytes differ from fresh reviewed export')
+        agreed = references['bundle']
+        check(agreed == references['reverse'], f'{context}: normalized bytes differ by order')
+        if context == 'twice':
+            check(agreed == (BUNDLE / SELECTOR).with_suffix('.json').read_bytes(), 'reviewed fixture bytes differ')
+        print(f'{context}: {len(agreed)} normalized bytes {sha(agreed)} (both orders)')
+        selections[context] = json.loads((candidate.cwd / f'{context}-bundle.sorted.json').read_bytes())
+
+    for context, wanted in (('natural', 'right'), ('twice', 'left')):
+        policy = selections[context]
+        check(len(policy['cases']) == 26 and len(policy['aliases']) == 21, f'{context}: slot inventory changed')
+        check(policy['cases']['sum']['args'][1]['value']['value'].pop('field') == wanted, 'live sum RHS lost')
+    check(selections['natural'] == selections['twice'], 'selector changed more than the sum RHS field')
+    cases_negatives(candidate, (*rows[candidate][:-1], SRC / 'lowering.cue'))
+    print('Closed cases: candidate parity and negative controls verified')
+
+
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:] == ['--cases']:
+        cases_main()
+    else:
+        check(len(sys.argv) == 1, 'usage: instruction-closedness-probe.py [--cases]')
+        main()

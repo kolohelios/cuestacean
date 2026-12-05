@@ -178,5 +178,6 @@ The helper prints its scratch receipt directory and keeps exact argv,
 operand hashes, phase markers, exit status, stdout and stderr there. The
 selective alias export does not replace the unchanged 14-operand proof.
 No build or upstream script ran, and production, flake, trace and conformance
-are unchanged. The probe stops at the cases issue; no later export fixture
-or full repair is required to establish this finding.
+are unchanged. This baseline stops at the cases issue. A separate
+[closed cases replay](upstream-v0.18-instruction-cases.md) tests the real bridge
+with both adjustments without changing the baseline or bundle route.
