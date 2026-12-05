@@ -7,6 +7,9 @@ stops at `decimal`. **A statement projected from a closed definition blocks
 `#ScanIf` from adding its regular `else` field.** This is observable on the
 candidate even with its v0.16.1/v0.17.0 language fallback. It is not the
 language-v0.18 gate isolated for [Pratt](upstream-v0.18-pratt-closedness.md).
+The [separate opt-in decimal meet bundle](upstream-v0.18-candidate-build.md#opt-in-decimal-meet-follow-up)
+now stages the two source meets below; the Pratt-only route still stops at
+unchanged `decimal`.
 
 ## Unchanged sources, exact bytes and phase
 
@@ -148,12 +151,17 @@ already realized:
 ```
 
 The [helper](../infra/tooling/decimal-closedness-probe.py) uses fixed CLIs,
-clean homes, a disabled registry, timeouts and temporary CUE files only. It
-has no build integration. This is a source-level experiment within the
-[scanner contract](../bootstrap/scanner.md#statement-contract), not an upstream
-pin change, nor a fix wired into either candidate bundle or production. The
-post-Pratt bundle still stops at unchanged `decimal`. Later fixture steps and
-the final invalid-schema loop need a separate bundle run and full artifact
-comparison. The decoder/compiler and generated Rust, scanner runtime/diagnostics,
+clean homes, a disabled registry, timeouts and temporary CUE files for this
+independent replay. It now runs the same stager as the new opt-in route for
+both selectors. The stager checks order, membership and each original source
+hash before writing, and replay negatives verify that changed tuples write no
+staged file. Fresh unsorted exports are compared independently for the two
+selectors, whether or not the bundle reaches either fixture. The live `else`,
+schema rejection and missing-predicate controls continue to use staged source.
+
+The bundle follow-up passes both comparisons and first fails at `string-literal`.
+This changes neither production source nor the [scanner contract](../bootstrap/scanner.md#statement-contract).
+Later fixtures, the final invalid-schema loop, and a complete bundle comparison
+remain open. Decoder/compiler checks, generated Rust, scanner runtime/diagnostics,
 full preflight, and the other [#401 upgrade gates](upstream-v0.18-review.md#staged-upgrade-gates-not-run)
 were not exercised or cleared here.
