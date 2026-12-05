@@ -1,4 +1,4 @@
-# Go CUE v0.18.0 trace: bounded import API port
+# Go CUE v0.18.0 trace: import port and private replacement witness
 
 [#401](https://github.com/kolohelios/cuestacean/issues/401), Cuestacean base
 `35f2b00c7e2940af96bf6f17fc366cd990cdbe09`. The trace command now uses
@@ -16,10 +16,10 @@ same field without an import still fails with `ordinary field required`. Plain
 and package-clause files also match literal v1–v4 wire expectations for an exact
 integer, including the final LF. Existing tests and expectations are unchanged.
 
-This clears the observed compile blocker; there was no further failure in those
-suites. It does not exercise or rule out the replacement-path gap below, certify
-broader trace/default parity, or release a candidate trace provider. The production
-pin is unchanged. The original compile failure is recorded separately below.
+This cleared the observed compile blocker. Those suites alone did not exercise
+the replacement path; the private witness below isolates it without extending
+source admission. Neither slice certifies broader trace/default parity or releases
+a candidate trace provider. The production pin is unchanged.
 
 ## Exact ten-hook reversal
 
@@ -53,7 +53,7 @@ edits were applied. Line numbers below are in the **instrumented** candidate.
 4387c8428d1156e3377ffbd3721b610fabf40c8d3f24e190ea853a2e22d36e90  instrumented
 ```
 
-## Candidate replacement path (static coverage gap)
+## Candidate replacement path
 
 In pristine candidate [`appendDisjunct`](https://github.com/cue-lang/cue/blob/81b90d2963ed1d60b99306e45507fe6d73f37bb5/internal/core/adt/disjunct2.go#L793-L864),
 identity still returns before structural comparison. The finalized path now tests
@@ -79,8 +79,8 @@ snapshots the old entry, and no hook completes that event. Results will fail
 sticky with `incomplete trace equality phase` if reached with that token still
 pending (an earlier diagnostic failure may take precedence). Calling this an
 insertion or silently dropping the token would hide the actual accepted
-comparison and survivor. This is a source-level coverage gap, not an observed
-candidate trace failure after compilation.
+comparison and survivor. The private witness below tests this exact diagnostic
+failure, not a source program.
 
 **Next port invariant:** before any candidate trace provider, account for every
 recorded append exactly once, including keep-existing and replace-existing
@@ -93,7 +93,31 @@ replacement branch, plus unchanged v1–v3 bytes and v4 bounds/token checks. A
 private ADT control is not a finite-source reachability witness, and any wire
 change needs separate review. Do not resume held-out research on this receipt.
 
-## Focused sandbox evidence and replay
+## Private ADT witness
+
+[`TestCuestaceanCandidateReplacement`](../bootstrap/oracles/candidate-trace/adt_replacement_test.go)
+starts from Cuestacean base `edc3120a95295daa42004df81d3e85d2ee9f2119` and the
+same fixed candidate inputs below. It supplies a healthy stage-1 v4 batch
+(Enter, RunMode, empty Trials, later Results) around a direct call to the real
+instrumented `appendDisjunct`. The test does not call `crossProduct`, simulate
+any append/comparison hooks, or rerun equality. Slot 0 is the finalized integer
+17, forcing a rejected comparison; slot 1 and the candidate are distinct
+finalized empty structs differing only in their local closedness. The open
+context starts `not/maybe` and the closed context `default/not` (current/original).
+
+| Direction | Actual destination checked before Results | v4 check |
+| --- | --- | --- |
+| Closed existing, open incoming | Same destination slots and length; incoming open context replaces slot 1; closed context detached; survivor `default/maybe` | One unfinished append with two ordered final comparisons. The pending event has no completion kind or assigned destination index, and neither comparison is marked accepted. Results diagnoses `incomplete trace equality phase`. A later balanced batch cannot change the error or add snapshots. Stop returns that error and no batches, and detaches. |
+| Open existing, closed incoming | Same destination slots and length; existing open context stays at slot 1; closed context detached; survivor `default/maybe` | Completed `final` event at index 1, only that comparison accepted, no pending event. Stop returns the post-promotion results. |
+
+Both directions check handwritten pre-promotion snapshots separately from the
+actual destination and mode fields. Capture failure in the replacement direction
+is a diagnostic, not an evaluation failure or a usable trace. The assertions
+make no claim that admitted finite-i64 source reaches this branch. No hook, wire
+rule, existing test expectation, or evaluator code changed; the survivor
+protocol still needs a separate port and review. No held-out research ran.
+
+## Import-port sandbox evidence (historical)
 
 One local `x86_64-linux` series (600-second overall cap, 240 seconds per build,
 one job and two cores) used strict sandboxing without fallback, remote builders
@@ -134,9 +158,31 @@ version, four staged Go file hashes matching the repository and the individual
 test outcomes. `nix-store --query --references` shows the exact fixed source and
 vendor derivations, Go, and the anchor input.
 
-Replay from the repo root, using the existing lock and already realized inputs.
-Both builds are now expected to succeed; do not mask a nonzero exit. The probe
-is not wired into the flake, seed, production checks, devshell, or provider routing.
+## Private witness sandbox evidence and replay
+
+One coordinator-cleared `x86_64-linux` strict offline series used Go 1.26.10,
+one job and two cores, with the caps below. The fixed source and vendor hashes
+were rechecked against the table above before the run. The anchor output
+`/nix/store/c5xvfvnrqwqhd5xpi547j94ggvia697w-cue-v018-candidate-trace-anchors`
+was reused without changes. The compile derivation
+`/nix/store/4hbwmrzj6lkiz014fcr6pgk5w1krbnlz-cue-v018-candidate-trace-compile.drv`
+exited 0: both authored Go suites passed, including both witness directions.
+`nix log` for that derivation records the two destination checks, the sticky
+replacement diagnostic and the successful reverse capture. It also records the
+staged witness SHA-256
+`5880a73fa783315dd118f868cc52ddadfb77659e0c003b3941f9d3ca452f35fc`,
+matching the repository file. The output
+`/nix/store/4sr3hi7zq3s5d8zk98h5y7vhnbsmy4bi-cue-v018-candidate-trace-compile`
+contains only `result.txt`, not an executable or a trace. This series did not
+rebuild the reviewed provider or run preflight.
+
+Run from the repo root with the existing lock and already realized inputs.
+Only the standalone probe now stages the fifth Go file as an internal ADT test;
+its `go list` check requires exactly the two authored ADT test files and no external
+tests. The ADT and trace command suites run without changing their existing
+expectations. Do not mask a nonzero exit. The probe is not wired into the
+flake, seed, devshell, or provider routing. Required validation does not run
+this witness, though repository-wide file checks can see its source.
 
 ```bash
 timeout -k 5s 600s bash <<'SERIES'
@@ -150,8 +196,6 @@ test -d "$nixpkgs"
 common=(--offline --max-jobs 1 --cores 2 --option build-timeout 240
   --option sandbox true --option sandbox-fallback false --option builders ''
   --option substitute false --option netrc-file /dev/null --no-link -L --print-out-paths)
-nix build "${common[@]}" --no-update-lock-file --no-write-lock-file \
-  "path:$(pwd -P)?dir=infra/tooling#default-trace"
 nix build "${common[@]}" --file ./infra/tooling/nix/cue-v018-candidate-trace-probe.nix \
   --arg nixpkgs "$nixpkgs" anchors compile
 SERIES
