@@ -1,6 +1,6 @@
 # String scanner closedness on Go CUE v0.18.0
 
-[#401](https://github.com/kolohelios/cuestacean/issues/401), base
+[#515](https://github.com/kolohelios/cuestacean/pull/515) / [#401](https://github.com/kolohelios/cuestacean/issues/401), base
 `c25dfd9d2e59ff1e46c0f0671cc9270492ea1e3c`. **Two projected wide-Unicode `if`
 statements do not admit the regular `else` field from `#ScanIf`.** The
 seven opcode conflicts in the bundle log are the nonmatching outer branches,
@@ -176,11 +176,12 @@ From the workspace root, with the referenced Linux store paths already realized:
   -I -B infra/tooling/string-literal-closedness-probe.py
 ```
 
-The [CLI-only helper](../infra/tooling/string-literal-closedness-probe.py)
-creates temporary CUE files, compares raw bytes before normalization, and uses
-the reviewed bundle only as a normalized byte oracle. It does not build or
-configure the candidate route. That route still stops at the unchanged string
-tuple. Later bundle fixtures, the final invalid-schema loop, complete bundle
-parity, generated Rust, scanner runtime behavior and the other
-[#401 gates](upstream-v0.18-review.md#staged-upgrade-gates-not-run) are not
-cleared by this export proof. No production source or flake wiring changed.
+The [replay helper](../infra/tooling/string-literal-closedness-probe.py)
+uses the same guarded stager as the [opt-in string-meet bundle route](upstream-v0.18-candidate-build.md#opt-in-string-meet-follow-up).
+It compares fresh raw bytes before normalization and uses the reviewed bundle
+only as a normalized byte oracle. It runs no build. The earlier decimal-meet
+route still stops at the unchanged string tuple; only the new route stages the
+two string meets. This proof does not establish complete bundle parity,
+generated Rust parity, scanner runtime behavior or the other
+[#401 gates](upstream-v0.18-review.md#staged-upgrade-gates-not-run). No production
+CUE source changed.
