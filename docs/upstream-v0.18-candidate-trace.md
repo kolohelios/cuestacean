@@ -93,6 +93,9 @@ replacement branch, plus unchanged v1–v3 bytes and v4 bounds/token checks. A
 private ADT control is not a finite-source reachability witness, and any wire
 change needs separate review. Do not resume held-out research on this receipt.
 
+The [proposed replacement decision](upstream-v0.18-trace-replacement-design.md)
+keeps v4 fail-closed and scopes the next diagnostic to the private probe.
+
 ## Private ADT witness
 
 [`TestCuestaceanCandidateReplacement`](../bootstrap/oracles/candidate-trace/adt_replacement_test.go)
