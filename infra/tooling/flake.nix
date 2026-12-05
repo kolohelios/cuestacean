@@ -402,7 +402,7 @@
           nativeBuilders = nativeBuilders pkgs;
         };
       makeExecutor =
-        pkgs:
+        pkgs: jsonExports:
         import ./nix/executor-build.nix {
           inherit
             pkgs
@@ -417,7 +417,25 @@
             ;
           rustPackage = rustPackage pkgs;
           codegenSeed = codegenSeed pkgs;
-          jsonExports = jsonExports pkgs;
+          inherit jsonExports;
+        };
+      makeCodegenCheck =
+        pkgs: compiler: jsonExports:
+        import ./nix/bootstrap-codegen-check.nix {
+          executor = compiler;
+          inherit
+            pkgs
+            jsonExports
+            loweringNames
+            scannerNames
+            builderNames
+            prattNames
+            filePrattNames
+            vetPrattNames
+            unifyNames
+            ;
+          ruleFixtures = ../../bootstrap/executor/tests/fixtures;
+          generatedRoot = ../../bootstrap/generated;
         };
       specExporterFor =
         pkgs:
@@ -1203,7 +1221,7 @@
             pratt = nativePrattCodegen pkgs;
             instruction = nativeInstructionCodegen pkgs;
           };
-          executor = makeExecutor pkgs;
+          executor = makeExecutor pkgs (jsonExports pkgs);
         }
       );
       sharedFor = pkgs: shared.${pkgs.stdenv.hostPlatform.system};
@@ -1230,7 +1248,7 @@
             candidate = cue-v018-candidate;
             observerSource = ../../bootstrap/oracles/default-observer;
           };
-          # Diagnostic bundle only: never a dependency of checks, seeds or the executor.
+          # Diagnostic bundles: never dependencies of the production executor or seeds.
           cue-v018-candidate-exports = makeJsonExports pkgs cue-v018-candidate { };
           cue-v018-candidate-exports-pratt-meet = makeJsonExports pkgs cue-v018-candidate {
             prattMeetReference = jsonExports pkgs;
@@ -1250,6 +1268,16 @@
             stringMeet = true;
             instructionMeet = true;
           };
+          # Only the complete #523 bundle replaces the reviewed regeneration input.
+          cue-v018-candidate-executor = makeExecutor pkgs cue-v018-candidate-exports-instruction-meet;
+          cue-v018-candidate-cuestacean = import ./nix/cli-package.nix {
+            inherit pkgs;
+            executor = cue-v018-candidate-executor;
+          };
+          # Replay the build's seed generation against the independent Rust goldens.
+          cue-v018-candidate-codegen =
+            makeCodegenCheck pkgs (codegenSeed pkgs)
+              cue-v018-candidate-exports-instruction-meet;
           exports = jsonExports pkgs;
           spec-export = specExporter pkgs;
           native-ast-atom = nativeAtom pkgs;
@@ -1417,22 +1445,7 @@
           native-unify-codegen = nativeUnifierVerification pkgs;
           native-pratt-codegen = nativePrattVerification pkgs;
           native-instruction-codegen = nativeInstructionVerification pkgs;
-          bootstrap-codegen = import ./nix/bootstrap-codegen-check.nix {
-            inherit
-              pkgs
-              loweringNames
-              scannerNames
-              builderNames
-              prattNames
-              filePrattNames
-              vetPrattNames
-              unifyNames
-              ;
-            executor = executor pkgs;
-            jsonExports = jsonExports pkgs;
-            ruleFixtures = ../../bootstrap/executor/tests/fixtures;
-            generatedRoot = ../../bootstrap/generated;
-          };
+          bootstrap-codegen = makeCodegenCheck pkgs (executor pkgs) (jsonExports pkgs);
           bootstrap-source = import ./nix/bootstrap-source-check.nix {
             inherit pkgs;
             executor = executor pkgs;
