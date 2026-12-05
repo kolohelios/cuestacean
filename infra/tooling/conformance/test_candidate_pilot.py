@@ -393,7 +393,7 @@ class EncodingJsonlPilotTests(unittest.TestCase):
               patch.object(pilot, "prepare_cases", side_effect=pilot.encoding_jsonl_cases),
               patch.object(pilot.runner, "invoke", side_effect=invoke) as process):
             report = pilot.report()
-        self.assertEqual(report["formatVersion"], 5)
+        self.assertEqual(report["formatVersion"], 6)
         self.assertEqual(report["adapterVersion"], 11)
         specs = (
             ("export-input-one", ["export", "input-one.json"], "pass"),
@@ -679,6 +679,154 @@ class FiletypePilotTests(unittest.TestCase):
             self.assertEqual(results["candidate"]["outcome"], "not-run")
             self.assertEqual([call.args[0] for call in invoke.call_args_list],
                              [pilot.TOOLS[role][0] for role in ("reviewed", "native")])
+
+
+class ResolvePilotTests(unittest.TestCase):
+    go = b'a: conflicting values "a" and 1 (mismatched types string and int):\n    ./in.cue:1:4\n    ./in.cue:1:10\n'
+    conflict = b"cuestacean: conflicting value types\n"
+    attribute = b"cuestacean: source byte 13: expected LF between file fields\n"
+
+    def setUp(self):
+        temporary = self.enterContext(tempfile.TemporaryDirectory())
+        roots = {role: Path(temporary) / role for role in ("reviewed", "candidate")}
+        self.enterContext(patch.object(pilot, "ROOTS", roots))
+        self.paths = {role: root / pilot.RESOLVE for role, root in roots.items()}
+        self.preambles = {"reviewed": b"#name: correct error messages\n#evalPartial\n", "candidate": b""}
+        # Mock the receipts for these synthetic inputs. Do not copy evaluator
+        # goldens; deliberately use context that cannot pass the CLI contract.
+        base = b'a: "b" & 2'
+        self.members = {
+            "reviewed": {"in.cue": base + b"\n", "out/compile": b"compile stub\n",
+                         "out/eval/stats": b"old stats\n", "out/evalalpha": b"eval stub\n"},
+            "candidate": {"in.cue": base + b'   @test(err,\n  contains="stub")\n',
+                          "out/eval/stats": b"new stats\n", "out/errors.txt": b"harness stub\n"},
+        }
+        self.data = {}
+        for role, path in self.paths.items():
+            path.parent.mkdir(parents=True)
+            self.data[role] = self.preambles[role] + b"".join(
+                f"-- {name} --\n".encode() + data for name, data in self.members[role].items()
+            )
+            path.write_bytes(self.data[role])
+        self.archives = {role: self.digest(data) for role, data in self.data.items()}
+        self.directives = {role: self.digest(data) for role, data in self.preambles.items()}
+        self.sources = {role: self.digest(members["in.cue"]) for role, members in self.members.items()}
+        self.enterContext(patch.object(pilot, "RESOLVE_ARCHIVE_SHA256", self.archives))
+        self.enterContext(patch.object(pilot, "RESOLVE_DIRECTIVE_SHA256", self.directives))
+        self.enterContext(patch.object(pilot, "RESOLVE_IN_CUE_SHA256", self.sources))
+
+    @staticmethod
+    def digest(data):
+        return hashlib.sha256(data).hexdigest()
+
+    def run_report(self, results):
+        out = io.StringIO()
+        with (patch.object(pilot, "verify_inputs", return_value={}),
+              patch.object(pilot, "prepare_cases", side_effect=lambda: [pilot.prepare_resolve()]),
+              patch.object(pilot.runner, "invoke", side_effect=results) as invoke,
+              patch("sys.argv", ["candidate_pilot.py"]), redirect_stdout(out)):
+            status = pilot.main()
+        return status, json.loads(out.getvalue())["cases"][0], [call.args for call in invoke.call_args_list]
+
+    def test_separate_controls_and_candidate_observations_on_original_context(self):
+        observations = (
+            ("reviewed", "reviewed", "reviewed", "pass", self.go),
+            ("native", "native", "reviewed", "pass", self.conflict),
+            ("candidate", "candidate", "candidate", "pass", self.go),
+            ("nativeOnCandidate", "native", "candidate", "unsupported", self.attribute),
+        )
+        status, row, calls = self.run_report([(1, b"", stderr) for *_, stderr in observations])
+        argv = ["vet", "-c", "in.cue"]
+        self.assertEqual(status, 0)
+        self.assertEqual((row["path"], row["case"], row["argv"]), (pilot.RESOLVE, "in.cue:vet-concrete", argv))
+        self.assertEqual(row["evaluatorComparison"], "not-compared")
+        self.assertEqual(row["archiveSha256"], self.archives)
+        self.assertEqual(row["directiveSha256"], self.directives)
+        self.assertEqual(row["inCueSha256"], self.sources)
+        self.assertEqual(calls, [(pilot.TOOLS[tool][0], argv, self.members[source])
+                                 for _, tool, source, _, _ in observations])
+        for label, _, source, outcome, stderr in observations:
+            record = row["results"][label]
+            self.assertEqual((record["sourceRole"], record["outcome"], record["diagnostic"]),
+                             (source, outcome, stderr.decode("ascii")))
+            self.assertEqual(record["exitCode"], 1)
+            self.assertIs(record["stdoutEmpty"], True)
+
+    def test_archive_directive_source_and_context_drift_stop_before_launch_or_json(self):
+        for role, changed, repin, diagnostic in (
+            ("reviewed", self.data["candidate"], True, "reviewed resolve directives"),
+            ("candidate", self.data["reviewed"], True, "candidate resolve directives"),
+            ("candidate", b"\n" + self.data["candidate"], True, "candidate resolve directives"),
+            ("candidate", self.data["candidate"].replace(self.members["candidate"]["in.cue"],
+                                                         self.members["reviewed"]["in.cue"]),
+             True, "candidate resolve in.cue digest"),
+            ("reviewed", self.data["reviewed"].replace(b'"b"', b'"c"'), True, "reviewed resolve in.cue digest"),
+            ("candidate", self.data["candidate"].replace(b"-- out/errors.txt --\nharness stub\n", b""),
+             True, "candidate resolve members"),
+            ("reviewed", self.data["reviewed"] + b"-- unexpected.cue --\n", True, "reviewed resolve members"),
+            ("candidate", self.data["candidate"].replace(b"harness stub", b"altered"),
+             False, "candidate resolve archive digest"),
+        ):
+            with self.subTest(role=role, diagnostic=diagnostic):
+                self.paths[role].write_bytes(changed)
+                updated = {role: self.digest(changed)} if repin else {}
+                out, err = io.StringIO(), io.StringIO()
+                try:
+                    with (patch.dict(self.archives, updated), patch.object(pilot, "verify_inputs"),
+                          patch.object(pilot, "prepare_cases", side_effect=lambda: [pilot.prepare_resolve()]),
+                          patch.object(pilot.runner, "invoke") as invoke, patch("sys.argv", ["candidate_pilot.py"]),
+                          redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as exit_status):
+                        pilot.main()
+                    self.assertEqual(exit_status.exception.code, 1)
+                    self.assertEqual(out.getvalue(), "")
+                    self.assertRegex(err.getvalue(), diagnostic)
+                    invoke.assert_not_called()
+                finally:
+                    self.paths[role].write_bytes(self.data[role])
+
+    def test_failed_reviewed_control_skips_both_candidate_source_runs(self):
+        for controls, role, outcome in (
+            ((OSError("no such file"), (1, b"", self.conflict)), "reviewed", "error"),
+            (((1, b"", self.go), (1, b"", self.attribute)), "native", "mismatch"),
+        ):
+            with self.subTest(role=role):
+                status, row, calls = self.run_report(controls)
+                self.assertEqual(status, 1)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(row["results"][role]["outcome"], outcome)
+                for label in ("candidate", "nativeOnCandidate"):
+                    self.assertEqual(row["results"][label]["outcome"], "not-run")
+
+    def test_candidate_needs_exact_live_diagnostics_not_any_rejection(self):
+        for role, result, outcome in (
+            ("candidate", (1, b"", self.attribute), "mismatch"),
+            ("candidate", (1, b"", b"[eval] " + self.go), "mismatch"),
+            ("candidate", (1, b"", self.go.replace(b":1:10", b":1:11")), "mismatch"),
+            ("candidate", (1, b"", self.go[:-1]), "mismatch"),
+            ("candidate", (1, b"unexpected\n", self.go), "mismatch"),
+            ("candidate", (0, b"", self.go), "mismatch"),
+            ("nativeOnCandidate", (1, b"", self.conflict), "mismatch"),
+            ("nativeOnCandidate", (1, b"", self.attribute.replace(b"13", b"12")), "mismatch"),
+            ("nativeOnCandidate", (1, b"", self.attribute + b"warning\n"), "mismatch"),
+            ("nativeOnCandidate", (1, b"", b"no such file or directory\n"), "mismatch"),
+            ("nativeOnCandidate", (None, b"", b""), "timeout"),
+            ("nativeOnCandidate", (-9, b"", b""), "error"),
+            ("nativeOnCandidate", OSError("fixture setup failed"), "error"),
+        ):
+            with self.subTest(role=role, result=result):
+                results = [(1, b"", self.go), (1, b"", self.conflict), (1, b"", self.go), (1, b"", self.attribute)]
+                results[2 if role == "candidate" else 3] = result
+                status, row, calls = self.run_report(results)
+                self.assertEqual(len(calls), 4)
+                self.assertEqual(status, 1)
+                self.assertEqual(row["results"][role]["outcome"], outcome)
+                self.assertNotIn("diagnostic", row["results"][role])
+
+    def test_required_runner_still_rejects_candidate_preamble_before_launch(self):
+        with patch.object(pilot.runner, "invoke") as invoke:
+            rows = list(pilot.runner.cases(pilot.RESOLVE, self.paths["candidate"], "native", "oracle"))
+        self.assertEqual([(case, result[0]) for case, _, result in rows], [("in.cue:vet-concrete", "error")])
+        invoke.assert_not_called()
 
 
 if __name__ == "__main__":

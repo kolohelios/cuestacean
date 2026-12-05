@@ -3,7 +3,8 @@
 This [#401](https://github.com/kolohelios/cuestacean/issues/401) pilot compares
 three unchanged-archive rejections, four positive export/vet cases, five
 `json_syntax_error.txtar` rejections, three ordinary-JSON `encoding_jsonl.txtar`
-exports and four typed relative-file `cmd_filetypes.txtar` assertions across the
+exports, four typed relative-file `cmd_filetypes.txtar` assertions, and one
+concrete-vet probe for `resolve/023_correct_error_messages.txtar` across the
 existing packaged Cuestacean, the required Go CUE v0.16.1 and the isolated Go CUE
 v0.18.0 candidate. The JSON syntax, encoding and filetypes extensions started
 from `a895b5b1456e13ce8d18d17b85c8fd0ec7c1ae32`,
@@ -248,6 +249,57 @@ in the required reviewed baseline; the candidate's changed absolute behavior
 and new nested-module assertions are outside this comparison. The cohort adds
 no native admission or baseline credit.
 
+## Changed evaluator archive: `resolve/023_correct_error_messages`
+
+This probe started from `daf74cd90bbe109ca9b632a9b4fc8a01b2a567f6`. The
+[reviewed archive](https://github.com/cue-lang/cue/blob/6d609d768f1686f9a3a2a20197cacdbb70e5c79d/cue/testdata/resolve/023_correct_error_messages.txtar)
+uses `#name` and `#evalPartial` directives in a two-line preamble and contains
+`in.cue`, `out/compile`, `out/eval/stats` and `out/evalalpha`. The
+[candidate archive](https://github.com/cue-lang/cue/blob/81b90d2963ed1d60b99306e45507fe6d73f37bb5/cue/testdata/resolve/023_correct_error_messages.txtar)
+has a zero-byte preamble and contains `in.cue`, `out/errors.txt` and
+`out/eval/stats`. The candidate `in.cue` retains the conflict on `a` and adds a
+multiline field attribute `@test` asserting an evaluation error. The pilot
+neither interprets the inline assertion nor uses the archive's output members
+as goldens.
+
+| Source role | Archive SHA-256 | Raw preamble SHA-256 | Original `in.cue` SHA-256 |
+| --- | --- | --- | --- |
+| Reviewed | `7ee5c69f9b9ae877b117f67193f2096f014998d87b6edded999b09d1a8c4cb51` | `f71dcda7b11dde3b5300bae5122c9e81f8be17e8bc06def40a805d6b8ea2d509` | `d57bf84109ab789218b6ad666140b5597c81740b2a775a99e7d3ec23fb414f47` |
+| Candidate | `4885e8da97fbe90573c222a255a42bdc4b43dd61c86b58256524b6596687bfff` | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` | `9bf27c668aac68d035f8e72a306ae680faedc3f624bc4144ac118d589fd338c4` |
+
+The typed adaptation is `vet -c in.cue` for each observation. Each fresh
+invocation stages every member of the selected archive unchanged. The role
+receipts guard the complete archive, the raw preamble, the exact member set
+and the original `in.cue` bytes (including the candidate's full inline `@test`).
+There is no annotation removal or substitution. Both reviewed-source controls
+must pass before either candidate-source invocation. Each of the four
+observations exited 1 with empty stdout:
+
+| Report result | Source | Outcome | Exact diagnostic |
+| --- | --- | --- | --- |
+| `reviewed` (Go v0.16.1) | Reviewed | `pass` | Go diagnostic below |
+| `native` (Cuestacean) | Reviewed | `pass` | `cuestacean: conflicting value types` |
+| `candidate` (Go v0.18.0) | Candidate | `pass` (CLI contract only) | Go diagnostic below |
+| `nativeOnCandidate` (Cuestacean) | Candidate | `unsupported` | `cuestacean: source byte 13: expected LF between file fields` |
+
+```text
+a: conflicting values "a" and 1 (mismatched types string and int):
+    ./in.cue:1:4
+    ./in.cue:1:10
+```
+
+The Go expectation pins the whole stderr, including locations, indentation and
+final LF. Native stderr is exact too, including the final LF. Byte 13 is the
+`@` of `@test`: the native file parser never reaches conflict evaluation on
+that source. Only this exact refusal on the guarded candidate bytes is
+classified as `unsupported`; a setup error or another parser message is not a
+pass. The live Go CLI surfaces the conflict but does not run the inline-test
+harness. Its CLI diagnostic has no `[eval]` marker; this probe does not verify
+harness error codes, structured arguments, relative positions or partial
+mode. `evaluatorComparison` is `not-compared`, and no new native conformance
+credit follows. The required v11 adapter still rejects the candidate's empty
+preamble at its legacy fixture guard; its reviewed row remains a pass.
+
 ## Reproduce without building
 
 From the repository root with the exact cited assets already in the local
@@ -271,10 +323,17 @@ no JSON, before any fixture invocation. Each case reports launch/staging
 errors and abnormal exits as `error`, timeouts as
 `timeout`, and unexpected process results as `mismatch`. Both control roles
 must match before the candidate runs, including the exact `unsupported` native
-outcome for `x5.jsonl`. Exit zero requires those controls and candidate results
-that match or show the exact named drift. Neither `unsupported` nor drift is a
-pass, and the report does not feed a baseline. JSON format v5 appends just the
-four filetypes rows with `directiveSha256` by role, the shared `operandSha256`,
+outcome for `x5.jsonl`. Exit zero requires those controls, candidate Go results
+that match or show the exact named drift, and the expected `unsupported` result
+for `nativeOnCandidate` on resolve/023. Neither `unsupported` nor drift is a
+pass, and the report does not feed a baseline. JSON format v6 appends only the
+resolve row. Its digest maps are keyed by archive source role, and each result
+names its `sourceRole` and records exact live stderr, exit and stdout status
+when it matches its contract. Two v6 reports were byte-identical (SHA-256
+`ca896dc2a4c8e4ff3c63ad627f64130c5ea613886826b71e9d83701a91efedc1`). Removing
+that row and restoring `formatVersion: 5` reproduces the entire previous v5
+report, including all 19 case rows and input receipts. JSON format v5 appended
+the four filetypes rows with `directiveSha256` by role, the shared `operandSha256`,
 the original `goldenSha256` for exports, and `fixtureCopy` (null before the copy,
 `{"from":"somefile.cue","to":"somefile"}` after it). Two fresh v5 reports were
 byte-identical (SHA-256
@@ -328,6 +387,18 @@ reviewed archive matches all 18 baseline rows (14 passes, four unsupported).
 A guard-only check of the candidate archive shows that v11 admits the two
 unchanged `cue:` assertions but rejects both changed `json:` directives before
 execution.
+
+For resolve/023, focused controls swap roles, change the preamble or archive
+context, and remove `@test` or modify source bytes. These fail before launching
+any CLI or emitting JSON. Missing-file and parser diagnostics cannot pass the
+conflict contract, the `[eval]` harness rendering cannot stand in for CLI
+stderr, and an unexpected native conflict on candidate source does not satisfy
+the pinned refusal. A failed reviewed control leaves both candidate-source
+runs `not-run`. The unchanged required v11 runner was also run directly on the
+reviewed pin with the committed baseline and existing binaries: resolve/023
+passed and the full baseline matched. The host results JSONL SHA-256 was
+`fd3e2a28b4f38f2e190496c467a740439889b51c5e6b62304ee0d1ca9633c2f4`; this was not
+a fresh Nix sandbox run.
 
 No other changed archives, language-version changes, broader corpus parity,
 construction or research gates were tested. No builds or fetches were needed;
