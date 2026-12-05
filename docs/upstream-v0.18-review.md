@@ -150,7 +150,10 @@ survive. Four archives are byte-identical (`dotfile`, `issue174`, `issue425`,
 `vet_trailing`); that doesn't prove the new executable satisfies their old
 contracts. The separate [reconciliation ledger](upstream-v0.18-reconciliation.md)
 accounts for each explicit row against the fixed v10 pilot without promoting
-its observations to a baseline. At source level, six archives changed:
+its observations to a baseline. The optional pilot's later
+[filetypes extension](upstream-v0.18-conformance-pilot.md#remaining-explicit-cmd_filetypes-ledger-cases)
+records live evidence for the eleven previously unmapped cases without changing
+that ledger. At source level, six archives changed:
 
 | Fixture | Static evidence; no candidate outcomes measured |
 | --- | --- |

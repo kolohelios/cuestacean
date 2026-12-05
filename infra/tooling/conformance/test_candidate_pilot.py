@@ -393,7 +393,7 @@ class EncodingJsonlPilotTests(unittest.TestCase):
               patch.object(pilot, "prepare_cases", side_effect=pilot.encoding_jsonl_cases),
               patch.object(pilot.runner, "invoke", side_effect=invoke) as process):
             report = pilot.report()
-        self.assertEqual(report["formatVersion"], 10)
+        self.assertEqual(report["formatVersion"], 11)
         self.assertEqual(report["adapterVersion"], 11)
         specs = (
             ("export-input-one", ["export", "input-one.json"], "pass"),
@@ -526,12 +526,24 @@ class FiletypePilotTests(unittest.TestCase):
             "candidate": {**shared, "nested/cue.mod/module.cue": b'module: "example.org/nested"\n',
                           "nested/x.cue": b"package nested\n"},
         }
-        template = (b"! exec cue export json: somefile.cue\nstderr '%s'\n\n"
+        template = (b"! exec cue export ''\nstderr 'empty file name'\n\n"
+                    b"! exec cue export cue+date: somefile.cue\nstderr 'unknown filetype date'\n\n"
+                    b"! exec cue export json: somefile.cue\nstderr '%s'\n\n"
                     b"exec cue export cue: somefile.cue\ncmp stdout export.golden\n\n"
-                    b"exec cue export ./somepkg\ncmp stdout export.golden\n\n"
+                    b"exec cue export somefile.cue\ncmp stdout export.golden\n"
+                    b"exec cue export ./somefile.cue\ncmp stdout export.golden\n"
+                    b"exec cue export ${WORK}${/}somefile.cue\ncmp stdout export.golden\n"
+                    b"exec cue export ./somepkg\ncmp stdout export.golden\n"
+                    b"exec cue export ./somepkg/\ncmp stdout export.golden\n"
                     b"%s\ncp somefile.cue somefile\n\n"
                     b"! exec cue export json: somefile\nstderr '%s'\n\n"
-                    b"exec cue export cue: somefile\ncmp stdout export.golden\n\n%s\n")
+                    b"exec cue export cue: somefile\ncmp stdout export.golden\n"
+                    b"exec cue export cue: ./somefile\ncmp stdout export.golden\n"
+                    b"exec cue export cue: ${WORK}${/}somefile\ncmp stdout export.golden\n"
+                    b"! exec cue export somefile\n"
+                    b"stderr 'standard library import path \"somefile\" cannot be imported as a CUE package'\n\n"
+                    b"! exec cue export ./somefile\nstderr '\\./somefile is a file and not a package directory'\n"
+                    b"%s\n")
         reviewed_dirs = (b'''! exec cue export ${WORK}${/}somepkg
 [!windows] stderr 'cannot use absolute directory ".*somepkg" as package path'
 [windows] stderr 'no encoding specified for file ".*somepkg.*"'
@@ -623,7 +635,24 @@ class FiletypePilotTests(unittest.TestCase):
         absolute_dir = b"exec cue export ${WORK}${/}somepkg${/}\ncmp stdout export.golden\n"
         absolute_file = (b"! exec cue export ${WORK}${/}somefile\n"
                          b"stderr '\\./somefile is a file and not a package directory'\n")
+        dot_file = b"exec cue export ./somefile.cue\ncmp stdout export.golden\n"
+        file = b"exec cue export somefile.cue\ncmp stdout export.golden\n"
+        typed = b"exec cue export cue: ./somefile\ncmp stdout export.golden\n"
         for roles, before, after, repin, diagnostic in (
+            (("reviewed",), b"export ''", b'export ""', True, "reviewed .* assertion .*: reject-empty-file-name"),
+            (("candidate",), b"unknown filetype date", b"invalid CUE", True,
+             "candidate .* assertion .*: reject-unknown-filetype"),
+            (("reviewed",), file + dot_file, dot_file + file, True, "reviewed .* replay order"),
+            (("candidate",), dot_file, dot_file + dot_file.splitlines(keepends=True)[0], True,
+             "candidate .* duplicate command"),
+            (("reviewed",), b"exec cue export ./somepkg/\n", b"exec cue export ./somepkg\n", True,
+             "reviewed .* assertion .*: export-package"),
+            (("candidate",), self.preamble["candidate"], typed + self.preamble["candidate"].replace(typed, b""),
+             True, "candidate .* copy position: export-cue-dot-extensionless"),
+            (("candidate",), b"cannot be imported as a CUE package", b"is missing", True,
+             "candidate .* assertion .*: reject-bare-extensionless"),
+            (("reviewed",), b"stderr '\\./somefile is a file", b"stderr './somefile is a file", True,
+             "reviewed .* assertion .*: reject-relative-file-as-package"),
             (("reviewed",), self.preamble["reviewed"], self.preamble["candidate"], False, "reviewed .* directives"),
             (("candidate",), copy, copy + b"\n", False, "candidate .* directives"),
             (("reviewed",), copy, b"", True, "reviewed .* copy"),
@@ -670,6 +699,7 @@ class FiletypePilotTests(unittest.TestCase):
                           patch.object(pilot, "prepare_cases", side_effect=pilot.filetype_cases),
                           patch.object(pilot.runner, "invoke") as invoke,
                           patch.object(pilot, "invoke_absolute_filetype") as absolute_invoke,
+                          patch.object(subprocess, "Popen") as process,
                           patch("sys.argv", ["candidate_pilot.py"]), redirect_stdout(out), redirect_stderr(err),
                           self.assertRaises(SystemExit) as exit_status):
                         pilot.main()
@@ -678,6 +708,7 @@ class FiletypePilotTests(unittest.TestCase):
                     self.assertRegex(err.getvalue(), diagnostic)
                     invoke.assert_not_called()
                     absolute_invoke.assert_not_called()
+                    process.assert_not_called()
                 finally:
                     for role in roles:
                         self.paths[role].write_bytes(self.data[role])
@@ -723,6 +754,198 @@ class FiletypePilotTests(unittest.TestCase):
             self.assertEqual(results["candidate"]["outcome"], "not-run")
             self.assertEqual([call.args[0] for call in invoke.call_args_list],
                              [pilot.TOOLS[role][0] for role in ("reviewed", "native")])
+
+    def test_replays_use_literal_argv_and_exact_root_state_for_all_roles(self):
+        work_prefix = "${WORK}${/}"
+        specs = (
+            ("reject-empty-file-name", [""], False),
+            ("reject-unknown-filetype", ["cue+date:", "somefile.cue"], False),
+            ("export-file", ["somefile.cue"], False),
+            ("export-dot-file", ["./somefile.cue"], False),
+            ("export-absolute-file", [work_prefix + "somefile.cue"], False),
+            ("export-package", ["./somepkg"], False),
+            ("export-package-slash", ["./somepkg/"], False),
+            ("export-cue-dot-extensionless", ["cue:", "./somefile"], True),
+            ("export-cue-absolute-extensionless", ["cue:", work_prefix + "somefile"], True),
+            ("reject-bare-extensionless", ["somefile"], True),
+            ("reject-relative-file-as-package", ["./somefile"], True),
+        )
+        diagnostics = {
+            "reject-empty-file-name": ("empty file name", "cuestacean: empty file name"),
+            "reject-unknown-filetype": ("unknown filetype date", "cuestacean: unsupported input filetype: cue+date"),
+            "reject-bare-extensionless": ('standard library import path "somefile" cannot be imported as a CUE package',
+                                          "cuestacean: input must be an explicit .cue/.json file or - for stdin"),
+            "reject-relative-file-as-package": ("./somefile is a file and not a package directory",
+                                               "cuestacean: expected a directory and relative target: "
+                                               + work_prefix + "somefile"),
+        }
+        roles = ("reviewed", "native", "candidate")
+        calls = iter((label, args, copied, role) for label, args, copied in specs for role in roles)
+        roots = set()
+
+        def input_members(role, copied):
+            members = dict(self.members["reviewed" if role == "native" else role])
+            if copied:
+                members["somefile"] = members["somefile.cue"]
+            return members
+
+        def launch(argv, *, cwd, env, stdin, stdout, stderr, start_new_session, preexec_fn):
+            label, args, copied, role = next(calls)
+            root = cwd.parent
+            self.assertEqual(cwd, root / "work")
+            self.assertEqual(cwd.resolve(strict=True), cwd)
+            self.assertNotIn(root, roots)
+            roots.add(root)
+            live = [arg.replace(work_prefix, str(cwd) + "/") for arg in args]
+            self.assertEqual(argv, [pilot.TOOLS[role][0], "export", *live])
+            self.assertEqual(env, {"HOME": str(root / "home"), "PATH": "", "LANG": "C", "CUE_REGISTRY": "none",
+                                   "TMPDIR": str(root), "XDG_CACHE_HOME": str(root / "home/cache"),
+                                   "XDG_CONFIG_HOME": str(root / "home/config")})
+            self.assertEqual(stdin, subprocess.DEVNULL)
+            self.assertTrue(start_new_session)
+            self.assertIs(preexec_fn, pilot.runner.limits)
+            self.assertEqual(list((root / "cue.mod").iterdir()), [])
+            staged = {p.relative_to(cwd).as_posix(): p.read_bytes() for p in cwd.rglob("*") if p.is_file()}
+            self.assertEqual(staged, input_members(role, copied))
+            status = int(label in diagnostics)
+            if status:
+                diagnostic = diagnostics[label][role == "native"].replace(work_prefix, str(cwd) + "/")
+                stderr.write((diagnostic + "\n").encode())
+            else:
+                stdout.write(b'{"a":5}\n' if role == "native" else self.golden)
+            process = MagicMock()
+            process.__enter__.return_value.wait.return_value = status
+            return process
+
+        archives = pilot.prepare_filetypes()
+        probes = [pilot.FiletypeReplayProbe(operand, archives) for operand in pilot.FiletypeReplayOperand]
+        with (patch.object(pilot, "verify_inputs", return_value={}),
+              patch.object(pilot, "prepare_cases", return_value=probes), patch.object(subprocess, "Popen", launch)):
+            report = pilot.report()
+        self.assertEqual(list(calls), [])
+        self.assertTrue(all(not root.exists() for root in roots))
+        for row, (label, args, copied) in zip(report["cases"], specs, strict=True):
+            self.assertEqual((row["path"], row["case"], row["argv"]), (pilot.FILETYPES, label, ["export", *args]))
+            self.assertEqual((row["cwd"], row["parentModuleMarker"]), ("work", "cue.mod"))
+            self.assertEqual(row["archiveSha256"], dict(self.archives, native=self.archives["reviewed"]))
+            self.assertEqual(row["directiveSha256"], dict(self.directives, native=self.directives["reviewed"]))
+            self.assertEqual(row["fixtureCopy"], {"from": "somefile.cue", "to": "somefile"} if copied else None)
+            expected_gap = label == "reject-bare-extensionless"
+            self.assertEqual(row.get("coverage"), "observational" if expected_gap else None)
+            status = int(label in diagnostics)
+            self.assertEqual(row.get("goldenSha256"), None if status else self.digest(self.golden))
+            for role, result in row["results"].items():
+                self.assertEqual(result["sourceRole"], "reviewed" if role == "native" else role)
+                self.assertEqual(row["memberSha256"][role], {name: self.digest(data) for name, data in
+                                                            input_members(role, copied).items()})
+                self.assertEqual(result["outcome"], "unsupported" if expected_gap and role == "native" else "pass")
+                self.assertEqual((result["exitCode"], result["stdoutEmpty"]), (status, bool(status)))
+                self.assertEqual(result["diagnostic"], diagnostics[label][role == "native"] + "\n" if status else "")
+                out = b"" if status else b'{"a":5}\n' if role == "native" else self.golden
+                self.assertEqual(result["stdoutSha256"], self.digest(out))
+
+    def test_filetype_replays_refuse_bad_bindings_before_launch(self):
+        operands = pilot.FiletypeReplayOperand
+        archives = pilot.prepare_filetypes()
+        probe = pilot.FiletypeReplayProbe(operands.EXPORT_CUE_ABSOLUTE_EXTENSIONLESS, archives)
+        swapped = {**archives, "candidate": archives["reviewed"]}
+        with patch.object(subprocess, "Popen") as process:
+            for role, bad_probe in (
+                ("other", probe),
+                ("reviewed", pilot.FiletypeReplayProbe("${WORK}${/}somefile", archives)),
+                ("candidate", pilot.FiletypeReplayProbe(probe.operand, swapped)),
+            ):
+                with self.subTest(role=role), self.assertRaisesRegex(ValueError, "filetype replay (role|archive role)"):
+                    pilot.invoke_filetype_replay(role, bad_probe)
+            for operand, changes in (
+                (operands.EXPORT_CUE_ABSOLUTE_EXTENSIONLESS, {"somefile": None}),
+                (operands.EXPORT_CUE_ABSOLUTE_EXTENSIONLESS, {"somefile": b"a: 6\n"}),
+                (operands.EXPORT_FILE, {"somefile": b"a: 5\n"}),
+                (operands.EXPORT_PACKAGE, {"somepkg/somefile.cue": None}),
+                (operands.EXPORT_PACKAGE_SLASH, {"cue.mod/module.cue": None}),
+            ):
+                members = {**pilot.FiletypeReplayProbe(operand, archives).staged_members("reviewed"), **changes}
+                with self.subTest(operand=operand), self.assertRaisesRegex(ValueError, "exact members and copy state"):
+                    pilot._invoke_export("reviewed", operand, {k: v for k, v in members.items() if v is not None})
+            process.assert_not_called()
+
+    def test_filetype_replay_stage_requires_physical_work_marker_and_original_bytes(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve(strict=True)
+        work, marker = root / "work", root / "cue.mod"
+        work.mkdir()
+        members = self.members["reviewed"]
+        for name, content in members.items():
+            dest = work / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(content)
+        spec = pilot.FiletypeReplayOperand.EXPORT_ABSOLUTE_FILE.value
+        with self.assertRaisesRegex(ValueError, "empty parent cue.mod marker"):
+            pilot.filetype_replay_args(root, work, spec, members)
+        marker.mkdir()
+        (marker / "module.cue").touch()
+        with self.assertRaisesRegex(ValueError, "empty parent cue.mod marker"):
+            pilot.filetype_replay_args(root, work, spec, members)
+        (marker / "module.cue").unlink()
+        with self.assertRaisesRegex(ValueError, "physical WORK cwd"):
+            pilot.filetype_replay_args(root, work / "somepkg", spec, members)
+        self.assertEqual(pilot.filetype_replay_args(root, work, spec, members),
+                         ["export", str(work / "somefile.cue")])
+        (work / "somefile.cue").write_bytes(b"a: 6\n")
+        with self.assertRaisesRegex(ValueError, "staged member differs: somefile.cue"):
+            pilot.filetype_replay_args(root, work, spec, members)
+
+    def test_filetype_replay_controls_and_candidate_contracts(self):
+        operands = pilot.FiletypeReplayOperand
+        work = "/fixed/work"
+        go = b"./somefile is a file and not a package directory\n"
+        native = b"cuestacean: expected a directory and relative target: /fixed/work/somefile\n"
+        go_lookup = b'standard library import path "somefile" cannot be imported as a CUE package\n'
+        native_refusal = b"cuestacean: input must be an explicit .cue/.json file or - for stdin\n"
+        relative = {"reviewed": (1, b"", go), "candidate": (1, b"", go), "native": (1, b"", native)}
+        bare = {"reviewed": (1, b"", go_lookup), "candidate": (1, b"", go_lookup), "native": (1, b"", native_refusal)}
+        exports = {"reviewed": (0, self.golden, b""), "candidate": (0, self.golden, b""),
+                   "native": (0, b'{"a":5}\n', b"")}
+        archives = pilot.prepare_filetypes()
+        for operand, valid, role, invalid, expected in (
+            (operands.REJECT_RELATIVE_FILE_AS_PACKAGE, relative, "native", (1, b"", native.replace(b"/fixed", b"/else")), "mismatch"),
+            (operands.REJECT_RELATIVE_FILE_AS_PACKAGE, relative, "reviewed", (1, b"", native), "mismatch"),
+            (operands.REJECT_RELATIVE_FILE_AS_PACKAGE, relative, "candidate", (1, b"", go[:-1]), "mismatch"),
+            (operands.REJECT_RELATIVE_FILE_AS_PACKAGE, relative, "candidate", (1, b"{}", go), "mismatch"),
+            (operands.REJECT_BARE_EXTENSIONLESS, bare, "native", (0, b'{"a":5}\n', b""), "mismatch"),
+            (operands.REJECT_BARE_EXTENSIONLESS, bare, "native", (1, b"", b"missing file\n"), "mismatch"),
+            (operands.REJECT_BARE_EXTENSIONLESS, bare, "candidate", (1, b"", go), "mismatch"),
+            (operands.EXPORT_PACKAGE, exports, "reviewed", (0, b'{"a":5}\n', b""), "mismatch"),
+            (operands.EXPORT_PACKAGE, exports, "candidate", (0, self.golden + b"\n", b""), "mismatch"),
+            (operands.EXPORT_ABSOLUTE_FILE, exports, "native", (0, b'{"a":5,"a":5}\n', b""), "mismatch"),
+            (operands.EXPORT_ABSOLUTE_FILE, exports, "native", (0, b'{"a":6}\n', b""), "mismatch"),
+            (operands.EXPORT_FILE, exports, "native", (0, b'{"a":5}\n', b"warning\n"), "mismatch"),
+            (operands.EXPORT_FILE, exports, "reviewed", (None, b"", b""), "timeout"),
+            (operands.EXPORT_FILE, exports, "native", (-9, b"", b""), "error"),
+            (operands.EXPORT_FILE, exports, "candidate", OSError("setup failed"), "error"),
+        ):
+            def invoke(selected, _):
+                if selected != role:
+                    return work, valid[selected]
+                if isinstance(invalid, OSError):
+                    raise invalid
+                return work, invalid
+
+            probe = pilot.FiletypeReplayProbe(operand, archives)
+            out = io.StringIO()
+            with (self.subTest(operand=operand, role=role, invalid=invalid),
+                  patch.object(pilot, "verify_inputs", return_value={}),
+                  patch.object(pilot, "prepare_cases", return_value=[probe]),
+                  patch.object(pilot, "invoke_filetype_replay", side_effect=invoke) as process,
+                  patch("sys.argv", ["candidate_pilot.py"]), redirect_stdout(out)):
+                self.assertEqual(pilot.main(), 1)
+                results = json.loads(out.getvalue())["cases"][0]["results"]
+                self.assertEqual(results[role]["outcome"], expected)
+                invoked = [call.args[0] for call in process.call_args_list]
+                if role == "candidate":
+                    self.assertEqual(invoked, ["reviewed", "native", "candidate"])
+                else:
+                    self.assertEqual(invoked, ["reviewed", "native"])
+                    self.assertEqual(results["candidate"]["outcome"], "not-run")
 
     def test_absolute_rows_use_fresh_roots_and_exact_role_staging(self):
         specs = [("absolute-package", "somepkg", "${WORK}${/}somepkg"),
@@ -778,7 +1001,7 @@ class FiletypePilotTests(unittest.TestCase):
         with (patch.object(pilot, "verify_inputs", return_value={}),
               patch.object(pilot, "prepare_cases", return_value=probes), patch.object(subprocess, "Popen", launch)):
             report = pilot.report()
-        self.assertEqual(report["formatVersion"], 10)
+        self.assertEqual(report["formatVersion"], 11)
         self.assertEqual(len(calls), len(expected_calls))
         self.assertTrue(all(not root.exists() for root in calls))
         for row, (label, suffix, token) in zip(report["cases"], specs, strict=True):
