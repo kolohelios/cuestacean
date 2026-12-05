@@ -100,9 +100,12 @@ It completed 49 subsequent fixture steps and first failed at **`decimal`**:
 A separate moduleless direct export of `scanner-schema.cue`,
 `decimal-fragments.cue`, and `decimal.cue` in that order matched the reviewed
 `decimal.json` under v0.16.1. The v0.18.0 export exited 1 with zero stdout
-and the same first diagnostics. No scanner source or schema was changed. The
-repaired bundle exited 1, did not register an output and did not reach the
-final rejection loop. Later gates remain untested.
+and the same first diagnostics. The [decimal closedness follow-up](upstream-v0.18-decimal-closedness.md)
+isolates the closed statement projection (including on the candidate's older
+language settings) and checks a two-site repair in scratch only. No scanner
+source, schema or bundle route was changed. The post-Pratt bundle exited 1,
+did not register an output and did not reach the final rejection loop. Later
+gates remain untested.
 
 | Candidate route | Derivation under `/nix/store` | First failing fixture |
 | --- | --- | --- |
