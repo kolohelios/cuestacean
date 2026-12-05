@@ -9,9 +9,11 @@ unsupported and harness-incompatible rows visible.
 The [v0.18.0 upgrade review](upstream-v0.18-review.md) records the candidate
 source, corpus delta and validation gates for #401. The opt-in
 [conformance pilot](upstream-v0.18-conformance-pilot.md) compares both pinned
-Go CLIs and native on three already-adapted rejections and the four positive
-export/vet cases from two changed archives. Neither changes the v0.16.1 pin or
-baseline documented here.
+Go CLIs and native on three unchanged-archive rejections, four positive
+export/vet cases from two changed evaluator archives, and the five
+`json_syntax_error.txtar` cases. It keeps the native JSONL refusal visible as
+`unsupported` and does not count candidate diagnostic drift as a pass. Neither
+changes the v0.16.1 pin or baseline documented here.
 
 ## Source and reproduction
 

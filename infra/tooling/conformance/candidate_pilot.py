@@ -2,7 +2,7 @@
 """Opt-in #401 comparison using the realized x86_64-linux pilot inputs only."""
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import importlib.util
 import json
@@ -42,10 +42,10 @@ TOOLS = {
 }
 ISSUE174 = runner.CLI + "issue174.txtar"
 VET_TRAILING = runner.CLI + "vet_trailing.txtar"
+JSON_SYNTAX = runner.CLI + "json_syntax_error.txtar"
 
-# Go CUE v0.16.1 and v0.18.0 (Apache-2.0). These are the only changed
-# archives admitted: pin both complete archives, including the evaluator dumps
-# (staged as context, never used as expectations).
+# Go CUE v0.16.1 and v0.18.0 (Apache-2.0). Pin both complete evaluator
+# archives, including the dumps (staged as context, never used as expectations).
 EXPORT_ARCHIVE_SHA256 = {
     runner.LANG + "000.txtar": {
         "reviewed": "4f195886888dc4c5e5bc860b2dfe750b613e9cc2002876a8e413303ed98f6cdd",
@@ -58,11 +58,24 @@ EXPORT_ARCHIVE_SHA256 = {
 }
 CANDIDATE_PREAMBLE = "#inlinetest:exclude skip — tests export format, not evaluator semantics\n".encode("utf-8")
 
+# json_syntax_error.txtar from the same Apache-2.0 trees. The directive
+# digests cover each raw preamble, including comments and whitespace. The
+# candidate script's Go 1.27 offset alternatives are not live expectations.
+JSON_SYNTAX_ARCHIVE_SHA256 = {
+    "reviewed": "3009c000a94096745be4df99a21a8ad4a632af5d17720100cb6d5c3b3813e5b0",
+    "candidate": "ef5e6c8889734aedfc862190b5ef2835cf01ffa14c1a3aa7c2d5634f3af3fbde",
+}
+JSON_SYNTAX_DIRECTIVE_SHA256 = {
+    "reviewed": "706af76e7fd2223df4be9fe649aaec91e090ecc40ee088b83263951ff426415d",
+    "candidate": "c311b0727d5f32a7304db622878345f7175f8b44255897d6701a70ea16b3d95b",
+}
+
 
 @dataclass(frozen=True)
 class Archive:
     sha256: str
     members: dict[str, bytes]
+    directive_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -75,6 +88,7 @@ class Case:
     expected: object = None
     bad_token: bytes | None = None
     in_cue_sha256: str | None = None
+    candidate_drift: runner.Rejection | None = None
 
 
 def verify_inputs():
@@ -137,8 +151,60 @@ def unchanged_case(path, name, digest, prepared, bad_token=None):
     return Case(path, name, argv, dict.fromkeys(TOOLS, Archive(digest, members)), contract, bad_token=bad_token)
 
 
+def json_syntax_cases():
+    # Typed operands and the exact Go 1.26.10 diagnostics are authored here,
+    # not parsed from the testscript or obtained from another executable.
+    specs = (
+        ("missing-object-comma", "x1.json", b"4:3",
+         b"invalid character '\"' after object key:value pair",
+         b"invalid JSON: expected `,` or `}` at line 4 column 3"),
+        ("trailing-colon", "x2.json", b"1:6",
+         b"invalid character ':' after top-level value",
+         b"invalid JSON: trailing characters at line 1 column 6"),
+        ("bare-key", "x3.json", b"1:1",
+         b"invalid character 'b' looking for beginning of value",
+         b"invalid JSON: expected value at line 1 column 1"),
+        ("empty-input", "x4.json", b"1:1",
+         b"unexpected end of JSON input",
+         b"invalid JSON: EOF while parsing a value at line 1 column 0"),
+        ("malformed-jsonl", "x5.jsonl", b"8:12",
+         b"invalid character ']' looking for beginning of value",
+         b"input must be an explicit .cue/.json file or - for stdin"),
+    )
+    archives = {}
+    for role, root in ROOTS.items():
+        archive_path = root / JSON_SYNTAX
+        preamble, members = runner.archive(archive_path)
+        directives = hashlib.sha256(preamble).hexdigest()
+        if directives != JSON_SYNTAX_DIRECTIVE_SHA256[role]:
+            raise ValueError(f"unexpected {role} JSON syntax directives: {JSON_SYNTAX}")
+        if members.keys() != {operand for _, operand, *_ in specs}:
+            raise ValueError(f"unexpected {role} JSON syntax members: {JSON_SYNTAX}")
+        archives[role] = Archive(hashlib.sha256(archive_path.read_bytes()).hexdigest(), members, directives)
+    if archives["reviewed"].members != archives["candidate"].members:
+        raise ValueError(f"JSON syntax members are not byte-identical: {JSON_SYNTAX}")
+    for role, archive in archives.items():
+        if archive.sha256 != JSON_SYNTAX_ARCHIVE_SHA256[role]:
+            raise ValueError(f"unexpected {role} JSON syntax archive digest: {JSON_SYNTAX}")
+    archives["native"] = archives["reviewed"]
+
+    cases = []
+    for label, operand, location, go_message, native_message in specs:
+        name = operand.encode()
+        tail = go_message + b":\n    ./" + name + b":" + location + b"\n"
+        reviewed = (rb'\Ainvalid JSON for file "[^"\r\n]+/conformance-[^/"\r\n]+/work/'
+                    + re.escape(name + b'": ' + tail) + rb"\Z")
+        candidate = rb"\A" + re.escape(b"invalid JSON: " + tail) + rb"\Z"
+        gap = "native export does not infer JSON Lines from a .jsonl operand" if operand == "x5.jsonl" else None
+        native = rb"\A" + re.escape(b"cuestacean: " + native_message + b"\n") + rb"\Z"
+        contract = runner.Rejection(label, reviewed, native, gap)
+        cases.append(Case(JSON_SYNTAX, f"reject-{label}", ["export", operand], archives, contract,
+                          candidate_drift=replace(contract, oracle_pattern=candidate)))
+    return cases
+
+
 def prepare_cases():
-    # Preserve the strict whole-archive equality guard for the script cases.
+    # Preserve the strict whole-archive equality guard for the existing script cases.
     # Use the reviewed copy for all three tools.
     archives = []
     for path in (ISSUE174, VET_TRAILING):
@@ -156,16 +222,23 @@ def prepare_cases():
     ]
     for path in EXPORT_ARCHIVE_SHA256:
         cases.extend(export_cases(path))
+    cases.extend(json_syntax_cases())
     return cases
 
 
 def observe(role, case):
+    drift = case.candidate_drift if role == "candidate" else None
+    contract = drift or case.contract
     try:
         result = runner.invoke(TOOLS[role][0], case.argv, case.archives[role].members)
-        verdict = runner.compare(result, case.expected, case.contract, role)
+        verdict = runner.compare(result, case.expected, contract, role)
     except (OSError, ValueError, subprocess.SubprocessError):
         return "error", f"{role} fixture setup or execution failed"
-    if verdict[0] != "pass" or case.bad_token is None or role == "native":
+    if verdict[0] != "pass":
+        return verdict
+    if drift:
+        return "known-diagnostic-drift", "omitted file wrapper; same JSON error and location"
+    if case.bad_token is None or role == "native":
         return verdict
 
     # The v11 category assertion accepts both stderr forms. Compare the exact
@@ -191,16 +264,24 @@ def report():
     for case in prepare_cases():
         reviewed = observe("reviewed", case)
         native = observe("native", case)
-        candidate = (observe("candidate", case) if reviewed[0] == native[0] == "pass"
-                     else ("not-run", "reviewed and native controls must both pass"))
+        native_expected = ("unsupported" if isinstance(case.contract, runner.Rejection) and case.contract.native_gap
+                           else "pass")
+        if reviewed[0] == "pass" and native[0] == native_expected:
+            candidate = observe("candidate", case)
+        else:
+            candidate = ("not-run", "reviewed and native controls must both pass" if native_expected == "pass"
+                         else "reviewed must pass and native must match the explicit unsupported diagnostic")
         results = {role: dict(outcome=outcome, reason=reason)
                    for role, (outcome, reason) in (("reviewed", reviewed), ("native", native), ("candidate", candidate))}
         row = dict(path=case.path, case=case.name, argv=case.argv, results=results,
                    archiveSha256={role: archive.sha256 for role, archive in case.archives.items()})
         if case.in_cue_sha256 is not None:
             row["inCueSha256"] = case.in_cue_sha256
+        if case.path == JSON_SYNTAX:
+            row["directiveSha256"] = {role: archive.directive_sha256 for role, archive in case.archives.items()}
+            row["operandSha256"] = hashlib.sha256(case.archives["reviewed"].members[case.argv[-1]]).hexdigest()
         rows.append(row)
-    return dict(formatVersion=2, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
+    return dict(formatVersion=3, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
 
 
 def main():
@@ -211,11 +292,9 @@ def main():
     except (OSError, KeyError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"pilot preflight failed: {error}\n")
     print(json.dumps(current, indent=2, sort_keys=True))
-    return int(any(
-        row["results"]["reviewed"]["outcome"] != "pass" or row["results"]["native"]["outcome"] != "pass"
-        or row["results"]["candidate"]["outcome"] not in ("pass", "known-diagnostic-drift")
-        for row in current["cases"]
-    ))
+    # An unmet control contract leaves the candidate not-run, which fails here.
+    return int(any(row["results"]["candidate"]["outcome"] not in ("pass", "known-diagnostic-drift")
+                   for row in current["cases"]))
 
 
 if __name__ == "__main__":
