@@ -189,6 +189,48 @@ are trace-retention limits, not native work budgets or Go evaluator time limits.
 | Budget and legacy | Cover exact/one-over 128/129 batches, 64/65 vectors and 4096/attempted 4097 records with the completion surcharge, failure before a completion can publish, and exact/one-over legacy 65536/65537 encoded bytes including LF. Replay unchanged authored Go suites and literal v1–v4 line controls (including v4-to-v3 comparison, repeats, and import rejection/admission precedence). Check no private charge or metadata in legacy modes and fail-closed forward v4 with no trace. |
 | Source, only by separate clearance | Use freshly authored admitted finite-i64 controls for ordered duplicates, partial/final, nesting/normalization and both operand orders, with independent public API/CLI results and full expected trace facts. An admitted-source replacement witness must come from actual branch/slot observation and include its source and fixed executable provenance; a null result, a v4 error alone or zero hits in a finite set is not that witness or an exclusion proof. Preserve and classify differences instead of updating expectations to match the candidate. No held-out tests or #293 corpus used here. |
 
+## First focused review: hook placement and lifecycle
+
+Static review at `7b278e3fb8d301adfecf75963e96f02fc5d13c81`, using the
+fixed candidate's pristine `disjunct2.go`, the live hook programs in
+[`default-oracles.nix`](../infra/tooling/nix/default-oracles.nix), and the
+[shared capture](../bootstrap/oracles/default-trace/adt.go). The two new
+return sites are distinct: replacement follows `a[i] = x`; keep-existing
+follows the separate `x.freeDisjunct()` below `// free vertex`. The existing
+Compare hook is before readiness/equality checks; Accept is before any
+promotion or freeing. Keep the legacy lane exactly there. This review found
+three implementation requirements to make explicit before a scoped GO:
+
+1. **Guard before reading the survivor.** The private start flag alone does
+   not authorize `a[i]` reads. The append token is zero outside a healthy
+   top stage-1 batch, including calls from stage 0 beneath a live parent.
+   The private completion hook should receive the destination slice and slot,
+   not a caller-evaluated `a[i]`. It must check nonzero token, current capture,
+   stage/order, slot bounds and outcome before indexing or snapshotting.
+   Insertion has no occupant yet: pass `x` and the actual pre-append length,
+   and check that length against the comparison count. Test ignored, stale,
+   and malformed tokens with invalid destination slots, not just valid slots.
+2. **Do not split the teardown owner.** `CuestaceanTraceStop` currently
+   detaches unconditionally and returns wire-shaped batches if healthy.
+   Private and ordinary stop must share the same detach, balance and sticky
+   failure path, but distinguish the requested mode before returning data.
+   Exercise a wrong stop on a healthy private capture and the reverse: neither
+   may return data, retain an active capture, or prevent a fresh start. Preserve
+   an earlier sticky error over a later wrong-stop or unbalanced-stop error.
+3. **Commit acceptance and the receipt together.** `reserve` increments the
+   ledger and `result` can fail on an invalid mode. Do not set `Accepted`,
+   finalize the append or pop its pending token until the outcome is valid,
+   the completion charge succeeds and the checked snapshot is available.
+   Compare output/state at cap and one over, and inject an invalid mode after
+   a valid terminal comparison. A sticky failed capture may have charged work;
+   it must not publish a half-completed event or any batch data.
+
+The existing fixed-input harness still has only the original ten-hook lane
+and authored witness. No overlay, evaluator run, wire change, source
+reachability claim or test-suite qualification follows from this review.
+An independent review of the capture design and an explicit scoped GO remain
+required before a private implementation.
+
 ## Review and promotion gates (none passed by this design)
 
 1. **Before code:** two focused reviews of the capture contract and live anchors
