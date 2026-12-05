@@ -7,6 +7,7 @@ let
   go = pkgs.go_1_26;
   production = ./default-oracles.nix;
   trace = ../../../bootstrap/oracles/default-trace;
+  witness = ../../../bootstrap/oracles/candidate-trace/adt_replacement_test.go;
   disjunct = "internal/core/adt/disjunct2.go";
 in
 rec {
@@ -71,23 +72,26 @@ rec {
     adt=vendor/cuelang.org/go/internal/core/adt
     diff -qr -x '*_test.go' -x testdata upstream/internal/core/adt "$adt"
     cmp upstream/cue/ast/ast.go vendor/cuelang.org/go/cue/ast/ast.go
+    witnessName=cuestacean_trace_v018_replacement_test.go
     test ! -e "$adt/cuestacean_trace.go"
     test ! -e "$adt/cuestacean_trace_test.go"
+    test ! -e "$adt/$witnessName"
     # cp retains the store directory's read-only mode; unlock only the
-    # scratch directory so its one replacement and two additions can land.
+    # scratch directory for the instrumented file and the authored Go files.
     chmod u+w "$adt"
     cp --remove-destination ${anchors}/disjunct2.go "$adt/disjunct2.go"
     cp ${trace}/adt.go "$adt/cuestacean_trace.go"
     cp ${trace}/adt_test.go "$adt/cuestacean_trace_test.go"
+    cp ${witness} "$adt/$witnessName"
     mkdir trace
     cp ${trace}/main.go ${trace}/main_test.go trace/
-    sha256sum "$adt"/cuestacean_trace{,_test}.go trace/main{,_test}.go
+    sha256sum "$adt"/cuestacean_trace{,_test}.go "$adt/$witnessName" trace/main{,_test}.go
 
     # Prove which ADT and test sources Go selects before compiling anything.
     adtPkg=cuelang.org/go/internal/core/adt
     layout=$(go list -mod=vendor -f '{{.Dir}}|{{join .TestGoFiles ","}}|{{join .XTestGoFiles ","}}' "$adtPkg")
     printf 'Go ADT selection: %s\n' "$layout"
-    test "$layout" = "$PWD/$adt|cuestacean_trace_test.go|"
+    test "$layout" = "$PWD/$adt|cuestacean_trace_test.go,$witnessName|"
     go version
     echo 'Compiling repository ADT tests (no execution)'
     go test -c -p "$NIX_BUILD_CORES" -mod=vendor -trimpath -buildvcs=false -o adt.test "$adtPkg"
@@ -101,6 +105,7 @@ rec {
     done
     cmp upstream/go.sum go.sum
     mkdir "$out"
-    printf '%s\n' 'Both repository trace Go suites passed; no provider built.' > "$out/result.txt"
+    printf '%s\n' 'Both repository trace Go suites passed, including the private replacement witness.' \
+      'Replacement still fails v4 capture; this is not a trace result. No provider built.' > "$out/result.txt"
   '';
 }
