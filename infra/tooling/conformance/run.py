@@ -18,6 +18,8 @@ import tempfile
 
 CLI = "cmd/cue/cmd/testdata/script/"
 LANG = "cue/testdata/export/"
+# Authored against the quoted source, not evaluator debug dumps.
+LITERAL_EXPORTS = {LANG + "000.txtar": "hello", LANG + "003.txtar": "hello\nworld"}
 LIMIT = 1 << 20
 ADAPTER_VERSION = 11
 WORK_FILE_OPERANDS = {"${WORK}${/}somefile.cue": "somefile.cue", "${WORK}${/}somefile": "somefile"}
@@ -309,13 +311,12 @@ def cases(path, full_path, native, oracle):
                 result = "error", "upstream vet fixture could not be loaded"
             yield f"vet-trailing-{label}", "upstream-assertion+live-oracle", result
         yield "remaining-script", None, ("harness-incompatible", "remaining script blocks are not adapted")
-    elif path in (LANG + "000.txtar", LANG + "003.txtar"):
+    elif path in LITERAL_EXPORTS:
         try:
             preamble, members = archive(full_path)
             if preamble.strip() or {name for name in members if name.endswith(".cue")} != {"in.cue"}:
                 raise ValueError("unexpected evaluator setup")
-            # Authored against the quoted source, not evaluator debug dumps.
-            expected = typed("hello" if path.endswith("000.txtar") else "hello\nworld")
+            expected = typed(LITERAL_EXPORTS[path])
             result = execute(native, oracle, ["export", "in.cue"], {"in.cue": members["in.cue"]}, expected)
         except (OSError, KeyError, ValueError):
             result = "error", "upstream evaluator source could not be loaded"
