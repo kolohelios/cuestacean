@@ -119,10 +119,11 @@
           exporter = specExporter pkgs;
         };
       makeJsonExports =
-        pkgs:
+        pkgs: goCue:
         import ./nix/bootstrap-exports.nix {
           inherit
             pkgs
+            goCue
             exportFixtures
             fixtureNames
             instructionCoreConsumer
@@ -1175,7 +1176,7 @@
       shared = kolohelios-nix.lib.forEachSupportedSystem (
         { pkgs, ... }: {
           specExporter = makeSpecExporter pkgs;
-          jsonExports = makeJsonExports pkgs;
+          jsonExports = makeJsonExports pkgs pkgs.cue;
           legacyCodegenSeed = seedBuilders.makeLegacyCodegenSeed {
             inherit pkgs clearArtifacts;
             bootstrapRoot = ../../bootstrap;
@@ -1217,6 +1218,8 @@
             candidate = cue-v018-candidate;
             observerSource = ../../bootstrap/oracles/default-observer;
           };
+          # Diagnostic bundle only: never a dependency of checks, seeds or the executor.
+          cue-v018-candidate-exports = makeJsonExports pkgs cue-v018-candidate;
           exports = jsonExports pkgs;
           spec-export = specExporter pkgs;
           native-ast-atom = nativeAtom pkgs;

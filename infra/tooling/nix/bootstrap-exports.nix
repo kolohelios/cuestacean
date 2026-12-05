@@ -1,6 +1,7 @@
 # Assemble the mixed bootstrap JSON bundle using the existing provider routes.
 {
   pkgs,
+  goCue,
   bootstrapRoot,
   toolingRoot,
   exportFixtures,
@@ -37,14 +38,19 @@ in
 pkgs.runCommand "cuestacean-bootstrap-json"
   {
     nativeBuildInputs = [
-      pkgs.cue
+      goCue
       pkgs.jq
     ];
   }
   ''
     ${pkgs.lib.removeSuffix "\n" (
       import ./bootstrap-export-setup.nix {
-        inherit pkgs instructionCoreConsumer instructionModuleConsumer;
+        inherit
+          pkgs
+          goCue
+          instructionCoreConsumer
+          instructionModuleConsumer
+          ;
         inherit toolingRoot;
         inherit binaryTables;
         inherit moduleText;

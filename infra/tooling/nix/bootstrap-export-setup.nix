@@ -1,6 +1,7 @@
 # Set up the mixed JSON bundle's Go consumer without changing native producers.
 {
   pkgs,
+  goCue,
   toolingRoot,
   binaryTables,
   moduleText,
@@ -29,7 +30,7 @@
   cue import -p bootstrap -l '#InstructionModuleText:' \
     -o "$PWD/instruction-module-text.cue" \
     ${moduleText}/instruction-module-text.json
-  cue() { ${pkgs.cue}/bin/cue "$@"; }
+  cue() { ${goCue}/bin/cue "$@"; }
   jq() { ${pkgs.jq}/bin/jq "$@"; }
   source ${toolingRoot + "/slice-lower-provider.sh"}
   source ${toolingRoot + "/primary-minimum-provider.sh"}
