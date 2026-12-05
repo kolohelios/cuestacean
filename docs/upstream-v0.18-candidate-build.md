@@ -8,7 +8,9 @@ executor compatibility verdict. See the [upgrade review](upstream-v0.18-review.m
 and [fixed candidate CLI](upstream-v0.18-candidate-cli.md) for provenance.
 The original failing route remains intact. The [Pratt meet follow-up](#opt-in-pratt-meet-follow-up)
 passes that fixture and stops at `decimal`. The [decimal meet follow-up](#opt-in-decimal-meet-follow-up)
-passes both decimal-family fixtures and stops at `string-literal`.
+passes both decimal-family fixtures and stops at `string-literal`. The
+[string closedness follow-up](upstream-v0.18-string-literal-closedness.md)
+isolates that failure and proves a two-site repair in scratch only.
 
 ## What switches
 
@@ -165,7 +167,8 @@ bundle bytes`. It got through `identifier` and stopped at the first export
 of `string-literal`. The next line was `#StringLiteralScanner.body.0.op:
 conflicting values "advance" and "if":`, with locations including
 `string-literal-fragments.cue:88:24` and `:92:7`. This records the observed
-CUE evaluation failure, not its root cause. No string-literal repair was made.
+CUE evaluation failure, not its root cause. This route does not include the
+[scratch string repair](upstream-v0.18-string-literal-closedness.md#bounded-two-site-scratch-repair).
 There is no full bundle comparison, and later fixtures and the final
 invalid-schema loop remain untested on this route.
 
