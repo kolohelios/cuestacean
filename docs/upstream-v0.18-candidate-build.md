@@ -222,8 +222,11 @@ The first later failure is the first export of `tests/valid/lowering-left-twice`
 
 The builder exited 1, not on a timeout. The expected output
 `/nix/store/7wkqv5bzfb3p7j64qn6nq1zv8rgcj9qv-cuestacean-bootstrap-json` is
-not registered as valid; there is no complete bundle diff. No subsequent
-fixture, final invalid-schema loop, or instruction repair was attempted.
+not registered as valid; there is no complete bundle diff. That sandbox run
+attempted no subsequent fixture, final invalid-schema loop, or instruction
+repair. The [instruction closedness follow-up](upstream-v0.18-instruction-closedness.md)
+replays the unchanged tuple and clears only the alias blocker in scratch;
+the independent cases failure remains.
 
 Offline evaluation matched all 45 existing package identities (including
 `exports` and the three earlier candidate routes), 49 non-snapshot checks,
