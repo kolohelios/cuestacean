@@ -1,6 +1,6 @@
 """Focused controls for the #401 pilot; no store inputs needed."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import importlib.util
 import io
@@ -337,6 +337,180 @@ class JsonSyntaxPilotTests(unittest.TestCase):
                 self.assertEqual(pilot.main(), 1)
             self.assertEqual(json.loads(output.getvalue())["cases"][0]["results"]["candidate"]["outcome"], "not-run")
             self.assertEqual([call.args[0] for call in observe.call_args_list], ["reviewed", "native"])
+
+
+class EncodingJsonlPilotTests(unittest.TestCase):
+    def setUp(self):
+        temporary = self.enterContext(tempfile.TemporaryDirectory())
+        roots = {role: Path(temporary) / role for role in ("reviewed", "candidate")}
+        self.enterContext(patch.object(pilot, "ROOTS", roots))
+        self.paths = {role: root / pilot.ENCODING_JSONL for role, root in roots.items()}
+        self.preambles = {"reviewed": b"reviewed preamble\n\n", "candidate": b"candidate preamble\n\n"}
+        # Deliberately different from input-one.json and export.stdout, so
+        # using either of those or deriving the golden from a tool fails.
+        self.golden = b'{\n    "golden": 9007199254740993\n}\n'
+        self.members = {
+            "input-one.json": b'{"input": "not the golden"}\n',
+            "input-many.json": b'{}\n{"many": true}\n',
+            "input-none.none": b'{}\n{"none": true}\n',
+            "input-jsonl.jsonl": b'{}\n{"lines": true}\n',
+            "input-ndjson.ndjson": b'{}\n{"record": true}\n',
+            "input-ldjson.ldjson": b'{}\n{"ld": true}\n',
+            "export.stdout": b'{"other": "not the golden"}\n',
+            "export-one.stdout": self.golden,
+            "import.stderr": b"unadapted\r\n",
+        }
+        self.contents = b"".join(f"-- {name} --\n".encode() + data for name, data in self.members.items())
+        self.data = {role: preamble + self.contents for role, preamble in self.preambles.items()}
+        self.archives = {role: self.digest(data) for role, data in self.data.items()}
+        self.directives = {role: self.digest(data) for role, data in self.preambles.items()}
+        for role, path in self.paths.items():
+            path.parent.mkdir(parents=True)
+            path.write_bytes(self.data[role])
+        self.enterContext(patch.object(pilot, "ENCODING_JSONL_ARCHIVE_SHA256", self.archives))
+        self.enterContext(patch.object(pilot, "ENCODING_JSONL_DIRECTIVE_SHA256", self.directives))
+
+    @staticmethod
+    def digest(data):
+        return hashlib.sha256(data).hexdigest()
+
+    def test_report_selects_only_v11_rows_with_original_context(self):
+        def invoke(binary, argv, members):
+            self.assertEqual(members, self.members)
+            if argv[-1] == "input-one.json":
+                stdout = b'{"golden":9007199254740993}\n' if binary == pilot.TOOLS["native"][0] else self.golden
+                return 0, stdout, b""
+            name = argv[-1].encode()
+            tail = b"invalid character '{' after top-level value:\n    ./" + name + b":2:1\n"
+            stderr = {
+                pilot.TOOLS["reviewed"][0]: b'invalid JSON for file "/tmp/conformance-test/work/' + name + b'": ' + tail,
+                pilot.TOOLS["candidate"][0]: b"invalid JSON: " + tail,
+                pilot.TOOLS["native"][0]: b"cuestacean: invalid JSON: trailing characters at line 2 column 1\n",
+            }[binary]
+            return 1, b"", stderr
+
+        with (patch.object(pilot, "verify_inputs", return_value={}),
+              patch.object(pilot, "prepare_cases", side_effect=pilot.encoding_jsonl_cases),
+              patch.object(pilot.runner, "invoke", side_effect=invoke) as process):
+            report = pilot.report()
+        self.assertEqual(report["formatVersion"], 4)
+        self.assertEqual(report["adapterVersion"], 11)
+        specs = (
+            ("export-input-one", ["export", "input-one.json"], "pass"),
+            ("reject-input-many", ["export", "input-many.json"], "known-diagnostic-drift"),
+            ("reject-json-input-none", ["export", "json:", "input-none.none"], "known-diagnostic-drift"),
+        )
+        for row, (label, argv, outcome) in zip(report["cases"], specs, strict=True):
+            self.assertEqual((row["path"], row["case"], row["argv"]), (pilot.ENCODING_JSONL, label, argv))
+            self.assertEqual(row["archiveSha256"], dict(self.archives, native=self.archives["reviewed"]))
+            self.assertEqual(row["directiveSha256"], dict(self.directives, native=self.directives["reviewed"]))
+            self.assertEqual(row["operandSha256"], self.digest(self.members[argv[-1]]))
+            self.assertEqual(row.get("goldenSha256"), self.digest(self.golden) if outcome == "pass" else None)
+            self.assertEqual({role: result["outcome"] for role, result in row["results"].items()},
+                             {"reviewed": "pass", "native": "pass", "candidate": outcome})
+        self.assertEqual([call.args for call in process.call_args_list], [
+            (pilot.TOOLS[role][0], argv, self.members) for _, argv, _ in specs
+            for role in ("reviewed", "native", "candidate")
+        ])
+
+    def test_input_mutations_fail_before_launch_and_report(self):
+        for roles, before, after, diagnostic in (
+            (("reviewed",), self.preambles["reviewed"], self.preambles["candidate"], "reviewed .* directives"),
+            (("candidate",), b"preamble\n\n", b"preamble \n\n", "candidate .* directives"),
+            (("candidate",), b"-- export-one.stdout --\n" + self.golden, b"", "candidate .* members"),
+            (("reviewed",), b"unadapted\r\n", b"unadapted\r\n-- unexpected --\n{}\n", "reviewed .* members"),
+            (("candidate",), b'"lines": true', b'"lines": false', "members are not byte-identical"),
+            (("candidate",), b"-- input-one.json --\n", b"-- input-one.json --\r\n", "candidate .* archive digest"),
+            (("reviewed", "candidate"), b"9007199254740993", b"9007199254740992", "reviewed .* archive digest"),
+        ):
+            with self.subTest(roles=roles, diagnostic=diagnostic):
+                for role in roles:
+                    self.paths[role].write_bytes(self.data[role].replace(before, after, 1))
+                out, err = io.StringIO(), io.StringIO()
+                try:
+                    with (patch.object(pilot, "verify_inputs"),
+                          patch.object(pilot, "prepare_cases", side_effect=pilot.encoding_jsonl_cases),
+                          patch.object(pilot.runner, "invoke") as invoke, patch("sys.argv", ["candidate_pilot.py"]),
+                          redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as exit_status):
+                        pilot.main()
+                    self.assertEqual(exit_status.exception.code, 1)
+                    self.assertEqual(out.getvalue(), "")
+                    self.assertRegex(err.getvalue(), diagnostic)
+                    invoke.assert_not_called()
+                finally:
+                    for role in roles:
+                        self.paths[role].write_bytes(self.data[role])
+
+    def test_positive_must_match_golden_and_go_bytes(self):
+        case = pilot.encoding_jsonl_cases()[0]
+        for role, stdout, stderr in (
+            ("reviewed", b'{"golden":9007199254740993}\n', b""),
+            ("candidate", b'{"golden":9007199254740993}\n', b""),
+            ("candidate", self.golden.replace(b"993", b"992"), b""),
+            ("native", self.members["input-one.json"], b""),
+            ("native", b'{"golden":0,"golden":9007199254740993}\n', b""),
+            ("candidate", self.golden, b"warning\n"),
+        ):
+            with (self.subTest(role=role, stdout=stdout, stderr=stderr),
+                  patch.object(pilot.runner, "invoke", return_value=(0, stdout, stderr))):
+                self.assertEqual(pilot.observe(role, case)[0], "mismatch")
+
+    def test_rejections_do_not_accept_unrelated_diagnostics_or_process_failures(self):
+        for case in pilot.encoding_jsonl_cases()[1:]:
+            name = case.argv[-1].encode()
+            tail = b"invalid character '{' after top-level value:\n    ./" + name + b":2:1\n"
+            drift = b"invalid JSON: " + tail
+            for role, result, outcome in (
+                ("reviewed", (1, b"", drift), "mismatch"),
+                ("candidate", (1, b"", b'invalid JSON for file "/tmp/conformance-test/work/' + name + b'": ' + tail),
+                 "mismatch"),
+                ("candidate", (1, b"", drift.replace(b"./" + name, b"./other.json")), "mismatch"),
+                ("candidate", (1, b"", drift.replace(b":2:1", b":2:2")), "mismatch"),
+                ("candidate", (1, b"", drift.replace(b"'{'", b"'['")), "mismatch"),
+                ("candidate", (1, b"", drift + b"warning\n"), "mismatch"),
+                ("candidate", (1, b"", drift[:-1]), "mismatch"),
+                ("candidate", (1, b"{}\n", drift), "mismatch"),
+                ("candidate", (0, b"", drift), "mismatch"),
+                ("native", (1, b"", b"cuestacean: input must be an explicit .cue/.json file or - for stdin\n"),
+                 "mismatch"),
+                ("native", (1, b"", b"cuestacean: unsupported input filetype: jsonl\n"), "mismatch"),
+                ("native", (1, b"", b"cuestacean: invalid JSON: expected value at line 1 column 1\n"), "mismatch"),
+                ("candidate", (1, b"", b"unknown filetype json\n"), "mismatch"),
+                ("candidate", (1, b"", b"no such file or directory\n"), "mismatch"),
+                ("candidate", (-9, b"", drift), "error"),
+                ("candidate", (2, b"", drift), "error"),
+                ("candidate", (None, b"", b""), "timeout"),
+                ("reviewed", FileNotFoundError(), "error"),
+                ("native", subprocess.SubprocessError(), "error"),
+            ):
+                with self.subTest(case=case.name, role=role, result=result), patch.object(pilot.runner, "invoke") as call:
+                    if isinstance(result, Exception):
+                        call.side_effect = result
+                    else:
+                        call.return_value = result
+                    self.assertEqual(pilot.observe(role, case)[0], outcome)
+
+    def test_failed_controls_skip_candidate_and_fail_main(self):
+        case = pilot.encoding_jsonl_cases()[-1]
+        reviewed = (1, b"", b'invalid JSON for file "/tmp/conformance-test/work/input-none.none": '
+                    b"invalid character '{' after top-level value:\n    ./input-none.none:2:1\n")
+        native = (1, b"", b"cuestacean: invalid JSON: trailing characters at line 2 column 1\n")
+        for controls, role, outcome in (
+            ((FileNotFoundError(), native), "reviewed", "error"),
+            ((reviewed, (None, b"", b"")), "native", "timeout"),
+            ((reviewed, (1, b"", b"cuestacean: unsupported input filetype: jsonl\n")), "native", "mismatch"),
+        ):
+            out = io.StringIO()
+            with (self.subTest(role=role, outcome=outcome), patch.object(pilot, "verify_inputs", return_value={}),
+                  patch.object(pilot, "prepare_cases", return_value=[case]),
+                  patch.object(pilot.runner, "invoke", side_effect=controls) as invoke,
+                  patch("sys.argv", ["candidate_pilot.py"]), redirect_stdout(out)):
+                self.assertEqual(pilot.main(), 1)
+            results = json.loads(out.getvalue())["cases"][0]["results"]
+            self.assertEqual(results[role]["outcome"], outcome)
+            self.assertEqual(results["candidate"]["outcome"], "not-run")
+            self.assertEqual([call.args[0] for call in invoke.call_args_list],
+                             [pilot.TOOLS[role][0] for role in ("reviewed", "native")])
 
 
 if __name__ == "__main__":

@@ -43,6 +43,7 @@ TOOLS = {
 ISSUE174 = runner.CLI + "issue174.txtar"
 VET_TRAILING = runner.CLI + "vet_trailing.txtar"
 JSON_SYNTAX = runner.CLI + "json_syntax_error.txtar"
+ENCODING_JSONL = runner.CLI + "encoding_jsonl.txtar"
 
 # Go CUE v0.16.1 and v0.18.0 (Apache-2.0). Pin both complete evaluator
 # archives, including the dumps (staged as context, never used as expectations).
@@ -71,6 +72,18 @@ JSON_SYNTAX_DIRECTIVE_SHA256 = {
 }
 
 
+# encoding_jsonl.txtar from the same Apache-2.0 trees. Only the preambles
+# differ, including an unadapted import diagnostic; neither script is run.
+ENCODING_JSONL_ARCHIVE_SHA256 = {
+    "reviewed": "921de86100a91d2da2b31ef81398ecadbdfaeb0988303e5b83ef25004354ef96",
+    "candidate": "415188c57541f8dc3c1b10cce4fa19948eb71f150b7f266dc4f46e4525fd67f6",
+}
+ENCODING_JSONL_DIRECTIVE_SHA256 = {
+    "reviewed": "65e53cccbf6a46c078dda528625c16e2c6076b146dcc01164fcb5c2c0d4d64ed",
+    "candidate": "daa6bfa5dc907f9202b13d1cf28a226fb04d688f1ee6ed33491e02b388b8de57",
+}
+
+
 @dataclass(frozen=True)
 class Archive:
     sha256: str
@@ -89,6 +102,7 @@ class Case:
     bad_token: bytes | None = None
     in_cue_sha256: str | None = None
     candidate_drift: runner.Rejection | None = None
+    go_stdout_golden: str | None = None
 
 
 def verify_inputs():
@@ -203,6 +217,49 @@ def json_syntax_cases():
     return cases
 
 
+def encoding_jsonl_cases():
+    expected_members = {
+        "input-none.none", "input-jsonl.jsonl", "input-ndjson.ndjson", "input-ldjson.ldjson",
+        "export.stdout", "input-one.json", "export-one.stdout", "input-many.json", "import.stderr",
+    }
+    archives = {}
+    for role, root in ROOTS.items():
+        archive_path = root / ENCODING_JSONL
+        preamble, members = runner.archive(archive_path)
+        directives = hashlib.sha256(preamble).hexdigest()
+        if directives != ENCODING_JSONL_DIRECTIVE_SHA256[role]:
+            raise ValueError(f"unexpected {role} encoding JSONL directives: {ENCODING_JSONL}")
+        if members.keys() != expected_members:
+            raise ValueError(f"unexpected {role} encoding JSONL members: {ENCODING_JSONL}")
+        archives[role] = Archive(hashlib.sha256(archive_path.read_bytes()).hexdigest(), members, directives)
+    if archives["reviewed"].members != archives["candidate"].members:
+        raise ValueError(f"encoding JSONL members are not byte-identical: {ENCODING_JSONL}")
+    for role, archive in archives.items():
+        if archive.sha256 != ENCODING_JSONL_ARCHIVE_SHA256[role]:
+            raise ValueError(f"unexpected {role} encoding JSONL archive digest: {ENCODING_JSONL}")
+    archives["native"] = archives["reviewed"]
+
+    # Only the three existing v11 cases. The preceding commands are read-only;
+    # no JSONL export, import or rm is needed to prepare these argv or members.
+    golden = "export-one.stdout"
+    cases = [Case(ENCODING_JSONL, "export-input-one", ["export", "input-one.json"], archives, "json",
+                  expected=runner.exact_json(archives["reviewed"].members[golden]), go_stdout_golden=golden)]
+    for label, argv in (
+        ("reject-input-many", ["export", "input-many.json"]),
+        ("reject-json-input-none", ["export", "json:", "input-none.none"]),
+    ):
+        name = argv[-1].encode()
+        tail = b"invalid character '{' after top-level value:\n    ./" + name + b":2:1\n"
+        reviewed = (rb'\Ainvalid JSON for file "[^"\r\n]+/conformance-[^/"\r\n]+/work/'
+                    + re.escape(name + b'": ' + tail) + rb"\Z")
+        native = rb"\Acuestacean: invalid JSON: trailing characters at line 2 column 1\n\Z"
+        candidate = rb"\A" + re.escape(b"invalid JSON: " + tail) + rb"\Z"
+        contract = runner.Rejection("trailing top-level JSON", reviewed, native)
+        cases.append(Case(ENCODING_JSONL, label, argv, archives, contract,
+                          candidate_drift=replace(contract, oracle_pattern=candidate)))
+    return cases
+
+
 def prepare_cases():
     # Preserve the strict whole-archive equality guard for the existing script cases.
     # Use the reviewed copy for all three tools.
@@ -223,6 +280,7 @@ def prepare_cases():
     for path in EXPORT_ARCHIVE_SHA256:
         cases.extend(export_cases(path))
     cases.extend(json_syntax_cases())
+    cases.extend(encoding_jsonl_cases())
     return cases
 
 
@@ -236,6 +294,9 @@ def observe(role, case):
         return "error", f"{role} fixture setup or execution failed"
     if verdict[0] != "pass":
         return verdict
+    if case.go_stdout_golden is not None and role != "native":
+        if result[1] != case.archives["reviewed"].members[case.go_stdout_golden]:
+            return "mismatch", f"{role} stdout bytes differ from the original golden"
     if drift:
         return "known-diagnostic-drift", "omitted file wrapper; same JSON error and location"
     if case.bad_token is None or role == "native":
@@ -277,11 +338,14 @@ def report():
                    archiveSha256={role: archive.sha256 for role, archive in case.archives.items()})
         if case.in_cue_sha256 is not None:
             row["inCueSha256"] = case.in_cue_sha256
-        if case.path == JSON_SYNTAX:
+        members = case.archives["reviewed"].members
+        if case.path in (JSON_SYNTAX, ENCODING_JSONL):
             row["directiveSha256"] = {role: archive.directive_sha256 for role, archive in case.archives.items()}
-            row["operandSha256"] = hashlib.sha256(case.archives["reviewed"].members[case.argv[-1]]).hexdigest()
+            row["operandSha256"] = hashlib.sha256(members[case.argv[-1]]).hexdigest()
+        if case.go_stdout_golden is not None:
+            row["goldenSha256"] = hashlib.sha256(members[case.go_stdout_golden]).hexdigest()
         rows.append(row)
-    return dict(formatVersion=3, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
+    return dict(formatVersion=4, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
 
 
 def main():

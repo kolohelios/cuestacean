@@ -1,14 +1,16 @@
 # Go CUE v0.18.0 conformance pilot
 
 This [#401](https://github.com/kolohelios/cuestacean/issues/401) pilot compares
-three unchanged-archive rejections, four positive export/vet cases and five
-`json_syntax_error.txtar` rejections across the existing packaged Cuestacean,
-the required Go CUE v0.16.1 and the isolated Go CUE v0.18.0 candidate. The JSON
-syntax extension starts from Cuestacean `a895b5b1456e13ce8d18d17b85c8fd0ec7c1ae32`
-and reuses all binaries from the previous pilot, including native from
-`0e627ec493966e56fc57420a5b7bbc0f4ae4a9e9`. It does not change the pin, assertions
-or baseline of the [required runner](upstream-conformance.md). It is not an
-upgrade verdict or new conformance credit.
+three unchanged-archive rejections, four positive export/vet cases, five
+`json_syntax_error.txtar` rejections and three ordinary-JSON `encoding_jsonl.txtar`
+exports across the existing packaged Cuestacean, the required Go CUE v0.16.1 and
+the isolated Go CUE v0.18.0 candidate. The JSON syntax extension started from
+`a895b5b1456e13ce8d18d17b85c8fd0ec7c1ae32`; the encoding extension started from
+`a32f7e7d3e264c77e29deb157f40d4839f21cdb3`. Both reuse all the original pilot
+binaries, including native from `0e627ec493966e56fc57420a5b7bbc0f4ae4a9e9`.
+Neither changes the pin, assertions or baseline of the
+[required runner](upstream-conformance.md). The pilot is not an upgrade verdict
+or new conformance credit.
 
 ## Exact inputs
 
@@ -147,6 +149,51 @@ The exact native file-format refusal is a required control for `x5.jsonl`, not
 an acceptable malformed-input diagnostic from either Go role. No native JSON
 Lines parsing or general JSON/JSONL parity is established.
 
+## Changed script: ordinary JSON exports in `encoding_jsonl`
+
+[`encoding_jsonl.txtar` (reviewed)](https://github.com/cue-lang/cue/blob/6d609d768f1686f9a3a2a20197cacdbb70e5c79d/cmd/cue/cmd/testdata/script/encoding_jsonl.txtar)
+and [the candidate copy](https://github.com/cue-lang/cue/blob/81b90d2963ed1d60b99306e45507fe6d73f37bb5/cmd/cue/cmd/testdata/script/encoding_jsonl.txtar)
+differ only in the script preamble. The two selected rejection assertions change
+from `invalid JSON .* after top-level value` to
+`invalid JSON: invalid character .* after top-level value`. An unadapted `import`
+assertion also changes. The pilot guards the complete archive and raw directive
+preamble separately for each source role:
+
+| Source role | Archive SHA-256 | Directive preamble SHA-256 |
+| --- | --- | --- |
+| Reviewed (also native) | `921de86100a91d2da2b31ef81398ecadbdfaeb0988303e5b83ef25004354ef96` | `65e53cccbf6a46c078dda528625c16e2c6076b146dcc01164fcb5c2c0d4d64ed` |
+| Candidate | `415188c57541f8dc3c1b10cce4fa19948eb71f150b7f266dc4f46e4525fd67f6` | `daa6bfa5dc907f9202b13d1cf28a226fb04d688f1ee6ed33491e02b388b8de57` |
+
+All nine named members are byte-identical across pins and staged unchanged from
+the respective archive (reviewed for native). Exactly the three existing v11
+adaptations run. Preceding commands only read the fixtures; no JSONL export,
+`import`, `rm`, or other script command is executed to prepare the rows. In
+particular, `json:` is a separate argv element and `input-none.none` keeps its
+original filename. The remaining script stays unadapted; these rows test no
+JSON Lines support.
+
+| Case | Exact argv | Native / reviewed | Candidate versus reviewed |
+| --- | --- | --- | --- |
+| `export-input-one` | `export input-one.json` | Both pass | Pass; no exit or stdout/stderr byte difference |
+| `reject-input-many` | `export input-many.json` | Both pass | `known-diagnostic-drift`; only the file wrapper is omitted |
+| `reject-json-input-none` | `export json: input-none.none` | Both pass | `known-diagnostic-drift`; only the file wrapper is omitted |
+
+The successful export exits 0 with empty stderr. Each role's strict JSON must
+match the independent original `export-one.stdout` (`{"a": "json one"}` as a
+value), not the input or another executable's output. In addition, both Go
+stdout byte strings exactly equal the archived golden (including indentation
+and final LF); native emits the same value in compact JSON.
+
+Both negative rows exit 1 with empty stdout. For either operand `FILE`, Go
+stderr has the exact tail `invalid character '{' after top-level value:\n    ./FILE:2:1\n`
+(where `\n` denotes LF). Reviewed prefixes the tail with
+`invalid JSON for file "<workdir>/FILE": `; only the staging path prefix can
+vary. Candidate prefixes it with `invalid JSON: `. Native stderr is exactly
+`cuestacean: invalid JSON: trailing characters at line 2 column 1` plus LF.
+A filename, filetype, setup or unrelated JSON error does not satisfy these
+contracts. The two wrapper changes are diagnostic drift, not passes or evidence
+of a semantic difference.
+
 ## Reproduce without building
 
 From the repository root with the exact cited assets already in the local
@@ -172,13 +219,13 @@ errors and abnormal exits as `error`, timeouts as
 must match before the candidate runs, including the exact `unsupported` native
 outcome for `x5.jsonl`. Exit zero requires those controls and candidate results
 that match or show the exact named drift. Neither `unsupported` nor drift is a
-pass, and the report does not feed a baseline. JSON format v3 retains the v2
-fields and adds `directiveSha256` by role and the shared `operandSha256` for the
-JSON syntax rows. Two runs were byte-identical (SHA-256
-`83c2440855ff4d4885ea6dcf56ebab5b5b6e7f7c6cc68e131637835086af0d9f`). The
-previous seven case rows, input receipts and adapter version were identical
-to those in the v2 report (SHA-256
-`c20c49c5c891048de34ee07c47adc950a4874d620a174e1bbedf7b2621af03f4`).
+pass, and the report does not feed a baseline. JSON format v4 appends the
+three encoding rows with `directiveSha256` by role, the shared `operandSha256`
+and (for the successful export) the original `goldenSha256`. Two fresh v4 runs
+were byte-identical (SHA-256
+`b40b713e26fb8beb8237feed70bd85e0f071e2c121109258920a4e425992858f`). All twelve
+previous rows, input receipts and adapter version match the v3 report (SHA-256
+`83c2440855ff4d4885ea6dcf56ebab5b5b6e7f7c6cc68e131637835086af0d9f`).
 
 The earlier four-archive pilot checked both evaluator preambles, source drift
 (even if both copies change together), missing or changed context, and
@@ -198,6 +245,18 @@ failures, abnormal exits and timeouts remained distinct. A focused live v11 run
 on the reviewed JSON syntax archive matched the committed baseline (four passes
 and one unsupported). The candidate copy still fails all five required v11
 fixture guards before any CLI invocation.
+
+For the encoding extension, negative controls reject role substitution,
+directive whitespace drift, a missing golden, unexpected or changed context,
+changed archive delimiters and a golden changed identically in both pins, before
+launching a fixture or emitting JSON. Output controls reject wrong JSON, Go
+formatting changes, wrong tokens or locations, extra or truncated diagnostics,
+unsupported input/filetype refusals and nonempty rejection stdout. Launch/setup
+errors, abnormal exits and timeouts remain distinct; failed controls leave the
+candidate `not-run`. A focused live v11 run on the reviewed archive matched the
+baseline: three passes and the `harness-incompatible` remainder. On the candidate
+archive, v11 still admits the unchanged positive assertion, but rejects both
+changed negative directives before invoking a CLI for those rows.
 
 No other changed archives, language-version changes, broader corpus parity,
 construction or research gates were tested. No builds or fetches were needed;
