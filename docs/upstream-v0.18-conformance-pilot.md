@@ -7,9 +7,9 @@ exports, four typed relative-file and three absolute package-operand
 `cmd_filetypes.txtar` assertions, and one concrete-vet probe for
 `resolve/023_correct_error_messages.txtar` across the existing packaged
 Cuestacean, the required Go CUE v0.16.1 and the isolated Go CUE v0.18.0
-candidate. The unchanged `dotfile.txtar` and `issue425.txtar` cohort records one
-uncovered directory assertion and one live vet observation (Go success versus
-native refusal). Two additional candidate-only `cmd_filetypes.txtar`
+candidate. The unchanged `dotfile.txtar` and `issue425.txtar` cohort records
+one directory-export observation and one vet observation (both Go CLIs succeed;
+native refuses admission). Two additional candidate-only `cmd_filetypes.txtar`
 assertions observe the nested-module boundary without claiming reviewed or
 native parity. The JSON syntax, encoding and relative-file filetypes
 extensions started from `a895b5b1456e13ce8d18d17b85c8fd0ec7c1ae32`,
@@ -410,15 +410,44 @@ reviewed snapshot).
 | [`dotfile.txtar`](https://github.com/cue-lang/cue/blob/6d609d768f1686f9a3a2a20197cacdbb70e5c79d/cmd/cue/cmd/testdata/script/dotfile.txtar) | `ecde39ec359998933727dfc06b97b83c4c28edb4267ce27f24321a548ec115fd` | `0a34501d290e1522ad87a66014efccc1796f6df706fcbf4c0bf2c289573d4d8d` |
 | [`issue425.txtar`](https://github.com/cue-lang/cue/blob/6d609d768f1686f9a3a2a20197cacdbb70e5c79d/cmd/cue/cmd/testdata/script/issue425.txtar) | `d0cc9596e217ca163be44969ffb2d957f594a56bb038fb9c8fbc1e4e7b9ac327` | `744fc42de00484f187fb460ce3e0236686c931a7091efca9bae70f0b1bbcd22e` |
 
-**`dotfile`: not covered.** The sole assertion is `export ./.foo` with
-`stdout.golden`. Neither archive contains a module, but the
+**`dotfile`: observational only.** This follow-up starts from
+`6a90c5e9599c4d97b55f3b983e719c88bf40741b`. The sole assertion is
+`exec cue export ./.foo` followed by `cmp stdout stdout.golden`. The
 [reviewed harness setup](https://github.com/cue-lang/cue/blob/6d609d768f1686f9a3a2a20197cacdbb70e5c79d/cmd/cue/cmd/script_test.go#L350-L365)
-and [candidate harness setup](https://github.com/cue-lang/cue/blob/81b90d2963ed1d60b99306e45507fe6d73f37bb5/internal/cuetestscript/cuetestscript.go#L124-L159)
-both create an empty `cue.mod` directory above `WORK`. The original command
-loads a directory, so the enclosing module-search context is part of the
-setup. The pilot neither creates that directory nor substitutes a module-free
-or explicit-file export. All three roles are `not-run`; nothing from the
-archive is staged and no live result is claimed.
+creates `cue.mod` at `filepath.Dir(e.WorkDir)`. The
+[candidate script entry point](https://github.com/cue-lang/cue/blob/81b90d2963ed1d60b99306e45507fe6d73f37bb5/cmd/cue/cmd/script_test.go#L304-L313)
+delegates to [`cuetestscript.Setup` and `setupModuleRoot`](https://github.com/cue-lang/cue/blob/81b90d2963ed1d60b99306e45507fe6d73f37bb5/internal/cuetestscript/cuetestscript.go#L124-L159),
+which create the same empty directory above `WORK`.
+
+Each role gets a fresh physical `WORK` containing only the original members,
+with its own empty `../cue.mod/` marker. The bounded package-export launcher
+starts the fixed binary directly in `WORK` with `['export', './.foo']`. It
+checks the cwd, empty marker, and exact member bytes before launch. No
+`module.cue` is supplied, no package or file is added or rewritten, and no
+script or harness is executed. Harness cache, Go tooling, language-version and
+proxy setup are not replayed; the launcher's private environment disables the
+registry. The source and golden receipts are:
+
+| Member | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `.foo/x.cue` | 19 | `90dbb2037fd887e38ce1fe8deca551e68e23bf65312f07f328c463a03d76e317` |
+| `stdout.golden` | 15 | `5e382948898d50a1604949c2d16be30c176ef23db6c312c36c5d02418cff3a31` |
+
+Both Go binaries exited 0 with empty stderr and stdout exactly equal to the
+independent archived golden (`b'{\n    "x": 1\n}\n'`), not merely equivalent
+JSON or the same output as each other. Native exited 1 with empty stdout and
+exactly this stderr, including its final LF:
+
+```text
+cuestacean: no enclosing cue.mod/module.cue
+```
+
+The fixed native loader searches for `cue.mod/module.cue` before reading the
+package; the harness's empty directory does not satisfy that admission step.
+Only the exact native exit and streams record `unsupported`, not a native
+pass or a missing-package result. All three roles are checked independently.
+If either Go role fails the exact golden contract, or the native result differs
+from the pinned refusal, the row stays `not-covered` and the pilot exits nonzero.
 
 **`issue425`: observational only.** The sole command uses explicit,
 import-free files, not package lookup or module declarations. No earlier script
@@ -441,13 +470,14 @@ missing file, another parser diagnostic, a data-side refusal, or unexpected
 native success does not match. A failed Go reviewed or native control leaves
 the Go candidate `not-run` and fails the pilot.
 
-Focused negatives check that neither archive can drift (even if both copies
-change together), the empty golden and staged files stay intact, and no
-module is staged or inherited. They also check exact exit and stream
-contracts, launch errors, abnormal exits, timeouts and candidate gating. A
-focused host check against both pinned archive copies confirmed that unchanged
-v11 still returns only `archive: unsupported` for each archive, matching the
-required baseline without launching either CLI for those rows.
+Focused negatives reject archive drift (even when both copies change together),
+wrong `dotfile` cwd, missing or populated marker, unexpected operands, and changed
+archive or staged bytes. They reject launch errors, abnormal exits, timeouts,
+missing-package diagnostics, Go output differing from the golden even in
+formatting, and altered native diagnostics. For `issue425` the independent
+empty golden, no-module setup and candidate gating remain unchanged. The
+required v11 adapter still returns only `archive: unsupported` for each archive
+without launching either CLI for those rows.
 
 ## Reproduce without building
 
@@ -470,17 +500,27 @@ host probe, not an OS sandbox. Preflight failures (missing or wrong inputs,
 archive, source or context drift, or a failed adapter guard) exit nonzero with
 no JSON, before any fixture invocation. Each live case reports launch/staging
 errors and abnormal exits as `error`, timeouts as `timeout`, and unexpected
-process results as `mismatch`. For the existing three-role rows, both controls
-must match before the candidate runs, including the exact `unsupported` native
+process results as `mismatch`. Except for `dotfile`, the three-role rows require
+both controls to match before the candidate runs, including the exact `unsupported` native
 outcome for `x5.jsonl`, `issue425` and the three absolute package operands.
 Exit zero requires those controls, candidate Go results that match or show
 the exact named drift, and the expected `unsupported` result for
 `nativeOnCandidate` on resolve/023. The candidate-only nested rows instead
 require the successful root export control, the exact candidate diagnostic and
-the classified native observation; there is no reviewed invocation. The fixed
-`not-covered` row for `dotfile` does not satisfy a live contract and does not
-block exit zero. Neither `unsupported` nor drift is a pass, and the report does
-not feed a baseline.
+the classified native observation; there is no reviewed invocation. `dotfile`
+requires the two independent Go successes and exact native refusal described
+above. Neither `unsupported` nor drift is a pass, and the report does not feed
+a baseline.
+
+JSON format v10 changes only the `dotfile` row, adding the cwd, parent marker,
+golden hash and matched live receipts. Two live reports under different
+physical temporary parents were byte-identical (SHA-256
+`1525d6f2e74cc1d3bbcfc37a5212322390a7d0f247d13af33afca2da63fd8da0`). Restoring
+that row and the version field to v9 reproduces the complete v9 report
+byte-for-byte, including all 26 other rows and the input and adapter receipts.
+The unchanged required v11 runner again matched the full reviewed baseline in
+a no-build host run (results JSONL SHA-256
+`fd3e2a28b4f38f2e190496c467a740439889b51c5e6b62304ee0d1ca9633c2f4`).
 
 JSON format v9 appends only the two nested-module rows. They record literal or
 symbolic argv, archive-relative cwd, the root control row, per-source archive

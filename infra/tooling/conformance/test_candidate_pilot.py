@@ -393,7 +393,7 @@ class EncodingJsonlPilotTests(unittest.TestCase):
               patch.object(pilot, "prepare_cases", side_effect=pilot.encoding_jsonl_cases),
               patch.object(pilot.runner, "invoke", side_effect=invoke) as process):
             report = pilot.report()
-        self.assertEqual(report["formatVersion"], 9)
+        self.assertEqual(report["formatVersion"], 10)
         self.assertEqual(report["adapterVersion"], 11)
         specs = (
             ("export-input-one", ["export", "input-one.json"], "pass"),
@@ -778,7 +778,7 @@ class FiletypePilotTests(unittest.TestCase):
         with (patch.object(pilot, "verify_inputs", return_value={}),
               patch.object(pilot, "prepare_cases", return_value=probes), patch.object(subprocess, "Popen", launch)):
             report = pilot.report()
-        self.assertEqual(report["formatVersion"], 9)
+        self.assertEqual(report["formatVersion"], 10)
         self.assertEqual(len(calls), len(expected_calls))
         self.assertTrue(all(not root.exists() for root in calls))
         for row, (label, suffix, token) in zip(report["cases"], specs, strict=True):
@@ -1200,6 +1200,11 @@ class ArchiveGapPilotTests(unittest.TestCase):
         b"exec cue vet list.cue list.json\n\ncmp stdout expect-stdout\n\n"
         b"-- list.cue --\n[]\n\n-- list.json --\n[]\n\n-- expect-stdout --\n"
     )
+    dot_source = b"package foo\n\nx: 1\n\n"
+    dot_golden = b'{\n    "x": 1\n}\n'
+    dot_success = (0, dot_golden, b"")
+    dot_refusal = (1, b"", b"cuestacean: no enclosing cue.mod/module.cue\n")
+    roles = ("reviewed", "native", "candidate")
     members = {"list.cue": b"[]\n\n", "list.json": b"[]\n\n", "expect-stdout": b""}
     silence = (0, b"", b"")
     refusal = (1, b"", b"cuestacean: invalid vet schema: source byte 0: ordinary file fields required\n")
@@ -1217,38 +1222,46 @@ class ArchiveGapPilotTests(unittest.TestCase):
         self.enterContext(patch.object(pilot, "prepare_cases", side_effect=pilot.prepare_archive_gaps))
         self.enterContext(patch("sys.argv", ["candidate_pilot.py"]))
 
-    def run_report(self, results):
+    def run_report(self, results, dot_results=None):
         out = io.StringIO()
-        with patch.object(pilot.runner, "invoke", side_effect=results) as invoke, redirect_stdout(out):
+        if dot_results is None:
+            dot_results = [self.dot_success, self.dot_refusal, self.dot_success]
+        with (patch.object(pilot.runner, "invoke", side_effect=results) as invoke,
+              patch.object(pilot, "invoke_dotfile", side_effect=dot_results) as dot, redirect_stdout(out)):
             status = pilot.main()
+        self.assertEqual([call.args[0] for call in dot.call_args_list], list(self.roles))
         return status, json.loads(out.getvalue())["cases"], [call.args for call in invoke.call_args_list]
 
     def assert_preflight_rejection(self, diagnostic):
         out, err = io.StringIO(), io.StringIO()
-        with (patch.object(pilot.runner, "invoke") as invoke, redirect_stdout(out), redirect_stderr(err),
-              self.assertRaises(SystemExit) as exit_status):
+        with (patch.object(pilot.runner, "invoke") as invoke, patch.object(pilot, "invoke_dotfile") as dot,
+              redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as exit_status):
             pilot.main()
         self.assertEqual(exit_status.exception.code, 1)
         self.assertEqual(out.getvalue(), "")
         self.assertRegex(err.getvalue(), diagnostic)
         invoke.assert_not_called()
+        dot.assert_not_called()
 
-    def test_dotfile_is_not_covered_and_only_original_list_vet_runs(self):
+    def test_dotfile_and_original_list_vet_have_separate_observations(self):
         status, (dotfile, vet), calls = self.run_report([self.silence, self.refusal, self.silence])
         self.assertEqual(status, 0)
-        self.assertEqual((dotfile["path"], dotfile["argv"], dotfile["coverage"]),
-                         (pilot.DOTFILE, ["export", "./.foo"], "not-covered"))
-        for result in dotfile["results"].values():
-            self.assertEqual(result["outcome"], "not-run")
-            self.assertIn("harness-created parent cue.mod", result["reason"])
-            self.assertNotIn("exitCode", result)
+        self.assertEqual((dotfile["path"], dotfile["case"], dotfile["argv"], dotfile["coverage"]),
+                         (pilot.DOTFILE, "export-dot-directory", ["export", "./.foo"], "observational"))
+        self.assertEqual((dotfile["cwd"], dotfile["parentModuleMarker"]), (".", "../cue.mod/"))
+        self.assertEqual(dotfile["goldenSha256"], hashlib.sha256(self.dot_golden).hexdigest())
+        for role, result in dotfile["results"].items():
+            native = role == "native"
+            self.assertEqual(result["sourceRole"], "reviewed" if native else role)
+            self.assertEqual(result["outcome"], "unsupported" if native else "pass")
+            self.assertEqual((result["exitCode"], result["stdoutEmpty"]), (int(native), native))
+            self.assertEqual(result["diagnostic"], self.dot_refusal[2].decode("ascii") if native else "")
         argv = ["vet", "list.cue", "list.json"]
         self.assertEqual((vet["path"], vet["argv"], vet["coverage"]), (pilot.ISSUE425, argv, "observational"))
         self.assertEqual(calls, [(pilot.TOOLS[role][0], argv, self.members)
                                  for role in ("reviewed", "native", "candidate")])
         for row, raw, members in (
-            (dotfile, self.dotfile, {".foo/x.cue": b"package foo\n\nx: 1\n\n",
-                                    "stdout.golden": b'{\n    "x": 1\n}\n'}),
+            (dotfile, self.dotfile, {".foo/x.cue": self.dot_source, "stdout.golden": self.dot_golden}),
             (vet, self.issue425, self.members),
         ):
             self.assertEqual(row["archiveSha256"], dict.fromkeys(pilot.TOOLS, hashlib.sha256(raw).hexdigest()))
@@ -1266,12 +1279,128 @@ class ArchiveGapPilotTests(unittest.TestCase):
             self.assertIs(result["stdoutEmpty"], True)
             self.assertEqual(result["diagnostic"], self.refusal[2].decode("ascii") if native else "")
 
-    def test_archive_drift_even_in_not_covered_row_is_fatal_before_report(self):
+    def test_dotfile_launches_bounded_argv_from_physical_work_with_parent_marker(self):
+        dotfile, _ = pilot.prepare_archive_gaps()
+        seen = []
+
+        def launch(argv, *, cwd, env, stdin, stdout, stderr, start_new_session, preexec_fn):
+            role = self.roles[len(seen)]
+            root = cwd.parent
+            self.assertNotIn(root, seen)
+            seen.append(root)
+            self.assertEqual(argv, [pilot.TOOLS[role][0], "export", "./.foo"])
+            self.assertEqual(cwd, root / "work")
+            self.assertEqual(cwd.resolve(strict=True), cwd)
+            self.assertEqual({p.name for p in root.iterdir()}, {"work", "home", "cue.mod"})
+            self.assertEqual(list((root / "cue.mod").iterdir()), [])
+            self.assertEqual({p.relative_to(cwd).as_posix() for p in cwd.rglob("*")},
+                             {".foo", ".foo/x.cue", "stdout.golden"})
+            self.assertEqual((cwd / ".foo/x.cue").read_bytes(), self.dot_source)
+            self.assertEqual((cwd / "stdout.golden").read_bytes(), self.dot_golden)
+            self.assertEqual((env["HOME"], env["PATH"], env["CUE_REGISTRY"]), (str(root / "home"), "", "none"))
+            self.assertEqual(stdin, subprocess.DEVNULL)
+            self.assertTrue(start_new_session)
+            self.assertIs(preexec_fn, pilot.runner.limits)
+            status, out, err = self.dot_refusal if role == "native" else self.dot_success
+            stdout.write(out)
+            stderr.write(err)
+            process = MagicMock()
+            process.__enter__.return_value.wait.return_value = status
+            return process
+
+        with patch.object(subprocess, "Popen", launch):
+            self.assertEqual(pilot.archive_gap_row(dotfile)["coverage"], "observational")
+        self.assertEqual(len(seen), 3)
+        self.assertTrue(all(not root.exists() for root in seen))
+
+    def test_dotfile_rejects_member_and_operand_drift_before_launch(self):
+        dotfile, vet = pilot.prepare_archive_gaps()
+        members = dotfile.archives["reviewed"].members
+        with patch.object(subprocess, "Popen") as launch:
+            for changed in ({"stdout.golden": self.dot_golden}, {**members, ".foo/x.cue": b"x: 1\n"},
+                            {**members, "stdout.golden": b'{"x":1}\n'}, {**members, "cue.mod/module.cue": b""}):
+                with (self.subTest(changed=changed), patch.dict(members, changed, clear=True),
+                      self.assertRaisesRegex(ValueError, "exact archived members")):
+                    pilot.invoke_dotfile("reviewed", dotfile)
+            for operand in ("./.foo", "./.foo/x.cue", "/tmp/.foo"):
+                with self.subTest(operand=operand), self.assertRaisesRegex(ValueError, "unknown pilot export operand"):
+                    pilot._invoke_export("reviewed", operand, members)
+            for role, probe in (("other", dotfile), ("reviewed", vet)):
+                with self.assertRaisesRegex(ValueError, "unknown dotfile role or archive"):
+                    pilot.invoke_dotfile(role, probe)
+            launch.assert_not_called()
+
+    def test_dotfile_rejects_wrong_cwd_missing_or_populated_marker_and_staged_drift(self):
+        dotfile, _ = pilot.prepare_archive_gaps()
+        resolve, mkdir, write_bytes = Path.resolve, Path.mkdir, Path.write_bytes
+
+        def wrong_cwd(path, *, strict):
+            return path.parent if path.name == "work" else resolve(path, strict=strict)
+
+        def marker_drift(path, *args, **kwargs):
+            if path.name != "cue.mod":
+                return mkdir(path, *args, **kwargs)
+            if populated:
+                mkdir(path, *args, **kwargs)
+                write_bytes(path / "unexpected", b"")
+
+        def staged_drift(path, data):
+            if path.name != "x.cue":
+                return write_bytes(path, data)
+            if not omit_source:
+                return write_bytes(path, data.rstrip())
+            return 0
+
+        with patch.object(subprocess, "Popen") as launch:
+            with (patch.object(Path, "resolve", wrong_cwd), self.assertRaisesRegex(ValueError, "physical WORK")):
+                pilot.invoke_dotfile("reviewed", dotfile)
+            for populated in (False, True):
+                with (self.subTest(populated=populated), patch.object(Path, "mkdir", marker_drift),
+                      self.assertRaisesRegex(ValueError, "only the empty parent cue.mod")):
+                    pilot.invoke_dotfile("candidate", dotfile)
+            for omit_source, diagnostic in ((True, "exact WORK member tree"),
+                                            (False, r"staged member differs: \.foo/x\.cue")):
+                with (self.subTest(omit_source=omit_source), patch.object(Path, "write_bytes", staged_drift),
+                      self.assertRaisesRegex(ValueError, diagnostic)):
+                    pilot.invoke_dotfile("native", dotfile)
+            launch.assert_not_called()
+
+    def test_dotfile_only_exact_both_go_success_and_native_refusal_count(self):
+        for role, result, outcome in (
+            ("reviewed", (1, b"", b"no CUE files in ./.foo\n"), "mismatch"),
+            ("reviewed", (0, b'{"x":1}\n', b""), "mismatch"),
+            ("reviewed", (None, b"", b""), "timeout"),
+            ("candidate", (0, self.dot_golden, b"warning\n"), "mismatch"),
+            ("candidate", (0, self.dot_golden[:-1], b""), "mismatch"),
+            ("candidate", self.dot_refusal, "mismatch"),
+            ("candidate", (-9, b"", b""), "error"),
+            ("native", OSError("setup failed"), "error"),
+            ("native", ValueError("invalid staging"), "error"),
+            ("native", (1, b"", b"cuestacean: no CUE sources\n"), "mismatch"),
+            ("native", (1, b"", self.dot_refusal[2][:-1]), "mismatch"),
+            ("native", (1, b"unexpected\n", self.dot_refusal[2]), "mismatch"),
+            ("native", (2, b"", self.dot_refusal[2]), "error"),
+            ("native", self.dot_success, "mismatch"),
+        ):
+            with self.subTest(role=role, result=result):
+                responses = [self.dot_success, self.dot_refusal, self.dot_success]
+                responses[self.roles.index(role)] = result
+                status, (row, _), _ = self.run_report([self.silence, self.refusal, self.silence], responses)
+                self.assertEqual(status, 1)
+                self.assertEqual(row["coverage"], "not-covered")
+                self.assertEqual(row["results"][role]["outcome"], outcome)
+                self.assertNotIn("diagnostic", row["results"][role])
+
+    def test_archive_drift_is_fatal_before_report_or_launch(self):
         for path, raw, roles, before, after, diagnostic in (
             (pilot.DOTFILE, self.dotfile, ("candidate",), b"./.foo\n", b"./.foo \n", "candidate gap directives"),
             (pilot.DOTFILE, self.dotfile, ("reviewed",), b"-- stdout.golden --", b"-- other --", "reviewed gap members"),
             (pilot.DOTFILE, self.dotfile, ("candidate",), b"-- .foo/x.cue --\n", b"-- .foo/x.cue --\r\n",
              "gap archive is not byte-identical"),
+            (pilot.DOTFILE, self.dotfile, ("reviewed", "candidate"), b"package foo", b"package other",
+             "reviewed gap archive digest"),
+            (pilot.DOTFILE, self.dotfile, ("reviewed", "candidate"), b'"x": 1', b'"x": 2',
+             "reviewed gap archive digest"),
             (pilot.ISSUE425, self.issue425, ("candidate",), b"-- list.json --", b"-- list.data --", "candidate gap members"),
             (pilot.ISSUE425, self.issue425, ("reviewed",), b"-- expect-stdout --\n", b"-- expect-stdout --\n\n",
              "nonempty reviewed vet golden"),
