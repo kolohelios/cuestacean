@@ -10,11 +10,12 @@ The [v0.18.0 upgrade review](upstream-v0.18-review.md) records the candidate
 source, corpus delta and validation gates for #401. The opt-in
 [conformance pilot](upstream-v0.18-conformance-pilot.md) compares both pinned
 Go CLIs and native on three unchanged-archive rejections, four positive
-export/vet cases from two changed evaluator archives, the five
-`json_syntax_error.txtar` cases, and the three existing ordinary-JSON
-`encoding_jsonl.txtar` adaptations. It keeps the native JSONL refusal visible as
-`unsupported` and does not count candidate diagnostic drift as a pass. Neither
-changes the v0.16.1 pin or baseline documented here.
+export/vet cases from two changed evaluator archives, five
+`json_syntax_error.txtar` cases, three existing ordinary-JSON
+`encoding_jsonl.txtar` adaptations, and four existing typed relative-file
+`cmd_filetypes.txtar` cases. It keeps the native JSONL refusal visible as
+`unsupported` and does not count candidate diagnostic drift as a pass. The
+pilot does not change the required v0.16.1 pin, adapter, or baseline.
 
 ## Source and reproduction
 

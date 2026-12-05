@@ -44,6 +44,7 @@ ISSUE174 = runner.CLI + "issue174.txtar"
 VET_TRAILING = runner.CLI + "vet_trailing.txtar"
 JSON_SYNTAX = runner.CLI + "json_syntax_error.txtar"
 ENCODING_JSONL = runner.CLI + "encoding_jsonl.txtar"
+FILETYPES = runner.CLI + "cmd_filetypes.txtar"
 
 # Go CUE v0.16.1 and v0.18.0 (Apache-2.0). Pin both complete evaluator
 # archives, including the dumps (staged as context, never used as expectations).
@@ -83,6 +84,18 @@ ENCODING_JSONL_DIRECTIVE_SHA256 = {
     "candidate": "daa6bfa5dc907f9202b13d1cf28a226fb04d688f1ee6ed33491e02b388b8de57",
 }
 
+# cmd_filetypes.txtar from the same Apache-2.0 trees. The candidate adds a
+# nested module and changes unselected package assertions as well as stderr.
+FILETYPES_ARCHIVE_SHA256 = {
+    "reviewed": "bfbf9f04c95c0c8e9fd0b2f35c8344bdc5b448d86a5a8ccaf893e54bf5dc8046",
+    "candidate": "ea8015255b35eb22e22349f06c7592201e8edbf53968d38ff7f4f047d27efe2b",
+}
+FILETYPES_DIRECTIVE_SHA256 = {
+    "reviewed": "30684d005f88a032406aaecb67c9675c664a007dd9b61c4ed399699a446170b8",
+    "candidate": "e99080bda78a60d8a234851972fbc35284d162544a78cec688e07e5f0dfc445e",
+}
+FILETYPES_COPY = ("somefile.cue", "somefile")
+
 
 @dataclass(frozen=True)
 class Archive:
@@ -103,6 +116,14 @@ class Case:
     in_cue_sha256: str | None = None
     candidate_drift: runner.Rejection | None = None
     go_stdout_golden: str | None = None
+    after_filetype_copy: bool = False
+
+    def staged_members(self, role):
+        members = self.archives[role].members
+        if self.after_filetype_copy:
+            source, target = FILETYPES_COPY
+            return {**members, target: members[source]}
+        return members
 
 
 def verify_inputs():
@@ -260,6 +281,73 @@ def encoding_jsonl_cases():
     return cases
 
 
+def filetype_cases():
+    # This allowlist follows script order. Both JSON assertions precede the
+    # corresponding CUE assertion; only the latter pair follows the copy.
+    specs = (
+        ("reject-json-file", ["export", "json:", "somefile.cue"], False),
+        ("export-cue-file", ["export", "cue:", "somefile.cue"], False),
+        ("reject-json-extensionless", ["export", "json:", "somefile"], True),
+        ("export-cue-extensionless", ["export", "cue:", "somefile"], True),
+    )
+    golden = "export.golden"
+    shared = {"cue.mod/module.cue", "somefile.cue", "somepkg/somefile.cue", golden}
+    archives = {}
+    for role, root in ROOTS.items():
+        archive_path = root / FILETYPES
+        preamble, members = runner.archive(archive_path)
+        directives = hashlib.sha256(preamble).hexdigest()
+        if directives != FILETYPES_DIRECTIVE_SHA256[role]:
+            raise ValueError(f"unexpected {role} filetype directives: {FILETYPES}")
+        extra = {"nested/cue.mod/module.cue", "nested/x.cue"} if role == "candidate" else set()
+        if members.keys() != shared | extra:
+            raise ValueError(f"unexpected {role} filetype members: {FILETYPES}")
+
+        # Check only exact assertion pairs and the literal file copy. Never
+        # execute or derive argv from the script. The pinned earlier exports
+        # (including candidate absolute directories) do not change fixtures.
+        lines = preamble.splitlines(keepends=True)
+        copy = b"cp somefile.cue somefile\n"
+        if lines.count(copy) != 1:
+            raise ValueError(f"unexpected {role} filetype copy: {FILETYPES}")
+        copy_position = lines.index(copy)
+        json_assertion = b"invalid JSON for file" if role == "reviewed" else b"invalid JSON"
+        for label, argv, after_copy in specs:
+            command = b"exec cue " + " ".join(argv).encode("ascii") + b"\n"
+            assertion = b"cmp stdout export.golden\n"
+            if argv[1] == "json:":
+                command = b"! " + command
+                assertion = b"stderr '" + json_assertion + b"'\n"
+            positions = [i for i, pair in enumerate(zip(lines, lines[1:])) if pair == (command, assertion)]
+            if len(positions) != 1 or (positions[0] > copy_position) != after_copy:
+                raise ValueError(f"unexpected {role} filetype assertion or copy position: {label}")
+        archives[role] = Archive(hashlib.sha256(archive_path.read_bytes()).hexdigest(), members, directives)
+    if any(archives["reviewed"].members[name] != archives["candidate"].members[name] for name in shared):
+        raise ValueError(f"shared filetype members are not byte-identical: {FILETYPES}")
+    for role, archive in archives.items():
+        if archive.sha256 != FILETYPES_ARCHIVE_SHA256[role]:
+            raise ValueError(f"unexpected {role} filetype archive digest: {FILETYPES}")
+    archives["native"] = archives["reviewed"]
+
+    expected = runner.exact_json(archives["reviewed"].members[golden])
+    cases = []
+    for label, argv, after_copy in specs:
+        if argv[1] == "cue:":
+            cases.append(Case(FILETYPES, label, argv, archives, "json", expected=expected,
+                              go_stdout_golden=golden, after_filetype_copy=after_copy))
+            continue
+        name = argv[-1].encode("ascii")
+        tail = b"invalid character 'a' looking for beginning of value:\n    ./" + name + b":1:1\n"
+        reviewed = (rb'\Ainvalid JSON for file "[^"\r\n]+/conformance-[^/"\r\n]+/work/'
+                    + re.escape(name + b'": ' + tail) + rb"\Z")
+        native = rb"\Acuestacean: invalid JSON: expected value at line 1 column 1\n\Z"
+        candidate = rb"\A" + re.escape(b"invalid JSON: " + tail) + rb"\Z"
+        contract = runner.Rejection("explicit JSON decoder", reviewed, native)
+        cases.append(Case(FILETYPES, label, argv, archives, contract, after_filetype_copy=after_copy,
+                          candidate_drift=replace(contract, oracle_pattern=candidate)))
+    return cases
+
+
 def prepare_cases():
     # Preserve the strict whole-archive equality guard for the existing script cases.
     # Use the reviewed copy for all three tools.
@@ -281,6 +369,7 @@ def prepare_cases():
         cases.extend(export_cases(path))
     cases.extend(json_syntax_cases())
     cases.extend(encoding_jsonl_cases())
+    cases.extend(filetype_cases())
     return cases
 
 
@@ -288,7 +377,7 @@ def observe(role, case):
     drift = case.candidate_drift if role == "candidate" else None
     contract = drift or case.contract
     try:
-        result = runner.invoke(TOOLS[role][0], case.argv, case.archives[role].members)
+        result = runner.invoke(TOOLS[role][0], case.argv, case.staged_members(role))
         verdict = runner.compare(result, case.expected, contract, role)
     except (OSError, ValueError, subprocess.SubprocessError):
         return "error", f"{role} fixture setup or execution failed"
@@ -338,14 +427,17 @@ def report():
                    archiveSha256={role: archive.sha256 for role, archive in case.archives.items()})
         if case.in_cue_sha256 is not None:
             row["inCueSha256"] = case.in_cue_sha256
-        members = case.archives["reviewed"].members
-        if case.path in (JSON_SYNTAX, ENCODING_JSONL):
+        members = case.staged_members("reviewed")
+        if case.path in (JSON_SYNTAX, ENCODING_JSONL, FILETYPES):
             row["directiveSha256"] = {role: archive.directive_sha256 for role, archive in case.archives.items()}
             row["operandSha256"] = hashlib.sha256(members[case.argv[-1]]).hexdigest()
+        if case.path == FILETYPES:
+            source, target = FILETYPES_COPY
+            row["fixtureCopy"] = {"from": source, "to": target} if case.after_filetype_copy else None
         if case.go_stdout_golden is not None:
             row["goldenSha256"] = hashlib.sha256(members[case.go_stdout_golden]).hexdigest()
         rows.append(row)
-    return dict(formatVersion=4, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
+    return dict(formatVersion=5, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
 
 
 def main():

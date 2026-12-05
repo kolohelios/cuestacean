@@ -2,13 +2,15 @@
 
 This [#401](https://github.com/kolohelios/cuestacean/issues/401) pilot compares
 three unchanged-archive rejections, four positive export/vet cases, five
-`json_syntax_error.txtar` rejections and three ordinary-JSON `encoding_jsonl.txtar`
-exports across the existing packaged Cuestacean, the required Go CUE v0.16.1 and
-the isolated Go CUE v0.18.0 candidate. The JSON syntax extension started from
-`a895b5b1456e13ce8d18d17b85c8fd0ec7c1ae32`; the encoding extension started from
-`a32f7e7d3e264c77e29deb157f40d4839f21cdb3`. Both reuse all the original pilot
-binaries, including native from `0e627ec493966e56fc57420a5b7bbc0f4ae4a9e9`.
-Neither changes the pin, assertions or baseline of the
+`json_syntax_error.txtar` rejections, three ordinary-JSON `encoding_jsonl.txtar`
+exports and four typed relative-file `cmd_filetypes.txtar` assertions across the
+existing packaged Cuestacean, the required Go CUE v0.16.1 and the isolated Go CUE
+v0.18.0 candidate. The JSON syntax, encoding and filetypes extensions started
+from `a895b5b1456e13ce8d18d17b85c8fd0ec7c1ae32`,
+`a32f7e7d3e264c77e29deb157f40d4839f21cdb3` and
+`fdb035b5d5192e4345919c358c93e2a14765c5b7`, respectively. All reuse the original
+pilot binaries, including native from `0e627ec493966e56fc57420a5b7bbc0f4ae4a9e9`.
+None changes the pin, assertions or baseline of the
 [required runner](upstream-conformance.md). The pilot is not an upgrade verdict
 or new conformance credit.
 
@@ -194,6 +196,58 @@ A filename, filetype, setup or unrelated JSON error does not satisfy these
 contracts. The two wrapper changes are diagnostic drift, not passes or evidence
 of a semantic difference.
 
+## Changed script: typed relative files in `cmd_filetypes`
+
+[`cmd_filetypes.txtar` (reviewed)](https://github.com/cue-lang/cue/blob/6d609d768f1686f9a3a2a20197cacdbb70e5c79d/cmd/cue/cmd/testdata/script/cmd_filetypes.txtar)
+asserts `invalid JSON for file` for both explicit `json:` operands;
+[the candidate copy](https://github.com/cue-lang/cue/blob/81b90d2963ed1d60b99306e45507fe6d73f37bb5/cmd/cue/cmd/testdata/script/cmd_filetypes.txtar)
+asserts `invalid JSON` instead. The candidate also changes the absolute path
+assertions and adds a nested module and two module-boundary assertions. The
+pilot pins the whole archives and raw directive preambles independently:
+
+| Source role | Archive SHA-256 | Directive preamble SHA-256 |
+| --- | --- | --- |
+| Reviewed (also native) | `bfbf9f04c95c0c8e9fd0b2f35c8344bdc5b448d86a5a8ccaf893e54bf5dc8046` | `30684d005f88a032406aaecb67c9675c664a007dd9b61c4ed399699a446170b8` |
+| Candidate | `ea8015255b35eb22e22349f06c7592201e8edbf53968d38ff7f4f047d27efe2b` | `e99080bda78a60d8a234851972fbc35284d162544a78cec688e07e5f0dfc445e` |
+
+All four shared members (`cue.mod/module.cue`, `somefile.cue`,
+`somepkg/somefile.cue` and `export.golden`) must be byte-identical. Each role
+stages every member of its own archive unchanged (reviewed for native), including
+`nested/cue.mod/module.cue` and `nested/x.cue` for the candidate only. Each
+invocation starts at the archive root in a fresh directory. Earlier exports
+are read-only, including the candidate's absolute directory exports. The only
+preceding fixture mutation for the extensionless rows is `cp somefile.cue somefile`.
+The pilot checks the exact assertion pairs on the correct side of that one copy
+and stages `somefile` from the original bytes only for those post-copy rows.
+It runs fixed argv with the type as a separate argument. Nothing in the
+preamble is interpreted or executed as a script, including `cp` and `cd`.
+
+| Existing v11 case | Exact argv | State | Native / reviewed | Candidate |
+| --- | --- | --- | --- | --- |
+| `reject-json-file` | `export json: somefile.cue` | Before copy | Both pass | `known-diagnostic-drift` |
+| `export-cue-file` | `export cue: somefile.cue` | Before copy | Both pass | Pass |
+| `reject-json-extensionless` | `export json: somefile` | After copy | Both pass | `known-diagnostic-drift` |
+| `export-cue-extensionless` | `export cue: somefile` | After copy | Both pass | Pass |
+
+The two `cue:` rows exit 0 with empty stderr and strict JSON matching the
+archived `export.golden` (`{"a": 5}` as a value). Both Go binaries also match
+its exact bytes; native emits compact JSON. The two `json:` rows exit 1 with
+empty stdout. Both Go binaries must report exactly
+`invalid character 'a' looking for beginning of value:\n    ./FILE:1:1\n`
+for the actual operand (`\n` denotes LF). Reviewed prefixes this tail with
+`invalid JSON for file "<workdir>/FILE": ` (only the staging prefix varies),
+and the candidate prefixes it with `invalid JSON: `. Native must emit exactly
+`cuestacean: invalid JSON: expected value at line 1 column 1` plus LF. A missing
+file, wrong filetype or setup failure is not a matching rejection, and the
+wrapper change is not a pass or semantic drift.
+
+No package operand, absolute path, dot-prefixed file variant, or nested-module
+assertion from this archive is run by the pilot. In particular, the three
+absolute package-path rows and bare standard-library lookup remain `unsupported`
+in the required reviewed baseline; the candidate's changed absolute behavior
+and new nested-module assertions are outside this comparison. The cohort adds
+no native admission or baseline credit.
+
 ## Reproduce without building
 
 From the repository root with the exact cited assets already in the local
@@ -219,13 +273,16 @@ errors and abnormal exits as `error`, timeouts as
 must match before the candidate runs, including the exact `unsupported` native
 outcome for `x5.jsonl`. Exit zero requires those controls and candidate results
 that match or show the exact named drift. Neither `unsupported` nor drift is a
-pass, and the report does not feed a baseline. JSON format v4 appends the
-three encoding rows with `directiveSha256` by role, the shared `operandSha256`
-and (for the successful export) the original `goldenSha256`. Two fresh v4 runs
-were byte-identical (SHA-256
-`b40b713e26fb8beb8237feed70bd85e0f071e2c121109258920a4e425992858f`). All twelve
-previous rows, input receipts and adapter version match the v3 report (SHA-256
-`83c2440855ff4d4885ea6dcf56ebab5b5b6e7f7c6cc68e131637835086af0d9f`).
+pass, and the report does not feed a baseline. JSON format v5 appends just the
+four filetypes rows with `directiveSha256` by role, the shared `operandSha256`,
+the original `goldenSha256` for exports, and `fixtureCopy` (null before the copy,
+`{"from":"somefile.cue","to":"somefile"}` after it). Two fresh v5 reports were
+byte-identical (SHA-256
+`0cf79d0ef66447be066dfe3cba11778e084f6d9fb0b3cf126bc4630d02b6387a`). The first
+15 rows, input receipts and adapter version match the live v4 report (SHA-256
+`b40b713e26fb8beb8237feed70bd85e0f071e2c121109258920a4e425992858f`). The first
+12 rows of v4, its input receipts and adapter version match the v3 report
+(SHA-256 `83c2440855ff4d4885ea6dcf56ebab5b5b6e7f7c6cc68e131637835086af0d9f`).
 
 The earlier four-archive pilot checked both evaluator preambles, source drift
 (even if both copies change together), missing or changed context, and
@@ -257,6 +314,20 @@ candidate `not-run`. A focused live v11 run on the reviewed archive matched the
 baseline: three passes and the `harness-incompatible` remainder. On the candidate
 archive, v11 still admits the unchanged positive assertion, but rejects both
 changed negative directives before invoking a CLI for those rows.
+
+For the filetypes extension, focused tests check the full per-role snapshots
+and reject directive substitutions, altered context or delimiters, changed
+shared bytes, a preexisting copy target, a missing or misplaced copy, and a
+duplicated assertion before launch or JSON output. Wrong diagnostics (including
+missing files, wrong filenames or offsets, and nonempty stdout) do not satisfy
+the wrapper-drift contract. Staging failures and missing-operand diagnostics
+leave the candidate `not-run` when encountered in a control. In a separate live
+negative check, deliberately omitting the copy made both extensionless rows
+fail the matching contract for each binary. The unchanged v11 runner on the
+reviewed archive matches all 18 baseline rows (14 passes, four unsupported).
+A guard-only check of the candidate archive shows that v11 admits the two
+unchanged `cue:` assertions but rejects both changed `json:` directives before
+execution.
 
 No other changed archives, language-version changes, broader corpus parity,
 construction or research gates were tested. No builds or fetches were needed;
