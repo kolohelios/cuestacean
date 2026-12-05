@@ -7,8 +7,10 @@ Inventory does not mean execution or compatibility. The first runner must keep
 unsupported and harness-incompatible rows visible.
 
 The [v0.18.0 upgrade review](upstream-v0.18-review.md) records the candidate
-source, corpus delta and validation gates for #401. It does not change the
-v0.16.1 pin or baseline documented here.
+source, corpus delta and validation gates for #401. The opt-in
+[conformance pilot](upstream-v0.18-conformance-pilot.md) compares both pinned
+Go CLIs and native on three already-adapted cases. Neither changes the v0.16.1
+pin or baseline documented here.
 
 ## Source and reproduction
 
