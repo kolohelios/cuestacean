@@ -84,6 +84,58 @@ Use `nix log` on the two successful derivation paths above for the test and
 build metadata receipts, and `nix-store --query --references` to inspect the
 input paths.
 
+## Paired replay of the Rust public-observer consumer
+
+At Cuestacean `322fa3faf0355306da6653c6a9b8d4c0504ee48d`, compiled the
+unchanged, standard-library-only
+[`default_observer.rs`](../bootstrap/executor/tests/default_observer.rs)
+with the locked Rust 1.95.0 toolchain and ran the same test binary twice.
+The reviewed run used the reviewed public observer and Go CLI; the candidate
+run changed both to their paired v0.18.0 outputs. Both completed with the
+same 14 tests passing, no filtered tests and empty stderr. The tests retained
+the handwritten exact v1/v2 observations, forward/reverse relations, separate
+Go `export`/`eval` assertions, source/selector caps, and broken-provider
+controls. The `cue` process was resolved only from the paired CLI's `bin`,
+while observer calls retained the existing absolute-path, cleared-environment
+launcher. No expectations came from captured output.
+
+This replay compiles one integration test file directly; it is not a Cargo
+feature matrix, a candidate research-provider routing change, or a sandbox
+rebuild. It does not run a trace test or a holdout. From the repository root,
+with the exact store inputs realized, use the following commands on Linux:
+
+```bash
+set -euo pipefail
+work=$(mktemp -d)
+rustc=/nix/store/wjc392lc9964vh7qiaz5gng3rz1lrdf2-rustc-wrapper-1.95.0/bin/rustc
+cc=/nix/store/0592hadxldzhhd3ppc6nskslzd39fwlz-gcc-wrapper-15.3.0/bin/cc
+src=bootstrap/executor/tests/default_observer.rs
+old=/nix/store/8ccmy8akfphyc2whalnay6jyvc0k0q7w-cuestacean-default-observer/bin/cuestacean-default-observer
+new=/nix/store/lqa72w30yr3wm4lkjrd83vz1d29g4f43-cue-v018-candidate-observer-0.18.0/bin/cuestacean-default-observer
+oldcue=/nix/store/nzipa1yaw7f0zbdzkvqmqii100bzf5m2-cue-0.16.1/bin/cue
+newcue=/nix/store/23fs1sgwjxjpyf2zs5p27dhfl1yq2jyh-cue-v018-candidate-0.18.0/bin/cue
+sha256sum --check <<EOF
+2649577bbf6d5a9f1766ce96b5d1079a71e0db727bf7720642adc9a1dd0d1662  $src
+f695f41dc0235c88834737c79625a785d4e3a9ec89798c57bc87fb5cd290b42a  $old
+bc023d24cffcbcf1bae7841c8c2ba256503742fcf0d3cd7cf368916cf26dbb8a  $new
+e67cd476bb3e54cab81b60a3a041fdc969377d659001984368bfe28a77ec294a  $oldcue
+9e7677fa8f9dc559cbe6036194d124f7b156c0b7a514d638410e3f3b05f29deb  $newcue
+EOF
+"$rustc" --edition=2024 --test -C "linker=$cc" --remap-path-prefix "$PWD=." \
+  "$src" -o "$work/observer-test"
+run() {
+  local label=$1 observer=$2 cue=$3
+  mkdir "$work/$label"
+  timeout -k 2s 80s env -i HOME="$work/$label" TMPDIR="$work/$label" LC_ALL=C \
+    CUE_REGISTRY=none PATH="${cue%/*}" CUESTACEAN_DEFAULT_OBSERVER="$observer" \
+    "$work/observer-test" --test-threads=1 > "$work/$label.out" 2> "$work/$label.err"
+  test ! -s "$work/$label.err"
+}
+run reviewed "$old" "$oldcue"
+run candidate "$new" "$newcue"
+printf 'Observer test receipts: %s\n' "$work"
+```
+
 ## Historical compile blocker (before the port)
 
 [#401](https://github.com/kolohelios/cuestacean/issues/401), Cuestacean base
