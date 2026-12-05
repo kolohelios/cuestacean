@@ -196,6 +196,51 @@ func TestCuestaceanAdmission(t *testing.T) {
 	}
 }
 
+func TestCuestaceanImportRejection(t *testing.T) {
+	for _, row := range []struct{ name, source, want string }{
+		{"single", "import \"math\"\na: 1", "imports outside profile"},
+		{"grouped-aliased-unused", "package p\nimport (\n\tm \"example.invalid/missing\"\n\t\"math\"\n)\na: 1", "imports outside profile"},
+		{"before-field-admission", "import \"math\"\na?: 1", "imports outside profile"},
+		{"no-import-invalid-field", "a?: 1", "ordinary field required"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "input.cue")
+			if err := os.WriteFile(path, []byte(row.source), 0600); err != nil {
+				t.Fatal(err)
+			}
+			b, err := observe([]string{"trace", path, "a"})
+			if b != nil || err == nil || err.Error() != row.want {
+				t.Fatalf("observe = (%q, %v), want (nil, %q)", b, err, row.want)
+			}
+		})
+	}
+}
+
+func TestCuestaceanImportFreeWire(t *testing.T) {
+	for _, source := range []struct{ name, text string }{
+		{"plain", "a: 9223372036854775807"},
+		{"package", "package p\na: 9223372036854775807"},
+	} {
+		t.Run(source.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "input.cue")
+			if err := os.WriteFile(path, []byte(source.text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range []struct{ mode, want string }{
+				{"trace", `{"formatVersion":1,"mode":"trace","defaultSelected":false,"status":"concrete","value":9223372036854775807,"batches":[]}`},
+				{"trace-origins", `{"formatVersion":2,"mode":"trace-origins","defaultSelected":false,"status":"concrete","value":9223372036854775807,"batches":[]}`},
+				{"trace-history", `{"formatVersion":3,"mode":"trace-history","defaultSelected":false,"status":"concrete","value":9223372036854775807,"batches":[]}`},
+				{"trace-equality", `{"formatVersion":4,"mode":"trace-equality","defaultSelected":false,"status":"concrete","value":9223372036854775807,"batches":[]}`},
+			} {
+				b, err := observe([]string{row.mode, path, "a"})
+				if err != nil || string(b) != row.want+"\n" {
+					t.Errorf("%s: observe = (%q, %v), want (%q, nil)", row.mode, b, err, row.want+"\n")
+				}
+			}
+		})
+	}
+}
+
 func TestCuestaceanEncodedBoundary(t *testing.T) {
 	// Exercise only the encoder's byte guard, not finite-source admission.
 	out := observation{FormatVersion: 1, Mode: "trace", Status: "concrete", Value: json.RawMessage(`""`)}
