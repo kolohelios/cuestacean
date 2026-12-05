@@ -1,6 +1,7 @@
 # Default batch execution and coalescing observations
 
 Milestone [#208](https://github.com/kolohelios/cuestacean/issues/208).
+For #401, see the [isolated v0.18 candidate trace characterization](upstream-v0.18-candidate-trace.md).
 
 ## Selection and review gate
 
