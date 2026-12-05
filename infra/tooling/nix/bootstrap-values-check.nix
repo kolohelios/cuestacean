@@ -1,15 +1,17 @@
-# Compare interpreted and generated bootstrap values against pinned Go CUE.
+# Compare interpreted and generated bootstrap values against the explicit Go CUE oracle.
 {
   pkgs,
+  goCue,
   executor,
   jsonExports,
   upstreamRoot,
+  name ? "cuestacean-bootstrap-values",
 }:
-pkgs.runCommand "cuestacean-bootstrap-values"
+pkgs.runCommand name
   {
     nativeBuildInputs = [
       executor
-      pkgs.cue
+      goCue
       pkgs.jq
     ];
   }

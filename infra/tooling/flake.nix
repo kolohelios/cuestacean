@@ -1270,6 +1270,21 @@
           };
           # Only the complete #523 bundle replaces the reviewed regeneration input.
           cue-v018-candidate-executor = makeExecutor pkgs cue-v018-candidate-exports-instruction-meet;
+          cue-v018-candidate-source = import ./nix/bootstrap-source-check.nix {
+            inherit pkgs;
+            goCue = cue-v018-candidate;
+            executor = cue-v018-candidate-executor;
+            sourceRoot = ../../bootstrap/source;
+            candidateV018 = true;
+          };
+          cue-v018-candidate-values = import ./nix/bootstrap-values-check.nix {
+            inherit pkgs;
+            goCue = cue-v018-candidate;
+            executor = cue-v018-candidate-executor;
+            jsonExports = cue-v018-candidate-exports-instruction-meet;
+            upstreamRoot = ../../bootstrap/tests/upstream;
+            name = "cue-v018-candidate-values";
+          };
           cue-v018-candidate-cuestacean = import ./nix/cli-package.nix {
             inherit pkgs;
             executor = cue-v018-candidate-executor;
@@ -1448,11 +1463,13 @@
           bootstrap-codegen = makeCodegenCheck pkgs (executor pkgs) (jsonExports pkgs);
           bootstrap-source = import ./nix/bootstrap-source-check.nix {
             inherit pkgs;
+            goCue = pkgs.cue;
             executor = executor pkgs;
             sourceRoot = ../../bootstrap/source;
           };
           bootstrap-values = import ./nix/bootstrap-values-check.nix {
             inherit pkgs;
+            goCue = pkgs.cue;
             executor = executor pkgs;
             jsonExports = jsonExports pkgs;
             upstreamRoot = ../../bootstrap/tests/upstream;

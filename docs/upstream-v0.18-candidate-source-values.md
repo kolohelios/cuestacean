@@ -1,4 +1,89 @@
-# #401: Bootstrap source and values replay against Go CUE v0.18.0
+# #401: Bootstrap source and values gates for Go CUE v0.18.0
+
+## Opt-in gates after #531
+
+`cue-v018-candidate-source` and `cue-v018-candidate-values` are explicit
+flake **packages**, not defaults, required checks, or construction inputs.
+Both reuse [#526's candidate executor](upstream-v0.18-candidate-executor.md)
+and the fixed v0.18.0 Go oracle. The values gate takes
+[#523's complete instruction-meet bundle](upstream-v0.18-candidate-build.md#opt-in-instruction-meet-follow-up)
+directly, including the `evaluation.json` used by the interpreter. The
+source gate uses that bundle only through the executor. Both use the same
+fixture roots as the required checks, which still explicitly select locked
+v0.16.1 Go CUE and the reviewed executor and bundle.
+
+- **Source:** the candidate profile derives its arithmetic ledger from the
+  unchanged required ledger. Each of six reviewed rows must match exactly
+  once before rendering can replace its expected Go first line with the
+  exact `error in call to NAME: division by zero:` line. No observed output
+  is rewritten. The independently authored Go expressions, exact native
+  diagnostics and statuses, other Go diagnostics, and i64 boundary values
+  are unchanged.
+- **Syntax-admission split:** `rejected/list-index-close.cue` (`[1][0,]`)
+  has its own Go-only positive assertion: exit 0, exact `1\n`, and empty
+  stderr. It is not a common pass. The same fixture still runs in the final
+  native rejection loop; it must fail with empty stdout and nonempty stderr.
+  Locked Go still must reject in the required recipe. Other rejections keep
+  their existing assertions.
+- **Values:** no candidate-specific assertion or normalization. Both native
+  engines still run the shared comparisons, including exact integer handling
+  and the original failure and diagnostic checks.
+
+### Offline planning and host evidence
+
+From the repository root in Bash, with the locked inputs already available:
+
+```bash
+flake="path:$(pwd -P)?dir=infra/tooling"
+opts=(--offline --option allow-import-from-derivation false
+      --no-update-lock-file --no-write-lock-file)
+for name in cue-v018-candidate-source cue-v018-candidate-values; do
+  nix eval "${opts[@]}" --raw "$flake#$name.drvPath"
+  printf '\n'
+done
+nix build "${opts[@]}" --dry-run --no-link --no-substitute \
+  --option builders '' --option sandbox true --option sandbox-fallback false \
+  "$flake#cue-v018-candidate-source" "$flake#cue-v018-candidate-values"
+```
+
+The dry run on `x86_64-linux` listed only these two derivations to build;
+there were no fetches or prerequisite builds. Evaluating before and after
+against `322fa3faf0355306da6653c6a9b8d4c0504ee48d` kept the existing package
+paths and required source/value derivations identical. Repository-snapshot
+hygiene checks can change identity when their input files change.
+
+| Attribute (x86_64-linux) | Derivation basename |
+| --- | --- |
+| `packages.cue-v018-candidate-source` | `blhaj1s6gzz4d5jy4bq67nj91m6x4vm3-cue-v018-candidate-source.drv` |
+| `packages.cue-v018-candidate-values` | `rifz0bxrmknggc02xas2fpirmsf9wgd1-cue-v018-candidate-values.drv` |
+
+The unchanged required derivation paths are listed in the historical replay
+below.
+
+Host runs of all four rendered `buildCommand`s used their respective
+realized executor and Go inputs in separate scratch directories and homes,
+with `LC_ALL=C` and `CUE_REGISTRY=none`. All exited 0, wrote their completion
+markers, and had empty stderr. Both source runs completed all 29 arithmetic
+pairs and the remaining fixture loops; only the candidate logged the
+Go-only syntax assertion. Direct controls confirmed locked Go exit 1,
+candidate Go exit 0 with `1\n`, and native exit 2 with exact stderr
+`source byte 5: expected closing bracket`. Command shims confirmed the
+candidate gate fails on the old or wrong-builtin division-by-zero line,
+native arithmetic diagnostic drift, and an unexpected success on another
+Go rejection. It also fails if the split fixture rejects upstream, emits
+wrong or extra stdout or any stderr on Go success, or is admitted natively.
+Both values runs produced identical stdout (the SHA-256 recorded below).
+The rendered values recipe differed only in the bundle path, and the two
+realized bundles compared byte for byte.
+
+A strict offline sandbox build and separate forced rebuild of both candidate
+derivations then passed with one local job and two cores. Only these two gates
+built. The source log included the Go-only syntax assertion; the final native
+rejection loop also completed. The known syntax split and the separate #401
+conformance and trace gates remain; these packages do not promote the pin or
+update conformance credit.
+
+## Historical host replay before the gates
 
 Host replay at `c6d1709ea61f7314f200cc397f91c984f4a1963e` on
 `x86_64-linux`. Both runs used [#526's candidate executor](upstream-v0.18-candidate-executor.md)
@@ -50,7 +135,7 @@ The separate replay of the post-ledger body completed the non-arithmetic
 valid, conflict and incomplete loops on both pins. The candidate then stopped
 at the selected upstream rejection for [`list-index-close.cue`](../bootstrap/source/rejected/list-index-close.cue),
 `[1][0,]`. This is the first failure in that body: the
-[`if cue export …; then exit 1; fi` assertion](../infra/tooling/nix/bootstrap-source-check.nix#L70)
+[`if cue export …; then exit 1; fi` assertion](../infra/tooling/nix/bootstrap-source-check.nix)
 fired because the candidate returned **0**, stdout `1\n`, empty stderr.
 Locked Go returned **1**, empty stdout, with first stderr line
 `expected ']', found ',':`. The unchanged native command returned **2**,
@@ -64,8 +149,8 @@ first line but gained a source position; `bounds-exclusive-domain` changed
 from `invalid value true (type bool) for bound >:` to `cannot use bool for bound >:`.
 The recipe does not pin their stderr text. The existing `list-index-extrema`
 control returned exact `9223372036854775807` in both Go executables and native.
-The unchanged final native rejection loop passed in isolation. None of these
-controls makes the full candidate source recipe pass.
+The unchanged final native rejection loop passed in isolation. These controls
+did not make the unmodified required source recipe pass with the candidate.
 
 ## Values: no asserted drift
 
