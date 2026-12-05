@@ -60,6 +60,11 @@ GAP_ARCHIVE_SHA256 = {
     ISSUE425: "d0cc9596e217ca163be44969ffb2d957f594a56bb038fb9c8fbc1e4e7b9ac327",
 }
 
+DOTFILE_MEMBER_SHA256 = {
+    ".foo/x.cue": "90dbb2037fd887e38ce1fe8deca551e68e23bf65312f07f328c463a03d76e317",
+    "stdout.golden": "5e382948898d50a1604949c2d16be30c176ef23db6c312c36c5d02418cff3a31",
+}
+
 # Go CUE v0.16.1 and v0.18.0 (Apache-2.0). Pin both complete evaluator
 # archives, including the dumps (staged as context, never used as expectations).
 EXPORT_ARCHIVE_SHA256 = {
@@ -138,6 +143,10 @@ class AbsoluteFiletypeOperand(Enum):
 class NestedFiletypeOperand(Enum):
     RELATIVE = "./../somepkg"
     ABSOLUTE = "${WORK}${/}somepkg"
+
+
+class DotfileOperand(Enum):
+    DIRECTORY = "./.foo"
 
 
 # resolve/023 from Go CUE v0.16.1 and v0.18.0 (Apache-2.0). The raw
@@ -649,9 +658,40 @@ def resolve_row(probe):
     )
 
 
-def archive_gap_row(probe):
-    roles = ("reviewed", "native", "candidate")
+def dotfile_results(probe):
+    golden = probe.archives["reviewed"].members["stdout.golden"]
+    refusal = b"cuestacean: no enclosing cue.mod/module.cue\n"
 
+    def run(role):
+        native = role == "native"
+        record = dict(sourceRole="reviewed" if native else role)
+        try:
+            result = invoke_dotfile(role, probe)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return dict(record, outcome="error", reason=f"{role} fixture setup or execution failed")
+        status, out, err = result
+        if status is None:
+            return dict(record, outcome="timeout", reason=f"{role} timed out")
+        if status < 0 or status > 1:
+            return dict(record, outcome="error", reason=f"{role} abnormal exit ({status})")
+        if result != ((1, b"", refusal) if native else (0, golden, b"")):
+            expected = ("the exact module admission refusal" if native
+                        else "exit zero, exact archived golden and empty stderr")
+            return dict(record, outcome="mismatch", reason=f"{role} did not match {expected}")
+        outcome, reason = (("unsupported", "native package admission requires cue.mod/module.cue, not an empty marker")
+                           if native else ("pass", "matched the independent archived golden byte-for-byte"))
+        return dict(record, outcome=outcome, reason=reason, exitCode=status, stdoutEmpty=not out,
+                    diagnostic=err.decode("ascii"))
+
+    return {role: run(role) for role in ("reviewed", "native", "candidate")}
+
+
+def dotfile_matched(results):
+    return all(results[role]["outcome"] == expected for role, expected in
+               (("reviewed", "pass"), ("native", "unsupported"), ("candidate", "pass")))
+
+
+def archive_gap_row(probe):
     def source_role(role):
         return "reviewed" if role == "native" else role
 
@@ -663,13 +703,11 @@ def archive_gap_row(probe):
                       for role, archive in probe.archives.items()},
     )
     if probe.path == DOTFILE:
-        # Both upstream harnesses create a cue.mod directory above WORK. This
-        # is a directory operand: do not substitute a module-free export or
-        # invent a module to make the archive-only probe run.
-        reason = "upstream package load uses a harness-created parent cue.mod; no module is staged by the pilot"
-        return dict(row, case="export-dot-directory", argv=["export", "./.foo"], coverage="not-covered",
-                    results={role: dict(sourceRole=source_role(role), outcome="not-run", reason=reason)
-                             for role in roles})
+        results = dotfile_results(probe)
+        return dict(row, case="export-dot-directory", argv=["export", DotfileOperand.DIRECTORY.value],
+                    cwd=".", parentModuleMarker="../cue.mod/",
+                    goldenSha256=row["memberSha256"]["reviewed"]["stdout.golden"],
+                    coverage="observational" if dotfile_matched(results) else "not-covered", results=results)
     if probe.path != ISSUE425:
         raise ValueError("unknown archive gap probe")
 
@@ -711,20 +749,50 @@ def archive_gap_row(probe):
 def invoke_absolute_filetype(role, probe):
     if not isinstance(probe.operand, AbsoluteFiletypeOperand):
         raise ValueError("unknown absolute filetype operand")
-    return _invoke_filetype(role, probe.operand, probe.staged_members(role))
+    return _invoke_export(role, probe.operand, probe.staged_members(role))
 
 
 def invoke_nested_filetype(role, probe):
     if role not in ("candidate", "native") or not isinstance(probe.operand, NestedFiletypeOperand):
         raise ValueError("unknown nested filetype role or operand")
-    return _invoke_filetype(role, probe.operand, probe.staged_members())
+    return _invoke_export(role, probe.operand, probe.staged_members())
 
 
-def _invoke_filetype(role, operand, members):
-    # v11 can only bind its fixed file tokens, always from its work root.
-    # This launcher binds only the pilot's enumerated package/file operands and
-    # cwd, never a caller-supplied program, command or path.
+def invoke_dotfile(role, probe):
+    if role not in TOOLS or probe.path != DOTFILE:
+        raise ValueError("unknown dotfile role or archive")
+    _, result = _invoke_export(role, DotfileOperand.DIRECTORY, probe.archives[role].members)
+    return result
+
+
+def guard_dotfile_stage(root, cwd, members):
+    if cwd != root / "work" or not cwd.is_dir() or cwd.resolve(strict=True) != cwd:
+        raise ValueError("dotfile fixture requires the physical WORK cwd")
+    marker = root / "cue.mod"
+    if (marker.is_symlink() or not marker.is_dir() or any(marker.iterdir())
+            or any(os.path.lexists(parent / "cue.mod") for parent in root.parents)):
+        raise ValueError("dotfile fixture requires only the empty parent cue.mod marker")
+    package = cwd / ".foo"
+    if (set(cwd.iterdir()) != {package, cwd / "stdout.golden"}
+            or package.is_symlink() or not package.is_dir()
+            or set(package.iterdir()) != {package / "x.cue"}):
+        raise ValueError("dotfile fixture requires the exact WORK member tree")
+    for name, content in members.items():
+        member = cwd / name
+        if member.is_symlink() or not member.is_file() or member.read_bytes() != content:
+            raise ValueError(f"dotfile staged member differs: {name}")
+
+
+def _invoke_export(role, operand, members):
+    # Bind only the pilot's enumerated export operands and cwd, never a
+    # caller-supplied program, command or path.
+    dotfile = operand is DotfileOperand.DIRECTORY
     nested = isinstance(operand, NestedFiletypeOperand)
+    if dotfile:
+        if {name: hashlib.sha256(data).hexdigest() for name, data in members.items()} != DOTFILE_MEMBER_SHA256:
+            raise ValueError("dotfile fixture requires exact archived members")
+    elif not nested and not isinstance(operand, AbsoluteFiletypeOperand):
+        raise ValueError("unknown pilot export operand")
     if nested:
         source, target = FILETYPES_COPY
         expected = FILETYPES_SHARED_MEMBERS | FILETYPES_NESTED_MEMBERS | {target}
@@ -740,7 +808,12 @@ def _invoke_filetype(role, operand, members):
             dest = work / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(content)
-        if nested:
+        if dotfile:
+            cwd = work
+            guard_dotfile_stage(root, cwd, members)
+            absolute = None
+            argument = operand.value
+        elif nested:
             cwd = work / "nested"
             if not cwd.is_dir() or cwd.resolve(strict=True) != cwd:
                 raise ValueError("nested filetype fixture requires the physical nested cwd")
@@ -925,7 +998,7 @@ def report():
         if case.go_stdout_golden is not None:
             row["goldenSha256"] = hashlib.sha256(members[case.go_stdout_golden]).hexdigest()
         rows.append(row)
-    return dict(formatVersion=9, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
+    return dict(formatVersion=10, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
 
 
 def main():
@@ -936,11 +1009,13 @@ def main():
     except (OSError, KeyError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"pilot preflight failed: {error}\n")
     print(json.dumps(current, indent=2, sort_keys=True))
-    # An unmet control contract leaves the candidate not-run, which fails here.
+    # Unmet live contracts fail here, including when a control blocks the candidate.
     for row in current["cases"]:
-        if row["path"] == DOTFILE and row.get("coverage") == "not-covered":
-            continue  # This fixed documentation row never attempts an invocation.
         results = row["results"]
+        if row["path"] == DOTFILE:
+            if not dotfile_matched(results):
+                return 1
+            continue
         if row.get("coverage") == "candidate-only":
             if results["candidate"]["outcome"] != "pass" or results["native"]["outcome"] != "observed":
                 return 1
