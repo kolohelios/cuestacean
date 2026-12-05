@@ -94,7 +94,7 @@ func admit(source []byte, field string) (*ast.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(parsed.Imports) != 0 {
+	for range parsed.ImportSpecs() {
 		return nil, fmt.Errorf("imports outside profile")
 	}
 	count := 0
