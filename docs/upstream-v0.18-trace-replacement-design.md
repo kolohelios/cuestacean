@@ -228,8 +228,176 @@ three implementation requirements to make explicit before a scoped GO:
 The existing fixed-input harness still has only the original ten-hook lane
 and authored witness. No overlay, evaluator run, wire change, source
 reachability claim or test-suite qualification follows from this review.
-An independent review of the capture design and an explicit scoped GO remain
-required before a private implementation.
+This first review did not authorize a private implementation.
+
+## Second focused review: Results, accounting and control coverage
+
+Independent static review at `593bf1df11107e3bc2ef50463ce4fcfeb93352a8`:
+[#504](https://github.com/kolohelios/cuestacean/pull/504) merged as
+`42c8d55e134da4144de46a77039a4d091a746d40`, and
+[#524](https://github.com/kolohelios/cuestacean/pull/524) as
+`69fefc8a9247d71984a4ad77e2b1258551881f36`. The live capture, witness,
+hooks, probe and Rust consumers are unchanged from #524. At CUE
+`81b90d2963ed1d60b99306e45507fe6d73f37bb5`, the realized source and the
+vendor named in the ten-hook receipt agree on pristine `disjunct2.go`
+(SHA-256 `1c9080e9bc6a84aeac814e61782bf2f46a8a2f35ed631f9d1db20e87ffcd4438`);
+the stored instrumented file matches the recorded hash
+`4387c8428d1156e3377ffbd3721b610fabf40c8d3f24e190ea853a2e22d36e90`.
+The [#502 receipt](upstream-v0.18-candidate-trace.md#private-witness-sandbox-evidence-and-replay)
+is historical. No evaluator, build or test ran for this review.
+
+### Findings to resolve in the private contract
+
+1. **Keep Results independent of append receipts.** Candidate
+   [`crossProduct`](https://github.com/cue-lang/cue/blob/81b90d2963ed1d60b99306e45507fe6d73f37bb5/internal/core/adt/disjunct2.go#L466-L565)
+   records successful trials before mode combination. It sets `hasNonMaybe`
+   only from nested children's combined modes **before** calling
+   `appendDisjunct`; even a nested non-Maybe child that does not survive can
+   trigger normalization of another slot. The flat path does not set that
+   flag. Results copies the ordered returned destination after normalization,
+   not one result per append, not the last receipt per slot and not the final
+   public `Default()`/JSON value. Do not derive any of these snapshots or the
+   normalization flag from the others. #502 starts with two preseeded slots,
+   no trials and one append, and calls Results directly; requiring
+   `len(Results) == number of inserts` generally would reject that valid
+   private control. Keep Results validation structural (known run mode,
+   no pending append, a checked receipt for every event, bounded actual
+   destination), not destination replay. Live `RunMode` checks the enum
+   before storing its name; live Results only checks that the name is
+   nonempty. Keep a closed run-mode set in the private path; a missing or
+   failed run-mode hook is not an empty successful phase. In a private hook
+   reject a nil occupant at an in-bounds slot before calling `result` (which
+   reads context modes); a non-nil context with no direct exact integer can
+   still give null.
+
+   **Controls:** compare two receipts at the same slot across replacement
+   and a later append, then alter the survivor's mode and direct value before
+   Results in a labeled synthetic timing control. Check all four copied
+   phases independently (trial, comparison/candidate, receipt, Results),
+   including `i64::MIN`/`i64::MAX` and an indirection to an i64 yielding null.
+   Add a real `crossProduct` ADT control if claiming normalization coverage:
+   a nested non-Maybe candidate that loses without promotion should still
+   normalize a Maybe slot without changing its prior receipt. A manually
+   bracketed append or synthetic mutation is not evidence for that loop.
+   Check actual occupant identity/detachment in the fixture separately:
+   `freeDisjunct` invokes reclamation, which can skip an in-flight context
+   ([`mem.go`](https://github.com/cue-lang/cue/blob/81b90d2963ed1d60b99306e45507fe6d73f37bb5/internal/core/adt/mem.go#L146-L182));
+   immediate detachment and the amount of merged close information are not
+   receipt invariants. Likewise `partial`/`final` classifies the statuses
+   of dereferenced comparison vertices, while snapshots copy direct context
+   modes and direct values. A null or matching integer is not equality or
+   readiness evidence.
+
+2. **Bind the receipt to the reserved event, not completion order.** The
+   [live capture](../bootstrap/oracles/default-trace/adt.go#L129-L252)
+   grows `Phase.Appends` when reserving but pops `pending` on completion.
+   The private receipt must attach to that token's event, not to the tail of
+   Appends or a separate list zipped in completion order. Do not retain a
+   pointer into a growable append vector across hooks. In addition to #524's
+   atomicity requirement, pin the outcome matrix: identity requires a terminal
+   identity at the actual slot; keep requires terminal partial or final;
+   replace requires terminal final; insert has only rejected partial/final
+   comparisons and the actual pre-append length. There is no rejected identity
+   or successful identity in a prefix. Malformed streams must not be repaired
+   by interpreting equal snapshots, rerunning equality or inventing acceptance.
+
+   **Controls:** finish an inner same-batch token before its parent, with
+   different receipt data at the same numeric slot. Add a child batch that
+   reuses event index zero. Assert reservation order and exact per-event
+   receipts, then inject mismatched identity/outcome, nil in-bounds survivor
+   and invalid slots and assert sticky failure with no receipt publication.
+   Label synthetic hook streams separately from live branch evidence.
+
+3. **Specify where the shared ledger is charged and where the edge fails.**
+   The healthy total in the proposal is consistent with the live hooks:
+   `Origin` charges two *when buffered* after checking the layer and both
+   predecessor priorities are zero. Trials charges one per trial plus
+   two per immediate nested child, Results charges two per destination,
+   equality charges three per append/comparison (an identity adds a
+   comparison), and private completion adds three exactly once per event.
+   Do not charge transferred origins or count an identity comparison again
+   at completion. Batch headers have the separate **128 cumulative** cap
+   (even sequential batches count); vectors are capped at **64 entries**
+   independently (origins, trials, each immediate nested vector, Results,
+   appends per batch, comparisons per append; receipts inherit the append
+   cap). The ledger bounds retained diagnostic records, not bytes, allocated
+   capacity, evaluator work or a Rust audit allowance. A rejected `reserve`
+   does not increment the ledger; a successful reserve followed by an invalid
+   snapshot can leave a charge on a failed capture. In neither case can Stop
+   return data. Test width and ledger failures separately, not a fixture that
+   accidentally exceeds both.
+
+   **Exact control proposal (synthetic hooks, no direct ledger seeding):**
+   pad with five batches of 64 one-slot appends (one insertion, 63 keeps),
+   each with 64 origins/trials and one Result. Each costs
+   `3*64 + 6*64 + 3*63 + 2 = 767`, total 3835. Use 22 one-slot appends
+   of the same shape in the final batch; group some plain trials into one
+   nested trial as shown, keeping append and comparison counts unchanged.
+   Grouping `k` plain trials adds `3-k` units.
+
+   | Final-batch variation | Before last completion | Completion | One Result |
+   | --- | ---: | ---: | ---: |
+   | No grouping | 4093 | 4096; receipt committed | 4098 rejected; no report |
+   | Group two | 4094 | 4097 rejected; pending event unchanged | Not charged |
+   | Group five | 4091 | 4094 | 4096; healthy report |
+   | Group four | 4092 | 4095 | 4097 rejected; no report |
+
+   Check the attempted charge, retained counts, pending/acceptance state and
+   Stop separately. Put one padding batch under a live parent in an
+   interleaving variant so child exit cannot reset the ledger. Test 128/129
+   sequential batches as well as nested unwind, and 64/65 for each vector
+   below the record cap. With a preseeded 64-slot destination, distinguish
+   terminal acceptance at index 63, insertion at index 64 after 64 misses
+   (valid receipt but 65 Results, so fail at Results), and an attempted
+   65th comparison (fail at Compare). Do not use 64 as an exclusive bound
+   for the insertion index. Keep the source-file cap distinct from encoded
+   bytes: the existing command tests reject a 65537-byte file but do not
+   show 65536 succeeds at the file read gate. If exact file acceptance is
+   claimed, add a separately cleared padded valid 65536/65537 pair; keep
+   128/129 nodes and depth 16/17 independently controlled. The private
+   capture does not read or encode source/wire bytes.
+
+### Legacy evidence is not a differential yet
+
+- The current standalone `compile` runs the **ten-hook candidate** with
+  both authored Go suites and #502. `TestCuestaceanImportFreeWire` has literal
+  v1–v4 bytes for max-i64 plain/package inputs, **with zero batches**.
+  `TestCuestaceanEqualityWire` and `TestCuestaceanHistoryWire` have a full
+  nonempty `*1|2` v4/v3 line; v2 is checked by selected fields and v2-to-v1
+  stripping, not a full nonempty literal v2 line. Go tests also cover
+  v4-to-v3 stripping, repeated observations, exact/one-over synthetic
+  encoder lengths (v1 and v4, including LF), and import-vs-field diagnostic
+  precedence via `observe` (nil bytes, not a subprocess stdout assertion).
+  The static review found no new legacy regression, but this is not a
+  private-disabled overlay test, a candidate Rust run, or a parity proof.
+- Require the unchanged Go controls **in both** scratch lanes: exact
+  ten-hook baseline and twelve-hook overlay with private mode off. Otherwise
+  a passing baseline cannot detect a routing/charge leak in the overlay.
+  Compare complete nonempty v1–v4 bytes, including a separately authored
+  nonempty v2 line, error precedence, no private metadata/charges, and the
+  actual forward/reverse branch fixture. The existing #502 witness uses v4
+  only: add v1–v3 controls on its same ADT shape (replacement leaves a normal
+  result snapshot in those modes), and check v4 still fails at Results for
+  the forward direction even if another append completes first. Assert
+  evaluator destination/occupant separately from diagnostic success/failure.
+- The retained Rust consumers are still pinned. The v1 reader uses
+  `deny_unknown_fields` and re-encodes exact bytes; the v4 `Value` validator
+  checks phase structure, counts and terminal acceptance, not survivor
+  identity. Full phase goldens can catch extra fields on their rows; the
+  structural check alone cannot. The coalescing projection both erases
+  comparison kind and ignores unused metadata, and checks a native
+  **first-retained** origin from independently authored input. The two #502
+  directions have different pre-mutation snapshots, but neither the projection
+  nor public output certifies which context survived. None of these readers
+  can consume the private report as evidence for source reachability or
+  native admission.
+
+**Remaining decision before code:** explicitly accept or revise the checked
+receipt/Results contract, per-completion charge, exact anchors and two-lane
+control scope, then give a scoped GO (or leave v4 fail-closed with no private
+implementation). No GO is inferred from either review or the merged proposal.
+Candidate source reachability or a reviewed exclusion boundary, any new wire
+or reader, and provider/pin routing remain separate decisions.
 
 ## Review and promotion gates (none passed by this design)
 
