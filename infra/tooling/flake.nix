@@ -1236,6 +1236,14 @@
           inherit pkgs;
           executor = executor pkgs;
         };
+      cliChecks =
+        pkgs:
+        import ./nix/cli-checks.nix {
+          inherit pkgs;
+          bootstrapRoot = ../../bootstrap;
+          cli = cli pkgs;
+          toolingRoot = ./.;
+        };
     in
     {
       packages = kolohelios-nix.lib.forEachSupportedSystem (
@@ -1288,6 +1296,10 @@
           cue-v018-candidate-cuestacean = import ./nix/cli-package.nix {
             inherit pkgs;
             executor = cue-v018-candidate-executor;
+          };
+          cue-v018-candidate-cli-parity = (cliChecks pkgs).candidateParity {
+            candidateCli = cue-v018-candidate-cuestacean;
+            candidateCue = cue-v018-candidate;
           };
           # Replay the build's seed generation against the independent Rust goldens.
           cue-v018-candidate-codegen =
@@ -1370,14 +1382,6 @@
 
       checks = kolohelios-nix.lib.forEachSupportedSystem (
         { pkgs, ... }:
-        let
-          cliChecks = import ./nix/cli-checks.nix {
-            inherit pkgs;
-            bootstrapRoot = ../../bootstrap;
-            cli = cli pkgs;
-            toolingRoot = ./.;
-          };
-        in
         {
           bootstrap-executor = executor pkgs;
           bootstrap-research = import ./nix/executor-research-check.nix {
@@ -1388,7 +1392,7 @@
             defaultObserver = defaultObserver pkgs;
             defaultTrace = defaultTrace pkgs;
           };
-          inherit (cliChecks) upstream-corpus-inventory upstream-conformance cuestacean-cli;
+          inherit (cliChecks pkgs) upstream-corpus-inventory upstream-conformance cuestacean-cli;
           markdown-links = import ./nix/markdown-links-check.nix {
             inherit pkgs;
             root = ../..;
