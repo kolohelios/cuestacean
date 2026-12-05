@@ -148,7 +148,9 @@ required receipt, runner input or baseline.
 All ten paths with explicit [v11 case rows](../infra/tooling/conformance/baseline.json)
 survive. Four archives are byte-identical (`dotfile`, `issue174`, `issue425`,
 `vet_trailing`); that doesn't prove the new executable satisfies their old
-contracts. Six changed:
+contracts. The separate [reconciliation ledger](upstream-v0.18-reconciliation.md)
+accounts for each explicit row against the fixed v10 pilot without promoting
+its observations to a baseline. At source level, six archives changed:
 
 | Fixture | Static evidence; no candidate outcomes measured |
 | --- | --- |
