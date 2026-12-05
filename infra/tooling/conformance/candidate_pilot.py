@@ -3,12 +3,14 @@
 
 import argparse
 from dataclasses import dataclass, replace
+from enum import Enum
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import tempfile
 
@@ -97,7 +99,7 @@ ENCODING_JSONL_DIRECTIVE_SHA256 = {
 }
 
 # cmd_filetypes.txtar from the same Apache-2.0 trees. The candidate adds a
-# nested module and changes unselected package assertions as well as stderr.
+# nested module and changes three absolute package assertions as well as stderr.
 FILETYPES_ARCHIVE_SHA256 = {
     "reviewed": "bfbf9f04c95c0c8e9fd0b2f35c8344bdc5b448d86a5a8ccaf893e54bf5dc8046",
     "candidate": "ea8015255b35eb22e22349f06c7592201e8edbf53968d38ff7f4f047d27efe2b",
@@ -107,6 +109,28 @@ FILETYPES_DIRECTIVE_SHA256 = {
     "candidate": "e99080bda78a60d8a234851972fbc35284d162544a78cec688e07e5f0dfc445e",
 }
 FILETYPES_COPY = ("somefile.cue", "somefile")
+FILETYPES_GOLDEN = "export.golden"
+RELATIVE_FILETYPE_SPECS = (
+    ("reject-json-file", ["export", "json:", "somefile.cue"], False),
+    ("export-cue-file", ["export", "cue:", "somefile.cue"], False),
+    ("reject-json-extensionless", ["export", "json:", "somefile"], True),
+    ("export-cue-extensionless", ["export", "cue:", "somefile"], True),
+)
+
+
+class AbsoluteFiletypeOperand(Enum):
+    ABSOLUTE_PACKAGE = "somepkg"
+    ABSOLUTE_PACKAGE_SLASH = "somepkg/"
+    ABSOLUTE_EXTENSIONLESS = "somefile"
+
+    @property
+    def after_copy(self):
+        return self is AbsoluteFiletypeOperand.ABSOLUTE_EXTENSIONLESS
+
+    @property
+    def script_operand(self):
+        # Receipt notation only. Never passed to a process or expanded.
+        return "${WORK}${/}" + self.value.replace("/", "${/}")
 
 # resolve/023 from Go CUE v0.16.1 and v0.18.0 (Apache-2.0). The raw
 # preamble and original in.cue are separate receipts; the candidate source
@@ -147,11 +171,23 @@ class Case:
     after_filetype_copy: bool = False
 
     def staged_members(self, role):
-        members = self.archives[role].members
-        if self.after_filetype_copy:
-            source, target = FILETYPES_COPY
-            return {**members, target: members[source]}
+        return filetype_copy(self.archives[role].members, self.after_filetype_copy)
+
+
+def filetype_copy(members, after_copy):
+    if not after_copy:
         return members
+    source, target = FILETYPES_COPY
+    return {**members, target: members[source]}
+
+
+@dataclass(frozen=True)
+class AbsoluteFiletypeProbe:
+    operand: AbsoluteFiletypeOperand
+    archives: dict[str, Archive]
+
+    def staged_members(self, role):
+        return filetype_copy(self.archives[role].members, self.operand.after_copy)
 
 
 @dataclass(frozen=True)
@@ -320,17 +356,14 @@ def encoding_jsonl_cases():
     return cases
 
 
-def filetype_cases():
-    # This allowlist follows script order. Both JSON assertions precede the
-    # corresponding CUE assertion; only the latter pair follows the copy.
-    specs = (
-        ("reject-json-file", ["export", "json:", "somefile.cue"], False),
-        ("export-cue-file", ["export", "cue:", "somefile.cue"], False),
-        ("reject-json-extensionless", ["export", "json:", "somefile"], True),
-        ("export-cue-extensionless", ["export", "cue:", "somefile"], True),
-    )
-    golden = "export.golden"
-    shared = {"cue.mod/module.cue", "somefile.cue", "somepkg/somefile.cue", golden}
+def guard_filetype_assertion(lines, block, copy_position, after_copy, role, label):
+    positions = [i for i in range(len(lines)) if lines[i:i + len(block)] == block]
+    if len(positions) != 1 or (positions[0] > copy_position) != after_copy:
+        raise ValueError(f"unexpected {role} filetype assertion or copy position: {label}")
+
+
+def prepare_filetypes():
+    shared = {"cue.mod/module.cue", "somefile.cue", "somepkg/somefile.cue", FILETYPES_GOLDEN}
     archives = {}
     for role, root in ROOTS.items():
         archive_path = root / FILETYPES
@@ -342,24 +375,34 @@ def filetype_cases():
         if members.keys() != shared | extra:
             raise ValueError(f"unexpected {role} filetype members: {FILETYPES}")
 
-        # Check only exact assertion pairs and the literal file copy. Never
-        # execute or derive argv from the script. The pinned earlier exports
-        # (including candidate absolute directories) do not change fixtures.
+        # Check exact assertion blocks and the literal file copy. Never execute
+        # or derive argv from the script. Earlier exports do not change fixtures.
         lines = preamble.splitlines(keepends=True)
         copy = b"cp somefile.cue somefile\n"
         if lines.count(copy) != 1:
             raise ValueError(f"unexpected {role} filetype copy: {FILETYPES}")
         copy_position = lines.index(copy)
         json_assertion = b"invalid JSON for file" if role == "reviewed" else b"invalid JSON"
-        for label, argv, after_copy in specs:
+        for label, argv, after_copy in RELATIVE_FILETYPE_SPECS:
             command = b"exec cue " + " ".join(argv).encode("ascii") + b"\n"
             assertion = b"cmp stdout export.golden\n"
             if argv[1] == "json:":
                 command = b"! " + command
                 assertion = b"stderr '" + json_assertion + b"'\n"
-            positions = [i for i, pair in enumerate(zip(lines, lines[1:])) if pair == (command, assertion)]
-            if len(positions) != 1 or (positions[0] > copy_position) != after_copy:
-                raise ValueError(f"unexpected {role} filetype assertion or copy position: {label}")
+            guard_filetype_assertion(lines, [command, assertion], copy_position, after_copy, role, label)
+        for operand in AbsoluteFiletypeOperand:
+            command = b"exec cue export " + operand.script_operand.encode("ascii") + b"\n"
+            if role == "reviewed":
+                suffix = operand.value.encode("ascii")
+                windows = b"somefile" if operand.after_copy else b"somepkg.*"
+                block = [b"! " + command,
+                         b"[!windows] stderr 'cannot use absolute directory \".*" + suffix + b"\" as package path'\n",
+                         b"[windows] stderr 'no encoding specified for file \".*" + windows + b"\"'\n"]
+            elif operand.after_copy:
+                block = [b"! " + command, rb"stderr '\./somefile is a file and not a package directory'" + b"\n"]
+            else:
+                block = [command, b"cmp stdout export.golden\n"]
+            guard_filetype_assertion(lines, block, copy_position, operand.after_copy, role, operand.value)
         archives[role] = Archive(hashlib.sha256(archive_path.read_bytes()).hexdigest(), members, directives)
     if any(archives["reviewed"].members[name] != archives["candidate"].members[name] for name in shared):
         raise ValueError(f"shared filetype members are not byte-identical: {FILETYPES}")
@@ -367,10 +410,16 @@ def filetype_cases():
         if archive.sha256 != FILETYPES_ARCHIVE_SHA256[role]:
             raise ValueError(f"unexpected {role} filetype archive digest: {FILETYPES}")
     archives["native"] = archives["reviewed"]
+    return archives
 
+
+def filetype_cases(archives=None):
+    if archives is None:
+        archives = prepare_filetypes()
+    golden = FILETYPES_GOLDEN
     expected = runner.exact_json(archives["reviewed"].members[golden])
     cases = []
-    for label, argv, after_copy in specs:
+    for label, argv, after_copy in RELATIVE_FILETYPE_SPECS:
         if argv[1] == "cue:":
             cases.append(Case(FILETYPES, label, argv, archives, "json", expected=expected,
                               go_stdout_golden=golden, after_filetype_copy=after_copy))
@@ -468,9 +517,11 @@ def prepare_cases():
         cases.extend(export_cases(path))
     cases.extend(json_syntax_cases())
     cases.extend(encoding_jsonl_cases())
-    cases.extend(filetype_cases())
+    filetypes = prepare_filetypes()
+    cases.extend(filetype_cases(filetypes))
     cases.append(prepare_resolve())
     cases.extend(prepare_archive_gaps())
+    cases.extend(AbsoluteFiletypeProbe(operand, filetypes) for operand in AbsoluteFiletypeOperand)
     return cases
 
 
@@ -618,10 +669,110 @@ def archive_gap_row(probe):
     return dict(row, case="vet-top-level-list", argv=argv, coverage="observational", results=results)
 
 
+def invoke_absolute_filetype(role, probe):
+    # v11's launcher can only bind its fixed file tokens to its private cwd.
+    # Keep this package operand range and launcher private to these three rows.
+    operand = probe.operand
+    if not isinstance(operand, AbsoluteFiletypeOperand):
+        raise ValueError("unknown absolute filetype operand")
+    with tempfile.TemporaryDirectory(prefix="conformance-") as temporary:
+        root = Path(temporary).resolve(strict=True)
+        work, home = root / "work", root / "home"
+        work.mkdir()
+        home.mkdir()
+        (root / "cue.mod").mkdir()  # Both upstream harnesses create this parent marker.
+        for name, content in probe.staged_members(role).items():
+            dest = work / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(content)
+        target = work / operand.value
+        if not (target.is_file() if operand.after_copy else target.is_dir()):
+            raise ValueError("absolute operand must name its staged file or directory")
+        absolute = str(work) + "/" + operand.value  # Path would drop the deliberate trailing slash.
+        env = {"HOME": str(home), "PATH": "", "LANG": "C", "CUE_REGISTRY": "none",
+               "TMPDIR": str(root), "XDG_CACHE_HOME": str(home / "cache"),
+               "XDG_CONFIG_HOME": str(home / "config")}
+        with tempfile.TemporaryFile(dir=root) as out, tempfile.TemporaryFile(dir=root) as err:
+            with subprocess.Popen([TOOLS[role][0], "export", absolute], cwd=work, env=env,
+                                  stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                  start_new_session=True, preexec_fn=runner.limits) as process:
+                try:
+                    status = process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    return absolute, (None, b"", b"")
+            out.seek(0)
+            err.seek(0)
+            return absolute, (status, out.read(runner.LIMIT), err.read(runner.LIMIT))
+
+
+def absolute_filetype_row(probe):
+    operand = probe.operand
+    export = not operand.after_copy
+    golden = probe.archives["reviewed"].members[FILETYPES_GOLDEN]
+
+    def reviewed_stderr(arg):
+        return b'cannot use absolute directory "' + os.fsencode(arg) + b'" as package path\n'
+
+    def run(role):
+        record = dict(sourceRole="reviewed" if role == "native" else role)
+        try:
+            absolute, result = invoke_absolute_filetype(role, probe)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return dict(record, outcome="error", reason=f"{role} fixture setup or execution failed")
+        status, out, err = result
+        if status is None:
+            return dict(record, outcome="timeout", reason=f"{role} timed out")
+        if status < 0 or status > 1:
+            return dict(record, outcome="error", reason=f"{role} abnormal exit ({status})")
+        expected_out, expected_err, expected_status = b"", b"", 1
+        if role == "native":
+            expected_err = b"cuestacean: input must be an explicit .cue/.json file or - for stdin\n"
+        elif role == "reviewed":
+            expected_err = reviewed_stderr(absolute)
+        elif export:
+            expected_status, expected_out = 0, golden
+        else:
+            expected_err = b"./somefile is a file and not a package directory\n"
+        if result != (expected_status, expected_out, expected_err):
+            return dict(record, outcome="mismatch", reason=f"{role} did not match the exact exit and stream contract")
+        outcome, reason = (("unsupported", "native refused the absolute operand at input admission")
+                           if role == "native" else ("pass", "matched exit, stdout and stderr contract"))
+        # Only substitute the symbolic operand after matching the actual path byte for byte.
+        diagnostic = reviewed_stderr(operand.script_operand) if role == "reviewed" else err
+        return dict(record, outcome=outcome, reason=reason, exitCode=status, stdoutEmpty=not out,
+                    diagnostic=diagnostic.decode("ascii"))
+
+    results = {role: run(role) for role in ("reviewed", "native")}
+    if results["reviewed"]["outcome"] == "pass" and results["native"]["outcome"] == "unsupported":
+        results["candidate"] = run("candidate")
+    else:
+        results["candidate"] = dict(sourceRole="candidate", outcome="not-run",
+                                    reason="reviewed must pass and native must match the explicit unsupported diagnostic")
+    source, target = FILETYPES_COPY
+    row = dict(path=FILETYPES, case=operand.name.lower().replace("_", "-"), argv=["export", operand.script_operand],
+               coverage="observational", results=results,
+               archiveSha256={role: archive.sha256 for role, archive in probe.archives.items()},
+               directiveSha256={role: archive.directive_sha256 for role, archive in probe.archives.items()},
+               memberSha256={role: {name: hashlib.sha256(data).hexdigest()
+                                    for name, data in probe.staged_members(role).items()}
+                             for role in probe.archives},
+               fixtureCopy={"from": source, "to": target} if operand.after_copy else None)
+    if export:
+        row["goldenSha256"] = hashlib.sha256(golden).hexdigest()
+    return row
+
+
 def report():
     inputs = verify_inputs()
     rows = []
     for case in prepare_cases():
+        if isinstance(case, AbsoluteFiletypeProbe):
+            rows.append(absolute_filetype_row(case))
+            continue
         if isinstance(case, ResolveProbe):
             rows.append(resolve_row(case))
             continue
@@ -653,7 +804,7 @@ def report():
         if case.go_stdout_golden is not None:
             row["goldenSha256"] = hashlib.sha256(members[case.go_stdout_golden]).hexdigest()
         rows.append(row)
-    return dict(formatVersion=7, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
+    return dict(formatVersion=8, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
 
 
 def main():
