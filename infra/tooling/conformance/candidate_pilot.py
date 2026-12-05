@@ -6,9 +6,11 @@ from dataclasses import dataclass, replace
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 
 
 HERE = Path(__file__).resolve().parent
@@ -46,6 +48,15 @@ JSON_SYNTAX = runner.CLI + "json_syntax_error.txtar"
 ENCODING_JSONL = runner.CLI + "encoding_jsonl.txtar"
 FILETYPES = runner.CLI + "cmd_filetypes.txtar"
 RESOLVE = "cue/testdata/resolve/023_correct_error_messages.txtar"
+DOTFILE = runner.CLI + "dotfile.txtar"
+ISSUE425 = runner.CLI + "issue425.txtar"
+
+# Unchanged Go CUE v0.16.1/v0.18.0 archives (Apache-2.0). These digests
+# are fixed, not merely a check that the two sources agree.
+GAP_ARCHIVE_SHA256 = {
+    DOTFILE: "ecde39ec359998933727dfc06b97b83c4c28edb4267ce27f24321a548ec115fd",
+    ISSUE425: "d0cc9596e217ca163be44969ffb2d957f594a56bb038fb9c8fbc1e4e7b9ac327",
+}
 
 # Go CUE v0.16.1 and v0.18.0 (Apache-2.0). Pin both complete evaluator
 # archives, including the dumps (staged as context, never used as expectations).
@@ -145,6 +156,12 @@ class Case:
 
 @dataclass(frozen=True)
 class ResolveProbe:
+    archives: dict[str, Archive]
+
+
+@dataclass(frozen=True)
+class ArchiveGapProbe:
+    path: str
     archives: dict[str, Archive]
 
 
@@ -393,6 +410,43 @@ def prepare_resolve():
     return ResolveProbe(archives)
 
 
+def prepare_archive_gaps():
+    probes = []
+    for path, directives, names in (
+        (DOTFILE, b"exec cue export ./.foo\ncmp stdout stdout.golden\n\n", {".foo/x.cue", "stdout.golden"}),
+        (ISSUE425, b"exec cue vet list.cue list.json\n\ncmp stdout expect-stdout\n\n",
+         {"list.cue", "list.json", "expect-stdout"}),
+    ):
+        archives = {}
+        raw = {}
+        for role, root in ROOTS.items():
+            fixture = root / path
+            preamble, members = runner.archive(fixture)
+            if preamble != directives:
+                raise ValueError(f"unexpected {role} gap directives: {path}")
+            if members.keys() != names:
+                raise ValueError(f"unexpected {role} gap members: {path}")
+            if path == ISSUE425 and members["expect-stdout"] != b"":
+                raise ValueError(f"nonempty {role} vet golden: {path}")
+            raw[role] = fixture.read_bytes()  # Same verified immutable tree as runner.archive.
+            archives[role] = Archive(hashlib.sha256(raw[role]).hexdigest(), members,
+                                     hashlib.sha256(preamble).hexdigest())
+        if raw["reviewed"] != raw["candidate"]:
+            raise ValueError(f"gap archive is not byte-identical: {path}")
+        for role, archive in archives.items():
+            if archive.sha256 != GAP_ARCHIVE_SHA256[path]:
+                raise ValueError(f"unexpected {role} gap archive digest: {path}")
+        archives["native"] = archives["reviewed"]
+        probes.append(ArchiveGapProbe(path, archives))
+
+    # No harness module is staged for the explicit-file vet. Also fail closed
+    # rather than letting CUE inherit an unrelated module from the temp root.
+    temporary = Path(tempfile.gettempdir()).resolve(strict=True)
+    if any(os.path.lexists(path / "cue.mod") for path in (temporary, *temporary.parents)):
+        raise ValueError("issue425 temporary directory has an ambient cue.mod")
+    return probes
+
+
 def prepare_cases():
     # Preserve the strict whole-archive equality guard for the existing script cases.
     # Use the reviewed copy for all three tools.
@@ -416,6 +470,7 @@ def prepare_cases():
     cases.extend(encoding_jsonl_cases())
     cases.extend(filetype_cases())
     cases.append(prepare_resolve())
+    cases.extend(prepare_archive_gaps())
     return cases
 
 
@@ -504,12 +559,74 @@ def resolve_row(probe):
     )
 
 
+def archive_gap_row(probe):
+    roles = ("reviewed", "native", "candidate")
+
+    def source_role(role):
+        return "reviewed" if role == "native" else role
+
+    row = dict(
+        path=probe.path,
+        archiveSha256={role: archive.sha256 for role, archive in probe.archives.items()},
+        directiveSha256={role: archive.directive_sha256 for role, archive in probe.archives.items()},
+        memberSha256={role: {name: hashlib.sha256(data).hexdigest() for name, data in archive.members.items()}
+                      for role, archive in probe.archives.items()},
+    )
+    if probe.path == DOTFILE:
+        # Both upstream harnesses create a cue.mod directory above WORK. This
+        # is a directory operand: do not substitute a module-free export or
+        # invent a module to make the archive-only probe run.
+        reason = "upstream package load uses a harness-created parent cue.mod; no module is staged by the pilot"
+        return dict(row, case="export-dot-directory", argv=["export", "./.foo"], coverage="not-covered",
+                    results={role: dict(sourceRole=source_role(role), outcome="not-run", reason=reason)
+                             for role in roles})
+    if probe.path != ISSUE425:
+        raise ValueError("unknown archive gap probe")
+
+    argv = ["vet", "list.cue", "list.json"]
+    # Require the original success assertion (empty stdout) and empty stderr
+    # independently for both Go roles. The valid CUE list is outside native's
+    # ordinary-fields schema profile; this exact refusal is not parser parity.
+    refusal = b"cuestacean: invalid vet schema: source byte 0: ordinary file fields required\n"
+
+    def run(role):
+        record = dict(sourceRole=source_role(role))
+        try:
+            result = runner.invoke(TOOLS[role][0], argv, probe.archives[role].members)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return dict(record, outcome="error", reason=f"{role} fixture setup or execution failed")
+        status, out, err = result
+        if status is None:
+            return dict(record, outcome="timeout", reason=f"{role} timed out")
+        if status < 0 or status > 1:
+            return dict(record, outcome="error", reason=f"{role} abnormal exit ({status})")
+        native = role == "native"
+        if result != ((1, b"", refusal) if native else (0, b"", b"")):
+            expected = "the exact ordinary-fields refusal" if native else "silent vet success"
+            return dict(record, outcome="mismatch", reason=f"{role} did not match {expected}")
+        outcome, reason = (("unsupported", "top-level list refused at native schema admission; data not vetted")
+                           if native else ("pass", "matched exit, stdout and stderr contract"))
+        return dict(record, outcome=outcome, reason=reason, exitCode=status, stdoutEmpty=not out,
+                    diagnostic=err.decode("ascii"))
+
+    results = {role: run(role) for role in ("reviewed", "native")}
+    if results["reviewed"]["outcome"] == "pass" and results["native"]["outcome"] == "unsupported":
+        results["candidate"] = run("candidate")
+    else:
+        results["candidate"] = dict(sourceRole="candidate", outcome="not-run",
+                                    reason="reviewed must pass and native must match the explicit unsupported diagnostic")
+    return dict(row, case="vet-top-level-list", argv=argv, coverage="observational", results=results)
+
+
 def report():
     inputs = verify_inputs()
     rows = []
     for case in prepare_cases():
         if isinstance(case, ResolveProbe):
             rows.append(resolve_row(case))
+            continue
+        if isinstance(case, ArchiveGapProbe):
+            rows.append(archive_gap_row(case))
             continue
         reviewed = observe("reviewed", case)
         native = observe("native", case)
@@ -536,7 +653,7 @@ def report():
         if case.go_stdout_golden is not None:
             row["goldenSha256"] = hashlib.sha256(members[case.go_stdout_golden]).hexdigest()
         rows.append(row)
-    return dict(formatVersion=6, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
+    return dict(formatVersion=7, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
 
 
 def main():
@@ -549,6 +666,8 @@ def main():
     print(json.dumps(current, indent=2, sort_keys=True))
     # An unmet control contract leaves the candidate not-run, which fails here.
     for row in current["cases"]:
+        if row["path"] == DOTFILE and row.get("coverage") == "not-covered":
+            continue  # This fixed documentation row never attempts an invocation.
         results = row["results"]
         if results["candidate"]["outcome"] not in ("pass", "known-diagnostic-drift"):
             return 1
