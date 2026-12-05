@@ -50,12 +50,11 @@ questions separate:
 
 ## Remaining conformance work before any promotion
 
-1. Review the changed `json_syntax_error`, `encoding_jsonl` and typed
-   `cmd_filetypes` guards against both original directives and pinned Go
-   diagnostics. Preserve native categories, exact locations and empty stdout.
-   The original `vet_trailing` regex is unchanged despite Go wrapper drift.
-   Keep JSONL refusal distinct; the `encoding_jsonl` import/JSONL and
-   `vet_trailing` JSONL/other-verb remainders are still harness-only.
+1. Apply the [reviewed diagnostic guard recommendations](upstream-v0.18-diagnostic-guard-review.md)
+   only in a separately reviewed adapter change. Preserve native categories,
+   exact locations and empty stdout. The original `vet_trailing` regex is
+   unchanged despite Go wrapper drift. Keep JSONL refusal distinct from the
+   harness-only `encoding_jsonl` and `vet_trailing` remainders.
 2. Decide how to carry the three changed absolute `cmd_filetypes` assertions
    (including the two rejection-to-success changes); the pilot did not replay
    Windows branches. Keep the two nested assertions separate from the root
