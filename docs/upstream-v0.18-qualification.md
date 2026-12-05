@@ -1,0 +1,36 @@
+# #401: v0.18.0 qualification status
+
+[Issue #401](https://github.com/kolohelios/cuestacean/issues/401) is open.
+Cuestacean still requires the v0.16.1 oracle and baseline. The opt-in v0.18.0
+paths demonstrate construction and selected verification, not a pin change,
+full CUE parity, or Go-free construction. This receipt index is tied to
+`0e3a25df660f4aaeaf6e812918acbef183a8f747` on `main`.
+
+| Gate | Evidence | What remains |
+| --- | --- | --- |
+| Source, build and executable identity | [Fixed source and vendor, verified CLI](upstream-v0.18-candidate-cli.md) at upstream commit `81b90d2963ed1d60b99306e45507fe6d73f37bb5`. | Keep the same identities in any future required build, oracle, inventory and report. |
+| Mixed construction | [Instruction-meet route](upstream-v0.18-candidate-build.md#opt-in-instruction-meet-follow-up): strict sandbox build and rebuild, final invalid-fixture loop, all 266 files byte-identical. The route retains live Pratt, decimal, string and instruction owners. | The direct and earlier partial routes still fail as documented. This is proof for the opt-in route, not authorization to replace existing inputs. |
+| Executor, goldens and runtime | [Candidate executor](upstream-v0.18-candidate-executor.md): shared six-binary seed, independent Rust drift replay, byte-identical installed CLI and matching runtime dependencies. | Keep build and installed runtime closure checks separate. The reviewed Go oracle is still used for the executor's tests. |
+| CLI, source and values | [Paired CLI](upstream-v0.18-candidate-cli-parity.md) and [source/value gates](upstream-v0.18-candidate-source-values.md) built and rebuilt in strict Linux sandbox. Six Go arithmetic diagnostics, the Go-only `[1][0,]` syntax admission, and the distinct module language ceilings are explicit. | Do not raise the native ceiling, accept syntax implicitly, or reinterpret a refused case as parity. |
+| Public observer | [Both paired Go and Rust consumer suites](upstream-v0.18-candidate-observer.md) passed, with v1/v2 expectations unchanged. | This does not qualify the full research suite or any trace consumer. |
+| Candidate corpus | [Paired sandbox pilot](upstream-v0.18-sandbox-pilot.md) reproduced four fixed reports; [coverage](upstream-v0.18-candidate-coverage.md) accounts for 3,446 inventory paths, ten with selected CLI evidence. | [Diagnostic guard review](upstream-v0.18-diagnostic-guard-review.md) and [adapter proposal](upstream-v0.18-baseline-plan.md) are inputs to a future decision, not a candidate baseline. |
+| Instrumented trace | [Ten-hook replay and private ADT witness](upstream-v0.18-candidate-trace.md) establish the replacement gap; v4 stays fail-closed. Two [design reviews](upstream-v0.18-trace-replacement-design.md) identify checked receipt, teardown, budget and legacy controls for a possible private probe. | A scoped decision is required before implementing the private probe. Admitted-source replacement reachability and any wire, reader, provider or pin routing remain separate decisions. |
+
+At the indexed revision, offline no-IFD evaluation of the nine candidate
+packages above matched the derivations in their linked receipts on
+`x86_64-linux`. All nine outputs were already valid locally. A recursive byte
+comparison of both mixed bundles agreed (shared NAR SHA-256
+`sha256-cxWmj/eAQieiTvGkfVpL2CFYrnzvYlcqgUiCKAzjnRE=`). The installed CLI
+binaries and recursive runtime dependencies (excluding each root) also
+matched. The committed required baseline SHA-256 remained
+`c95edf72a6be735589fd54066ad092dbd3d4dde7999a5fb0a7dbbf84f3e2f900`.
+These receipt checks did not execute the candidate builders again;
+build and rebuild evidence is in the individual notes.
+
+Before promotion, settle the exact candidate adapter and baseline dispositions
+(including `resolve/023`), and qualify or explicitly isolate the trace consumer
+with named provenance and a follow-up. Then validate the final paired source,
+oracle, and runner in sandbox on the proposed tree, run full preflight,
+recheck closure exclusions, and require green `main` validation and reporting.
+Do not treat the matched bundle, an optional report, or two design reviews as
+satisfying those remaining gates.
