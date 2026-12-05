@@ -28,7 +28,9 @@
   unaryTables,
   coreCases,
   prattMeetReference ? null,
+  decimalMeet ? false,
 }:
+assert !decimalMeet || prattMeetReference != null;
 let
   cueSources = import ./bootstrap-export-sources.nix {
     inherit (pkgs) lib;
@@ -36,9 +38,9 @@ let
     inherit bootstrapRoot;
   };
   # Empty by default, including whitespace, to preserve the reviewed recipe.
-  prattHook =
-    script:
-    pkgs.lib.optionalString (prattMeetReference != null) (
+  meetHook =
+    enabled: script:
+    pkgs.lib.optionalString enabled (
       "\n  " + pkgs.lib.replaceStrings [ "\n" ] [ "\n  " ] (pkgs.lib.removeSuffix "\n" script)
     );
 in
@@ -108,22 +110,43 @@ pkgs.runCommand "cuestacean-bootstrap-json"
             }
           )
         )
-      }${prattHook ''
-        if [ "$fixture" = tests/valid/pratt-lowering-no-increment ]; then
-          ${pkgs.python3}/bin/python3 ${toolingRoot + "/pratt-raw-probe.py"} \
-            --stage-no-increment "$PWD/pratt-meet.cue" ${toolingRoot + "/pratt-raw-probe/slots.cue"} \
-            "''${inputs[@]}"
-          inputs=("''${inputs[0]}" "$PWD/pratt-meet.cue")
-        fi
+      }${
+        meetHook (prattMeetReference != null) ''
+          if [ "$fixture" = tests/valid/pratt-lowering-no-increment ]; then
+            ${pkgs.python3}/bin/python3 ${toolingRoot + "/pratt-raw-probe.py"} \
+              --stage-no-increment "$PWD/pratt-meet.cue" ${toolingRoot + "/pratt-raw-probe/slots.cue"} \
+              "''${inputs[@]}"
+            inputs=("''${inputs[0]}" "$PWD/pratt-meet.cue")
+          fi
+        ''
+      }${meetHook decimalMeet ''
+        case "$fixture" in
+          decimal|integer-literal)
+            staged="$PWD/$fixture-meet.cue"
+            ${pkgs.python3}/bin/python3 -I -B ${toolingRoot + "/decimal-closedness-probe.py"} \
+              --stage-decimal-meet "$staged" ${cueSources} "$fixture" "''${inputs[@]}"
+            inputs[1]="$staged"
+            ;;
+        esac
       ''}
       export_policy "''${inputs[@]}" --out json | jq -S . > first.json
       export_policy "''${inputs[@]}" --out json | jq -S . > second.json
-      cmp first.json second.json${prattHook ''
-        if [ "$fixture" = tests/valid/pratt-lowering-no-increment ]; then
-          # The reviewed JSON is a byte oracle only, never a CUE operand.
-          cmp first.json ${prattMeetReference}/tests/valid/pratt-lowering-no-increment.json
-          echo "Pratt override matches reviewed bundle bytes"
-        fi
+      cmp first.json second.json${
+        meetHook (prattMeetReference != null) ''
+          if [ "$fixture" = tests/valid/pratt-lowering-no-increment ]; then
+            # The reviewed JSON is a byte oracle only, never a CUE operand.
+            cmp first.json ${prattMeetReference}/tests/valid/pratt-lowering-no-increment.json
+            echo "Pratt override matches reviewed bundle bytes"
+          fi
+        ''
+      }${meetHook decimalMeet ''
+        case "$fixture" in
+          decimal|integer-literal)
+            # Comparison only: keep the PROGRAM inputs as source.
+            cmp first.json "${prattMeetReference}/$fixture.json"
+            echo "$fixture matches reviewed bundle bytes"
+            ;;
+        esac
       ''}
       mkdir -p "$(dirname "$out/$fixture.json")"
       cp first.json "$out/$fixture.json"

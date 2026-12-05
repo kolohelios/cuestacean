@@ -1,9 +1,10 @@
-"""#401 CLI-only replay. Writes only temporary CUE source; no build or fallback."""
+"""#401 decimal replay and opt-in bundle stager; no build or fallback."""
 
 from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 STORE = Path('/nix/store')
@@ -19,6 +20,12 @@ SCHEMA, FRAGMENTS, DECIMAL, INTEGER = (
 RAW = {
     DECIMAL: '26d340945eb07a739f7abc0d94546ee14e7960cbe72f141424a864b93298a4a4',
     INTEGER: '3258c5666bb6d87cbdf4eb0a420d40202ab249371fa381f036a80a7a72a1418e',
+}
+REVIEWED_SOURCES = {
+    SCHEMA.name: '0c6778a4d2433bb755af0bf9ce14157cb6090ecfe7ba0c1b776bbd0f8a005f62',
+    FRAGMENTS.name: '0c686c202c1496ac590bf2fe1761cbe05d13eccf075c32a85d5b4836fffbf0d8',
+    DECIMAL.name: 'b142e1939c5267c85ab6d4406a30cedb6f174af191e63e8bce57a81396cd2b12',
+    INTEGER.name: '560a2842e44b529ad917fd34bcd75e050d280ca460cd452fe2c6c0ebab351707',
 }
 PINS = (OLD, NEW)
 VERSIONS = ('v0.16.1', 'v0.17.0', 'v0.18.0', None)
@@ -37,6 +44,54 @@ def require(ok, message):
 def replace_once(text, old, new):
     require(text.count(old) == 1, f'scratch edit anchor changed: {old!r}')
     return text.replace(old, new, 1)
+
+
+def type_sign(text):
+    return replace_once(text, SIGN, SIGN.replace('[{', '[#ScanIf & {'))
+
+
+def type_inner(text):
+    return replace_once(text, INNER, INNER.replace('}, {', '}, #ScanIf & {'))
+
+
+def stage_meet(output, source, fixture, inputs):
+    require(fixture in (DECIMAL.stem, INTEGER.stem), f'unsupported scanner fixture: {fixture}')
+    names = (SCHEMA.name, FRAGMENTS.name, f'{fixture}.cue')
+    require(tuple(inputs) == tuple(source / name for name in names), 'unexpected ordered scanner tuple')
+    originals = [path.read_bytes() for path in inputs]
+    for name, data in zip(names, originals, strict=True):
+        require(sha256(data).hexdigest() == REVIEWED_SOURCES[name], f'reviewed source drift: {name}')
+    # Add the schema at the statement owners, before their definitions close.
+    repaired = type_inner(type_sign(originals[1].decode('utf-8')))
+    with output.open('xb') as staged:
+        staged.write(repaired.encode('utf-8'))
+
+
+def check_stage_guards(work):
+    output = work / 'unexpected.cue'
+
+    def rejects(source, fixture, inputs, reason):
+        try:
+            stage_meet(output, source, fixture, inputs)
+        except ValueError as exc:
+            require(str(exc) == reason and not output.exists(), exc)
+        else:
+            raise ValueError('scanner stager accepted a changed tuple')
+
+    rejects(SOURCE, 'decimal', (FRAGMENTS, SCHEMA, DECIMAL), 'unexpected ordered scanner tuple')
+    rejects(SOURCE, 'decimal', (SCHEMA, FRAGMENTS, DECIMAL, INTEGER), 'unexpected ordered scanner tuple')
+    rejects(SOURCE, 'integer-literal', (SCHEMA, FRAGMENTS, DECIMAL), 'unexpected ordered scanner tuple')
+    rejects(SOURCE, 'identifier', (SCHEMA, FRAGMENTS, DECIMAL), 'unsupported scanner fixture: identifier')
+    source = work / 'drift'
+    source.mkdir()
+    for selector in (DECIMAL, INTEGER):
+        originals = (SCHEMA, FRAGMENTS, selector)
+        inputs = tuple(source / path.name for path in originals)
+        for changed in originals:
+            for path, staged in zip(originals, inputs, strict=True):
+                staged.write_bytes(path.read_bytes() + (b'\n' if path == changed else b''))
+            rejects(source, selector.stem, inputs, f'reviewed source drift: {changed.name}')
+    print('Bundle stager rejects changed input order, membership, selector and source bytes')
 
 
 def replay(work):
@@ -160,28 +215,26 @@ def replay(work):
     print('Shape controls: closed reference blocks an added label; recursion/defaults not required')
 
     # Admit the schema's existing field before referencing/closing either fragment.
-    sign = replace_once(original, SIGN, SIGN.replace('[{', '[#ScanIf & {'))
-
-    def type_inner(text):
-        return replace_once(text, INNER, INNER.replace('}, {', '}, #ScanIf & {'))
-
     for name, text, first in (
-        ('sign-only', sign, '#DecimalSpellingScanner.body.1: 7 errors in empty disjunction:'),
+        ('sign-only', type_sign(original), '#DecimalSpellingScanner.body.1: 7 errors in empty disjunction:'),
         ('inner-only', type_inner(original), FIRST),
     ):
         path = stage(name, text)
         good(run(OLD, (SCHEMA, path, DECIMAL)), baseline[DECIMAL])
         rejects(NEW, (SCHEMA, path, DECIMAL), first)
-    repaired = type_inner(sign)
-    repair = stage('repair', repaired)
+    check_stage_guards(work)
     for selector, raw in baseline.items():
-        files = (SCHEMA, repair, selector)
+        staged = work / f'{selector.stem}-meet.cue'
+        stage_meet(staged, SOURCE, selector.stem, (SCHEMA, FRAGMENTS, selector))
+        files = (SCHEMA, staged, selector)
         good(run(OLD, files), raw)
         for ver in VERSIONS:
             good(run(NEW, files, version=ver), raw)
         for pin in PINS:
             good(run(pin, files, 'vet'), b'')
 
+    repair = work / 'decimal-meet.cue'
+    repaired = repair.read_text(encoding='utf-8')
     # A literal empty list can pass a DATA comparison while killing refinement.
     sign_then = 'then: [{op: "setFlag", value: true}, {op: "advance"}]'
     empty = replace_once(original, sign_then, sign_then + ', else: []')
@@ -247,6 +300,13 @@ def replay(work):
 
 
 def main():
+    args = sys.argv[1:]
+    if args:
+        require(len(args) == 7 and args[0] == '--stage-decimal-meet',
+                'usage: decimal-closedness-probe.py [--stage-decimal-meet OUT SOURCE FIXTURE SCHEMA FRAGMENTS SELECTOR]')
+        _, output, source, fixture, *inputs = args
+        stage_meet(Path(output), Path(source), fixture, tuple(map(Path, inputs)))
+        return
     root = Path(__file__).resolve().parent.parent.parent
     for file in (SCHEMA, FRAGMENTS, DECIMAL, INTEGER):
         require((root / 'bootstrap' / file.name).read_bytes() == file.read_bytes(), f'source differs: {file.name}')

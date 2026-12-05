@@ -7,7 +7,8 @@ construction result, not a pin change, a completed candidate bundle, or an
 executor compatibility verdict. See the [upgrade review](upstream-v0.18-review.md)
 and [fixed candidate CLI](upstream-v0.18-candidate-cli.md) for provenance.
 The original failing route remains intact. The [Pratt meet follow-up](#opt-in-pratt-meet-follow-up)
-passes that fixture and stops at `decimal`.
+passes that fixture and stops at `decimal`. The [decimal meet follow-up](#opt-in-decimal-meet-follow-up)
+passes both decimal-family fixtures and stops at `string-literal`.
 
 ## What switches
 
@@ -102,8 +103,8 @@ A separate moduleless direct export of `scanner-schema.cue`,
 `decimal.json` under v0.16.1. The v0.18.0 export exited 1 with zero stdout
 and the same first diagnostics. The [decimal closedness follow-up](upstream-v0.18-decimal-closedness.md)
 isolates the closed statement projection (including on the candidate's older
-language settings) and checks a two-site repair in scratch only. No scanner
-source, schema or bundle route was changed. The post-Pratt bundle exited 1,
+language settings) and checks a two-site repair in scratch. The Pratt-only
+route does not use that repair. The post-Pratt bundle exited 1,
 did not register an output and did not reach the final rejection loop. Later
 gates remain untested.
 
@@ -127,6 +128,62 @@ and no fetches. Build each separately with `timeout -k 5s 195s nix build
 probe. Both should exit 1 for the recorded diagnostics, not for a timeout or
 unavailable input. `nix log --offline /nix/store/<derivation>` shows the first
 failure and, for the latter route, the Pratt comparison marker.
+
+## Opt-in decimal meet follow-up
+
+Base `daf74cd90bbe109ca9b632a9b4fc8a01b2a567f6`, Linux x86-64. The additional
+`cue-v018-candidate-exports-decimal-meet` route retains the Pratt meet and adds
+only [#511's two `#ScanIf &` source meets](upstream-v0.18-decimal-closedness.md#scratch-repair-at-two-statement-owners).
+For `decimal` and `integer-literal`, the same stager used by the source replay
+checks the ordered `(scanner-schema, decimal-fragments, selector)` paths and
+all three reviewed file hashes. It refuses to write if the tuple has drifted.
+Only the fragment operand is replaced, with a fresh CUE file that types the
+sign step and the inner zero-run check before the enclosing definitions close.
+The original schema, selector, explicit unsigned `else`, and recursive types
+stay in place. There is no source opening, language flag or stored PROGRAM
+operand. Each fixture still exports twice, compares `jq -S .` bytes for
+determinism, and now compares those bytes to its own pinned bundle file.
+
+Independent of the bundle, fresh unsorted exports match each fixture's own
+unchanged v0.16.1 export (4154 and 15864 bytes, respectively). The [source replay](upstream-v0.18-decimal-closedness.md#replay-and-remaining-gates)
+also verifies both live `else` refinements, schema negatives, the unchanged
+candidate failures and the stager's fail-closed tuple checks.
+
+One strict offline sandbox series planned only these three bundle builders,
+with all dependencies already realized. Each exited 1 at the following
+fixture; none registered an output:
+
+| Candidate suffix after `cue-v018-candidate-exports` | Derivation under `/nix/store` | First failing fixture / first diagnostic |
+| --- | --- | --- |
+| None | `5pjj7g5vbx1bf5mdjnr92j2dp3d600s7-cuestacean-bootstrap-json.drv` | `tests/valid/pratt-lowering-no-increment` / `aliases: field not allowed:` |
+| `-pratt-meet` | `raaywjbw6nx6r93bzzg1c8m6gs8rflpx-cuestacean-bootstrap-json.drv` | `decimal` / `#DecimalSpellingScanner.body.0: 8 errors in empty disjunction:` followed by `.else: field not allowed` on that path |
+| `-decimal-meet` | `nb1c3rnya5227w1habh0nifl5zn3b9n7-cuestacean-bootstrap-json.drv` | `string-literal` / `#StringLiteralScanner.body.0: 7 errors in empty disjunction:` |
+
+The new route logged `Pratt override matches reviewed bundle bytes`, then
+`decimal matches reviewed bundle bytes` and `integer-literal matches reviewed
+bundle bytes`. It got through `identifier` and stopped at the first export
+of `string-literal`. The next line was `#StringLiteralScanner.body.0.op:
+conflicting values "advance" and "if":`, with locations including
+`string-literal-fragments.cue:88:24` and `:92:7`. This records the observed
+CUE evaluation failure, not its root cause. No string-literal repair was made.
+There is no full bundle comparison, and later fixtures and the final
+invalid-schema loop remain untested on this route.
+
+Offline evaluation compared all existing package, app, devshell, formatter
+and check identities on `x86_64-linux`, `aarch64-linux` and `aarch64-darwin`.
+Only the repository snapshots in `shell-quality` and `markdown-links` changed;
+their recipes did not. The pinned route and both prior candidate recipes keep
+their derivations. No decoder/limit, golden, native, conformance, trace or pin
+change was made; no compiler/decoder run, Rust build or preflight was needed
+for these construction receipts.
+
+To replay, use the settings below with `max-silent-time=90`. Dry-run just the
+three candidate attrs; stop unless exactly the three derivations in the table
+are planned and nothing needs fetching. Run each separately with
+`timeout -k 5s 255s nix build "${opts[@]}" -L "$flake#<attr>"` and check that it
+exits 1 for the recorded diagnostic, not a cap or setup failure. Read the
+comparison markers and first diagnostics with `nix log --offline` on the listed
+derivations. Do not rebuild the reference bundle for this series.
 
 ## Reproduce with locally realized dependencies
 
