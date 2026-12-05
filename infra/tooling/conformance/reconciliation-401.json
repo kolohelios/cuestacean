@@ -1,0 +1,68 @@
+{
+  "required": {
+    "cmd/cue/cmd/testdata/script/cmd_filetypes.txtar": {
+      "export-absolute-file": {"pilot": null, "assertion": "unchanged", "finding": "untested", "note": "Both L22–23: implicit type for absolute somefile.cue; stdout golden, not a directory operand."},
+      "export-cue-absolute-extensionless": {"pilot": null, "assertion": "unchanged", "finding": "untested", "note": "Reviewed L48–49, candidate L45–46: cue: with absolute somefile after the copy; stdout golden."},
+      "export-cue-dot-extensionless": {"pilot": null, "assertion": "unchanged", "finding": "untested", "note": "Reviewed L46–47, candidate L43–44: cue: ./somefile after the copy; stdout golden. Bare typed somefile is a different argv."},
+      "export-cue-extensionless": {"pilot": "export-cue-extensionless", "assertion": "unchanged", "finding": "matched-cli-contract", "note": "Reviewed L44–45, candidate L41–42: cue: somefile after the copy; shared stdout golden."},
+      "export-cue-file": {"pilot": "export-cue-file", "assertion": "unchanged", "finding": "matched-cli-contract", "note": "Both L14–15: explicit cue: somefile.cue before the copy; shared stdout golden."},
+      "export-dot-file": {"pilot": null, "assertion": "unchanged", "finding": "untested", "note": "Both L20–21: implicit type for ./somefile.cue; stdout golden."},
+      "export-file": {"pilot": null, "assertion": "unchanged", "finding": "untested", "note": "Both L18–19: implicit type for somefile.cue; stdout golden."},
+      "export-package": {"pilot": null, "assertion": "unchanged", "finding": "untested", "note": "Both L26–27: export ./somepkg from root module; stdout golden. No absolute or nested probe substitutes for it."},
+      "export-package-slash": {"pilot": null, "assertion": "unchanged", "finding": "untested", "note": "Both L28–29: export ./somepkg/ from root module with trailing slash; stdout golden."},
+      "reject-absolute-extensionless": {"pilot": "absolute-extensionless", "assertion": "changed", "finding": "diagnostic-drift", "note": "Reviewed L58–60, candidate L54–55, after copy: Linux absolute-directory rejection becomes file-as-package rejection; native still stops at operand admission. No Windows replay."},
+      "reject-absolute-package": {"pilot": "absolute-package", "assertion": "changed", "finding": "behavior-drift", "note": "Reviewed L31–33, candidate L30–31: Linux absolute-directory rejection becomes successful export matching the golden. Native refuses the operand before package loading. No Windows replay."},
+      "reject-absolute-package-slash": {"pilot": "absolute-package-slash", "assertion": "changed", "finding": "behavior-drift", "note": "Reviewed L34–36, candidate L32–33: same rejection-to-golden-export change, with trailing slash retained. Native refuses the operand before package loading. No Windows replay."},
+      "reject-bare-extensionless": {"pilot": null, "assertion": "unchanged", "finding": "untested", "note": "Reviewed L52–53, candidate L49–50: bare somefile after copy asserts standard-library lookup rejection; v11 records unsupported without running it."},
+      "reject-empty-file-name": {"pilot": null, "assertion": "unchanged", "finding": "untested", "note": "Both L2–3: empty argument must reject as empty filename, not as unknown type."},
+      "reject-json-extensionless": {"pilot": "reject-json-extensionless", "assertion": "changed", "finding": "diagnostic-drift", "note": "Reviewed L41–42, candidate L38–39: json: somefile after copy; candidate drops 'for file'. Same decoder token/location; native checks ordinary JSON at 1:1."},
+      "reject-json-file": {"pilot": "reject-json-file", "assertion": "changed", "finding": "diagnostic-drift", "note": "Both L10–11: json: somefile.cue before copy; candidate drops 'for file'. Same decoder token/location; native checks ordinary JSON at 1:1."},
+      "reject-relative-file-as-package": {"pilot": null, "assertion": "unchanged", "finding": "untested", "note": "Reviewed L55–56, candidate L52–53: ./somefile after copy must reject as a file, not a package directory. Not the absolute extensionless observation."},
+      "reject-unknown-filetype": {"pilot": null, "assertion": "unchanged", "finding": "untested", "note": "Both L6–7: cue+date: somefile.cue must reject as unknown filetype, not as malformed CUE."}
+    },
+    "cmd/cue/cmd/testdata/script/dotfile.txtar": {
+      "archive": {"pilot": "export-dot-directory", "assertion": "unchanged", "finding": "observational", "note": "Both L1–2: export ./.foo and compare stdout golden. v11 is a static skip; v10 replays the empty parent cue.mod marker. Go matches the golden; native stops at missing module.cue, before package loading."}
+    },
+    "cmd/cue/cmd/testdata/script/encoding_jsonl.txtar": {
+      "export-input-one": {"pilot": "export-input-one", "assertion": "unchanged", "finding": "matched-cli-contract", "note": "Both L26–27: ordinary JSON export against the shared export-one.stdout; both Go outputs also match its bytes."},
+      "reject-input-many": {"pilot": "reject-input-many", "assertion": "changed", "finding": "diagnostic-drift", "note": "Both L22–23: old file-wrapper regex becomes 'invalid JSON: invalid character' after top-level value; same token/location on the pinned binaries."},
+      "reject-json-input-none": {"pilot": "reject-json-input-none", "assertion": "changed", "finding": "diagnostic-drift", "note": "Both L24–25: same wrapper change, with explicit json: and original .none operand. Trailing value, not suffix/type rejection."},
+      "remaining-script": {"pilot": null, "assertion": "remainder", "finding": "harness-only", "note": "Both L4–18 and L32–40: JSONL family exports, list/dry-run imports and rm state; the first import stderr assertion changed at L33. Neither report tests these blocks."}
+    },
+    "cmd/cue/cmd/testdata/script/issue174.txtar": {
+      "reject-missing-package-declaration": {"pilot": "reject-missing-package-declaration", "assertion": "unchanged", "finding": "matched-cli-contract", "note": "Both L1–2: export ./issue174, exact Go expect-stderr and native byte-zero package declaration rejection; not an import-resolution test."}
+    },
+    "cmd/cue/cmd/testdata/script/issue425.txtar": {
+      "archive": {"pilot": "vet-top-level-list", "assertion": "unchanged", "finding": "observational", "note": "Both L1–3: vet list.cue list.json and compare empty stdout. v11 is a static skip; Go matches the golden in v10, but native rejects the root schema form before vetting data."}
+    },
+    "cmd/cue/cmd/testdata/script/json_syntax_error.txtar": {
+      "reject-bare-key": {"pilot": "reject-bare-key", "assertion": "changed", "finding": "diagnostic-drift", "note": "Reviewed L7–8, candidate L11–12: x3.json at 1:1 gains an end anchor. Go drops the file wrapper, not the unquoted-key location."},
+      "reject-empty-input": {"pilot": "reject-empty-input", "assertion": "changed", "finding": "diagnostic-drift", "note": "Reviewed L10–11, candidate L14–15: x4.json EOF at 1:1 gains an end anchor. Go drops the wrapper; native EOF is line 1 column 0."},
+      "reject-malformed-jsonl": {"pilot": "reject-malformed-jsonl", "assertion": "changed", "finding": "diagnostic-drift", "note": "Reviewed L13–14, candidate L17–18: x5.jsonl at 8:12 gains an end anchor and alternative column 11; the fixed Go binaries keep 12 and the candidate drops the wrapper. Native refuses .jsonl before parsing."},
+      "reject-missing-object-comma": {"pilot": "reject-missing-object-comma", "assertion": "changed", "finding": "diagnostic-drift", "note": "Reviewed L1–2, candidate L5–6: x1.json at 4:3 gains an end anchor and alternative column 2. Pinned Go keeps 3; candidate drops the wrapper."},
+      "reject-trailing-colon": {"pilot": "reject-trailing-colon", "assertion": "changed", "finding": "diagnostic-drift", "note": "Reviewed L4–5, candidate L8–9: x2.json at 1:6 gains an end anchor and alternative column 5. Pinned Go keeps 6; candidate drops the wrapper."}
+    },
+    "cmd/cue/cmd/testdata/script/vet_trailing.txtar": {
+      "remaining-script": {"pilot": null, "assertion": "remainder", "finding": "harness-only", "note": "Both L5–12, L17–18 and L23–24: eval/def/export sanity checks and JSONL vet, including the final schema conflict; not adapted."},
+      "vet-trailing-garbage": {"pilot": "vet-trailing-garbage", "assertion": "unchanged", "finding": "diagnostic-drift", "note": "Both L15–16: unchanged trailing-value regex accepts both Go formats. Pilot pins wrapper removal with invalid h at 4:1, not a vet schema conflict."},
+      "vet-trailing-mismatch": {"pilot": "vet-trailing-mismatch", "assertion": "unchanged", "finding": "diagnostic-drift", "note": "Both L21–22: unchanged trailing-value regex accepts both Go formats. Pilot pins wrapper removal with invalid { at 4:1, not a vet schema conflict."}
+    },
+    "cue/testdata/export/000.txtar": {
+      "in.cue:export": {"pilot": "in.cue:export", "assertion": "literal-cli-adaptation", "finding": "matched-cli-contract", "note": "Reviewed L1–2, candidate L2–3: unchanged in.cue and independent hello literal. v11 stages only in.cue; v10 stages full archives. Candidate exclusion preamble fails the old guard; dumps are not CLI goldens."},
+      "in.cue:vet-concrete": {"pilot": "in.cue:vet-concrete", "assertion": "literal-cli-adaptation", "finding": "matched-cli-contract", "note": "Same in.cue as export; silent vet -c on both pins. Candidate exclusion preamble fails the old guard; no evaluator dump comparison."}
+    },
+    "cue/testdata/export/003.txtar": {
+      "in.cue:export": {"pilot": "in.cue:export", "assertion": "literal-cli-adaptation", "finding": "matched-cli-contract", "note": "Reviewed L1–2, candidate L2–3: unchanged in.cue and independent hello/newline/world literal. v11 stages only in.cue; v10 stages full archives. Candidate exclusion preamble fails the old guard; dumps are not CLI goldens."},
+      "in.cue:vet-concrete": {"pilot": "in.cue:vet-concrete", "assertion": "literal-cli-adaptation", "finding": "matched-cli-contract", "note": "Same in.cue as export; silent vet -c on both pins. Candidate exclusion preamble fails the old guard; no evaluator dump comparison."}
+    },
+    "cue/testdata/resolve/023_correct_error_messages.txtar": {
+      "in.cue:vet-concrete": {"pilot": "in.cue:vet-concrete", "assertion": "replaced-by-inline-test", "finding": "different-stage", "note": "Reviewed L1–4 uses legacy partial evaluation; candidate L1–7 replaces it with inline @test and out/errors.txt. Go CLI reports the conflict, not the inline harness assertion. v11 stops at its preamble guard; v10 native on original candidate source stops at @ (byte 13), not conflict evaluation."}
+    }
+  },
+  "candidateOnly": {
+    "cmd/cue/cmd/testdata/script/cmd_filetypes.txtar": {
+      "nested-module-absolute": {"assertion": "candidate-only", "finding": "different-stage", "note": "Candidate L59, L62–63: post-copy absolute somepkg from nested cwd; root export control is separate. Go rejects outside module, native stops at absolute operand admission. Same symbolic argv as the root row does not imply same case."},
+      "nested-module-relative": {"assertion": "candidate-only", "finding": "observational", "note": "Candidate L59–61: post-copy ./../somepkg from nested cwd; requires the root export control. Native reaches the module boundary; neither the reviewed archive nor v11 has this assertion."}
+    }
+  }
+}
