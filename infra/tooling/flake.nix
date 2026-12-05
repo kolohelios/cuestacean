@@ -120,7 +120,11 @@
         };
       makeJsonExports =
         pkgs: goCue:
+        {
+          prattMeetReference ? null,
+        }:
         import ./nix/bootstrap-exports.nix {
+          inherit prattMeetReference;
           inherit
             pkgs
             goCue
@@ -1176,7 +1180,7 @@
       shared = kolohelios-nix.lib.forEachSupportedSystem (
         { pkgs, ... }: {
           specExporter = makeSpecExporter pkgs;
-          jsonExports = makeJsonExports pkgs pkgs.cue;
+          jsonExports = makeJsonExports pkgs pkgs.cue { };
           legacyCodegenSeed = seedBuilders.makeLegacyCodegenSeed {
             inherit pkgs clearArtifacts;
             bootstrapRoot = ../../bootstrap;
@@ -1219,7 +1223,10 @@
             observerSource = ../../bootstrap/oracles/default-observer;
           };
           # Diagnostic bundle only: never a dependency of checks, seeds or the executor.
-          cue-v018-candidate-exports = makeJsonExports pkgs cue-v018-candidate;
+          cue-v018-candidate-exports = makeJsonExports pkgs cue-v018-candidate { };
+          cue-v018-candidate-exports-pratt-meet = makeJsonExports pkgs cue-v018-candidate {
+            prattMeetReference = jsonExports pkgs;
+          };
           exports = jsonExports pkgs;
           spec-export = specExporter pkgs;
           native-ast-atom = nativeAtom pkgs;

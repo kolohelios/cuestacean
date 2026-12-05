@@ -1,4 +1,4 @@
-"""Opt-in #505 raw Pratt meet. No build, provider artifacts, or production use."""
+"""Opt-in raw Pratt meet: source staging for #401 and standalone #505 proof."""
 
 import hashlib
 import json
@@ -162,6 +162,23 @@ class Projection:
                             '#PrattLowering', ' & '.join(operands))
         return HEADER + '\n'.join([*fragments, root])
 
+    def stage(self, path, selector, **variant):
+        data = self.render(selector, **variant).encode()
+        check(len(data) <= LIMIT, 'staged source exceeds cap')
+        path.write_bytes(data)
+        return path
+
+
+def stage_bundle(output, slots, *inputs):
+    # Accept exactly the existing raw no-increment route, not selected DATA
+    # or an arbitrary context. The unchanged schema remains a CUE operand.
+    names = (SCHEMA, BRIDGE, SELECTORS['no-increment'], *OWNERS)
+    paths = tuple(map(Path, inputs))
+    check(len(paths) == len(names) and paths == tuple(paths[0].parent / name for name in names),
+          'expected the ordered raw Pratt no-increment bundle inputs')
+    source = {name: read(path).decode() for name, path in zip(names, paths, strict=True)}
+    Projection(source, read(Path(slots)).decode()).stage(Path(output), 'no-increment')
+
 
 class Run:
     def __init__(self, work):
@@ -201,11 +218,7 @@ class Run:
                          limit=EVAL_LIMIT if action == 'eval' else LIMIT, **expect)
 
     def stage(self, projection, selector='canonical', **variant):
-        staged = self.work / 'meet.cue'
-        data = projection.render(selector, **variant).encode()
-        check(len(data) <= LIMIT, 'staged source exceeds cap')
-        staged.write_bytes(data)
-        return staged
+        return projection.stage(self.work / 'meet.cue', selector, **variant)
 
     def compiler(self, label, control, policy, **expect):
         self.work.joinpath('control.json').write_bytes(control)
@@ -237,7 +250,7 @@ MALFORMED = {
 }
 
 
-def replay(run, root, projection):
+def replay(run, root, projection, *, cue_only):
     schema = run.work / SCHEMA
     schema.write_bytes(read(REVIEWED / SCHEMA))
 
@@ -277,12 +290,14 @@ def replay(run, root, projection):
                   and policy['aliases']['parseIndex'] == 'parseMinimum', f'{pin}/{label}: wrong selection')
             if selector == 'no-increment':
                 check(policy['cases']['add'] == {'op': 'lower', 'field': 'left'}, f'{pin}: wrong override arm')
-            rust = run.compiler(f'{pin}/{label} compiler', program[pin], data)
-            formatted = run.tool(f'{pin}/{label} rustfmt', RUSTFMT, '--edition', '2024', data=rust)
-            golden = 'pratt.rs' if selector == 'canonical' else 'pratt-no-increment.rs'
-            check(formatted == read(root / 'generated' / golden), f'{pin}/{label}: {golden} drift')
-            print(f'{pin}/{selector}: staged {sha(read(staged))}; '
-                  f'{len(data)} JSON bytes {sha(data)}; {golden} {sha(formatted)}')
+            receipt = f'{pin}/{selector}: staged {sha(read(staged))}; {len(data)} JSON bytes {sha(data)}'
+            if not cue_only:
+                rust = run.compiler(f'{pin}/{label} compiler', program[pin], data)
+                formatted = run.tool(f'{pin}/{label} rustfmt', RUSTFMT, '--edition', '2024', data=rust)
+                golden = 'pratt.rs' if selector == 'canonical' else 'pratt-no-increment.rs'
+                check(formatted == read(root / 'generated' / golden), f'{pin}/{label}: {golden} drift')
+                receipt += f'; {golden} {sha(formatted)}'
+            print(receipt)
 
         for label, arm, selector, mutation in (
             ('force nondefault lower', 'lower', 'no-increment', None),
@@ -365,14 +380,22 @@ def replay(run, root, projection):
             else:
                 typed = run.cue(pin, f'schema/{label}', schema, staged)
                 check(json.loads(typed) == typed_wire, f'{pin}/{label}: unexpected schema output')
-            run.compiler(f'{pin}/typed/{label}', program[pin], typed, status=2, diagnose=(typed_error,))
-        print(f'{pin}: live precedence/owners, 47 missing slots + 3 owners, and schema/typed controls passed')
+            if not cue_only:
+                run.compiler(f'{pin}/typed/{label}', program[pin], typed, status=2, diagnose=(typed_error,))
+        controls = 'schema' if cue_only else 'schema/typed'
+        print(f'{pin}: live precedence/owners, 47 missing slots + 3 owners, and {controls} controls passed')
 
 
 def main():
+    args = sys.argv[1:]
+    if args[:1] == ['--stage-no-increment']:
+        check(len(args) == 9, 'expected output, slot schema, and six ordered raw CUE inputs')
+        stage_bundle(*args[1:])
+        return
+    check(not args or args == ['--cue-only'], 'run from the workspace root, optionally with --cue-only')
+    cue_only = bool(args)
     root = Path.cwd() / 'bootstrap'
-    check(len(sys.argv) == 1, 'run with no arguments from the workspace root')
-    for tool in (*PINS.values(), JQ, CODEGEN, RUSTFMT):
+    for tool in (*PINS.values(), JQ, *(() if cue_only else (CODEGEN, RUSTFMT))):
         check(tool.is_file() and os.access(tool, os.R_OK | os.X_OK), f'missing pinned tool: {tool}')
     source = {}
     for name in dict.fromkeys((BRIDGE, *SELECTORS.values(), *OWNERS, *PROGRAM)):
@@ -381,8 +404,11 @@ def main():
         source[name] = data.decode()
     slots = read(Path(__file__).with_suffix('') / 'slots.cue').decode()
     with tempfile.TemporaryDirectory(prefix='pratt-raw-probe.', dir='/tmp') as work:
-        replay(Run(Path(work)), root, Projection(source, slots))
-    print('Raw Pratt proof passed; production was not changed or rebuilt.')
+        replay(Run(Path(work)), root, Projection(source, slots), cue_only=cue_only)
+    if cue_only:
+        print('Raw Pratt CUE controls passed; compiler and typed controls not run.')
+    else:
+        print('Raw Pratt proof passed; production was not changed or rebuilt.')
 
 
 if __name__ == '__main__':
