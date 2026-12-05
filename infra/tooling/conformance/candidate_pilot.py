@@ -45,6 +45,7 @@ VET_TRAILING = runner.CLI + "vet_trailing.txtar"
 JSON_SYNTAX = runner.CLI + "json_syntax_error.txtar"
 ENCODING_JSONL = runner.CLI + "encoding_jsonl.txtar"
 FILETYPES = runner.CLI + "cmd_filetypes.txtar"
+RESOLVE = "cue/testdata/resolve/023_correct_error_messages.txtar"
 
 # Go CUE v0.16.1 and v0.18.0 (Apache-2.0). Pin both complete evaluator
 # archives, including the dumps (staged as context, never used as expectations).
@@ -96,6 +97,22 @@ FILETYPES_DIRECTIVE_SHA256 = {
 }
 FILETYPES_COPY = ("somefile.cue", "somefile")
 
+# resolve/023 from Go CUE v0.16.1 and v0.18.0 (Apache-2.0). The raw
+# preamble and original in.cue are separate receipts; the candidate source
+# hash includes the full multiline @test. The harness members are context only.
+RESOLVE_ARCHIVE_SHA256 = {
+    "reviewed": "7ee5c69f9b9ae877b117f67193f2096f014998d87b6edded999b09d1a8c4cb51",
+    "candidate": "4885e8da97fbe90573c222a255a42bdc4b43dd61c86b58256524b6596687bfff",
+}
+RESOLVE_DIRECTIVE_SHA256 = {
+    "reviewed": "f71dcda7b11dde3b5300bae5122c9e81f8be17e8bc06def40a805d6b8ea2d509",
+    "candidate": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+}
+RESOLVE_IN_CUE_SHA256 = {
+    "reviewed": "d57bf84109ab789218b6ad666140b5597c81740b2a775a99e7d3ec23fb414f47",
+    "candidate": "9bf27c668aac68d035f8e72a306ae680faedc3f624bc4144ac118d589fd338c4",
+}
+
 
 @dataclass(frozen=True)
 class Archive:
@@ -124,6 +141,11 @@ class Case:
             source, target = FILETYPES_COPY
             return {**members, target: members[source]}
         return members
+
+
+@dataclass(frozen=True)
+class ResolveProbe:
+    archives: dict[str, Archive]
 
 
 def verify_inputs():
@@ -348,6 +370,29 @@ def filetype_cases():
     return cases
 
 
+def prepare_resolve():
+    archives = {}
+    common = {"in.cue", "out/eval/stats"}
+    for role, extra in (
+        ("reviewed", {"out/compile", "out/evalalpha"}),
+        ("candidate", {"out/errors.txt"}),
+    ):
+        path = ROOTS[role] / RESOLVE
+        preamble, members = runner.archive(path)
+        directives = hashlib.sha256(preamble).hexdigest()
+        if directives != RESOLVE_DIRECTIVE_SHA256[role]:
+            raise ValueError(f"unexpected {role} resolve directives: {RESOLVE}")
+        if members.keys() != common | extra:
+            raise ValueError(f"unexpected {role} resolve members: {RESOLVE}")
+        if hashlib.sha256(members["in.cue"]).hexdigest() != RESOLVE_IN_CUE_SHA256[role]:
+            raise ValueError(f"unexpected {role} resolve in.cue digest: {RESOLVE}")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if digest != RESOLVE_ARCHIVE_SHA256[role]:
+            raise ValueError(f"unexpected {role} resolve archive digest: {RESOLVE}")
+        archives[role] = Archive(digest, members, directives)
+    return ResolveProbe(archives)
+
+
 def prepare_cases():
     # Preserve the strict whole-archive equality guard for the existing script cases.
     # Use the reviewed copy for all three tools.
@@ -370,6 +415,7 @@ def prepare_cases():
     cases.extend(json_syntax_cases())
     cases.extend(encoding_jsonl_cases())
     cases.extend(filetype_cases())
+    cases.append(prepare_resolve())
     return cases
 
 
@@ -408,10 +454,63 @@ def observe(role, case):
     return "mismatch", f"{role} did not match the pilot's exact trailing JSON diagnostic"
 
 
+def resolve_row(probe):
+    argv = ["vet", "-c", "in.cue"]
+    # Independent CLI expectations. Do not read a golden from an evaluator
+    # dump, interpret @test, or use the reviewed CLI output as the oracle.
+    conflict = runner.Rejection(
+        "string–integer conflict",
+        rb'\Aa: conflicting values "a" and 1 \(mismatched types string and int\):\n'
+        rb"    \./in\.cue:1:4\n    \./in\.cue:1:10\n\Z",
+        rb"\Acuestacean: conflicting value types\n\Z",
+    )
+    unsupported = replace(
+        conflict,
+        category="inline field attribute refusal",
+        native_pattern=rb"\Acuestacean: source byte 13: expected LF between file fields\n\Z",
+        native_gap="native file parser stops at the inline @test attribute; the conflict was not evaluated",
+    )
+
+    def run(tool, source, contract):
+        record = {"sourceRole": source}
+        try:
+            result = runner.invoke(TOOLS[tool][0], argv, probe.archives[source].members)
+            outcome, reason = runner.compare(result, None, contract, tool)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            outcome, reason = "error", f"{tool} fixture setup or execution failed"
+        if outcome in ("pass", "unsupported"):
+            # Publish only matched, path-stable live diagnostics, never raw
+            # unexpected output (e.g. a setup message with a temporary path).
+            record.update(exitCode=result[0], stdoutEmpty=not result[1], diagnostic=result[2].decode("ascii"))
+        return dict(record, outcome=outcome, reason=reason)
+
+    results = {
+        "reviewed": run("reviewed", "reviewed", conflict),
+        "native": run("native", "reviewed", conflict),
+    }
+    if all(record["outcome"] == "pass" for record in results.values()):
+        results["candidate"] = run("candidate", "candidate", conflict)
+        results["nativeOnCandidate"] = run("native", "candidate", unsupported)
+    else:
+        for role in ("candidate", "nativeOnCandidate"):
+            results[role] = dict(sourceRole="candidate", outcome="not-run", reason="both reviewed controls must pass")
+    return dict(
+        path=RESOLVE, case="in.cue:vet-concrete", argv=argv, results=results,
+        archiveSha256={role: archive.sha256 for role, archive in probe.archives.items()},
+        directiveSha256={role: archive.directive_sha256 for role, archive in probe.archives.items()},
+        inCueSha256={role: hashlib.sha256(archive.members["in.cue"]).hexdigest()
+                     for role, archive in probe.archives.items()},
+        evaluatorComparison="not-compared",
+    )
+
+
 def report():
     inputs = verify_inputs()
     rows = []
     for case in prepare_cases():
+        if isinstance(case, ResolveProbe):
+            rows.append(resolve_row(case))
+            continue
         reviewed = observe("reviewed", case)
         native = observe("native", case)
         native_expected = ("unsupported" if isinstance(case.contract, runner.Rejection) and case.contract.native_gap
@@ -437,7 +536,7 @@ def report():
         if case.go_stdout_golden is not None:
             row["goldenSha256"] = hashlib.sha256(members[case.go_stdout_golden]).hexdigest()
         rows.append(row)
-    return dict(formatVersion=5, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
+    return dict(formatVersion=6, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
 
 
 def main():
@@ -449,8 +548,13 @@ def main():
         parser.exit(1, f"pilot preflight failed: {error}\n")
     print(json.dumps(current, indent=2, sort_keys=True))
     # An unmet control contract leaves the candidate not-run, which fails here.
-    return int(any(row["results"]["candidate"]["outcome"] not in ("pass", "known-diagnostic-drift")
-                   for row in current["cases"]))
+    for row in current["cases"]:
+        results = row["results"]
+        if results["candidate"]["outcome"] not in ("pass", "known-diagnostic-drift"):
+            return 1
+        if "nativeOnCandidate" in results and results["nativeOnCandidate"]["outcome"] != "unsupported":
+            return 1
+    return 0
 
 
 if __name__ == "__main__":
