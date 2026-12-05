@@ -3,8 +3,8 @@
 [#505](https://github.com/kolohelios/cuestacean/pull/505) / [#401](https://github.com/kolohelios/cuestacean/issues/401), base
 `a895b5b1456e13ce8d18d17b85c8fd0ec7c1ae32`. **The explicit closed meet
 works for both real Pratt policy selections in scratch.** The unchanged
-candidate route still rejects both. This is not a production migration or a
-candidate bundle verdict.
+candidate route still rejects both. A [separate opt-in bundle follow-up](upstream-v0.18-candidate-build.md#opt-in-pratt-meet-follow-up)
+uses the same source stager for no-increment only. This is not a production migration.
 
 ## What was staged
 
@@ -130,4 +130,7 @@ it prints recursive incomplete schemas. This does not change evaluator or
 provider bounds. Two fresh scratch invocations produced identical receipt
 stdout, SHA-256 `a0873e1e84916fc379a6d9f50d61f94dbb749b86af2f0c00e124764742ef8078`.
 The replay uses no build or sandbox invocation and does not exercise later
-candidate bundle, runtime, conformance, or trace gates.
+candidate bundle, runtime, conformance, or trace gates. For CUE-only work,
+`--cue-only` runs the same source, selection, precedence, completeness and
+schema controls but explicitly does not run the compiler, formatter or typed
+controls. The no-argument replay still requires all gates.

@@ -6,6 +6,8 @@ v0.18.0 fails at the first raw Pratt lowering override.** This is a bundle
 construction result, not a pin change, a completed candidate bundle, or an
 executor compatibility verdict. See the [upgrade review](upstream-v0.18-review.md)
 and [fixed candidate CLI](upstream-v0.18-candidate-cli.md) for provenance.
+The original failing route remains intact. The [Pratt meet follow-up](#opt-in-pratt-meet-follow-up)
+passes that fixture and stops at `decimal`.
 
 ## What switches
 
@@ -65,6 +67,63 @@ there is no candidate output registered in the store and no complete bundle diff
 Use `nix log /nix/store/<derivation>` for the build logs. The candidate tool
 is `7kcdn1rza8zrapmbq6n07yijcg37fja1-cue-v018-candidate-0.18.0.drv`; the
 pinned tool is `cxgwbvkhgrz3jzy702jhqwm2ysxidi5b-cue-0.16.1.drv`.
+
+## Opt-in Pratt meet follow-up
+
+Base `a32f7e7d3e264c77e29deb157f40d4839f21cdb3` (#507), Linux x86-64.
+`cue-v018-candidate-exports-pratt-meet` runs the same bundle recipe with the
+same candidate CLI and fixture order. Only `tests/valid/pratt-lowering-no-increment`
+opts into the [proved raw projection](upstream-v0.18-pratt-raw-proof.md). The
+stager checks the exact ordered six-file input tuple, preserves the original
+body, add and table owners as source, and stages their explicit closed meet
+with the original override. CUE receives the unchanged `schema.cue` and that
+staged source. The bundle still exports twice and checks determinism; it then
+compares the normalized repaired bytes to the reviewed bundle fixture.
+The reviewed bundle is a comparison dependency only, not an exporter retry,
+CUE operand, or substitute provider. Canonical/file/vet Pratt DATA copies,
+all other fixture routes and the final rejection loop are unchanged.
+
+One capped strict offline sandbox series planned only the two candidate bundle
+builders; the CLI, Python and all native outputs and the reviewed bundle were
+already realized. The original candidate failed at raw Pratt as above. The new
+candidate logged `Pratt override matches reviewed bundle bytes` after both
+exports and comparisons; the matched `jq -S .` bytes have SHA-256
+`38ce0aa58e2293a956e00d5a5c666900aea820cfff41dc3635ef132941aa3c55`.
+It completed 49 subsequent fixture steps and first failed at **`decimal`**:
+
+```text
+#DecimalSpellingScanner.body.0: 8 errors in empty disjunction:
+#DecimalSpellingScanner.body.0.else: field not allowed:
+    …/scanner-schema.cue:31:2
+```
+
+A separate moduleless direct export of `scanner-schema.cue`,
+`decimal-fragments.cue`, and `decimal.cue` in that order matched the reviewed
+`decimal.json` under v0.16.1. The v0.18.0 export exited 1 with zero stdout
+and the same first diagnostics. No scanner source or schema was changed. The
+repaired bundle exited 1, did not register an output and did not reach the
+final rejection loop. Later gates remain untested.
+
+| Candidate route | Derivation under `/nix/store` | First failing fixture |
+| --- | --- | --- |
+| Direct (`cue-v018-candidate-exports`) | `5pjj7g5vbx1bf5mdjnr92j2dp3d600s7-cuestacean-bootstrap-json.drv` | `tests/valid/pratt-lowering-no-increment` |
+| Closed meet (`cue-v018-candidate-exports-pratt-meet`) | `raaywjbw6nx6r93bzzg1c8m6gs8rflpx-cuestacean-bootstrap-json.drv` | `decimal` |
+
+Offline evaluation before and after matched all 43 pre-existing package
+`.drvPath`s (including the native constructors and both original bundle routes),
+49 non-snapshot check `.drvPath`s, three app programs, two devshell `.drvPath`s
+and the formatter `.drvPath`. `shell-quality` and `markdown-links` snapshot
+repository content; their recipes are untouched. No Rust, preflight,
+conformance, runtime, trace or pin work was run.
+
+To repeat just this series, use the offline options below, changing the builder
+timeouts to 180 and 90 seconds respectively. Dry-run the two candidate attrs
+only and stop unless the plan contains exactly the two bundle derivations above
+and no fetches. Build each separately with `timeout -k 5s 195s nix build
+"${opts[@]}" -L "$flake#<attr>"` so the direct failure does not prevent the meet
+probe. Both should exit 1 for the recorded diagnostics, not for a timeout or
+unavailable input. `nix log --offline /nix/store/<derivation>` shows the first
+failure and, for the latter route, the Pratt comparison marker.
 
 ## Reproduce with locally realized dependencies
 
