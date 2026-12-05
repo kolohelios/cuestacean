@@ -7,7 +7,9 @@ on `x86_64-linux`. It is a standalone derivation, not a flake attribute,
 required check, producer, or input to the required runner. The
 [historical reconciliation](upstream-v0.18-reconciliation.md), required runner,
 reviewed manifest and baseline stay unchanged. The verifier gives no new
-conformance credit and does not approve an upstream upgrade.
+conformance credit and does not approve an upstream upgrade. To account for
+candidate paths using the already-realized receipts without replaying fixtures,
+see the [read-only coverage report](upstream-v0.18-candidate-coverage.md).
 
 ## Inputs and failure boundary
 
