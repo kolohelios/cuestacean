@@ -50,6 +50,10 @@ questions separate:
 
 ## Remaining conformance work before any promotion
 
+See the [candidate-only adapter plan](upstream-v0.18-baseline-plan.md) for
+proposed dispositions for the absolute and nested operands and the evaluator
+archives below. It does not change this ledger or approve a baseline.
+
 1. Apply the [reviewed diagnostic guard recommendations](upstream-v0.18-diagnostic-guard-review.md)
    only in a separately reviewed adapter change. Preserve native categories,
    exact locations and empty stdout. The original `vet_trailing` regex is
