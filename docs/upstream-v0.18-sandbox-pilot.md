@@ -99,3 +99,58 @@ other dependencies were fetched or rebuilt. The realized output
 exactly the four JSON files above with those digests. The pilot and expanded
 reconciliation also compared byte for byte with the host receipts. This
 validates the opt-in verifier, not a candidate baseline or pin.
+
+## Standalone #540/#541 adapter receipt verifier
+
+[`cue-v018-adapter-sandbox.nix`](../infra/tooling/nix/cue-v018-adapter-sandbox.nix)
+verifies the unchanged [literal](upstream-v0.18-candidate-literal.md) and
+[package-path](upstream-v0.18-candidate-paths.md) helpers on `x86_64-linux`.
+It excludes the diagnostic cohort, is not wired into any flake or production
+check, and supplies no parity credit or baseline/pin approval.
+
+The expression lists the eight exact `.drv`/`out` pairs: locked Python and
+Nix, the reviewed and candidate source roots, both Go CLIs, the historical
+native CLI, and the realized #532 output
+`/nix/store/d8yqipwz5cx8n02sbjiw0p51xd699s6s-cue-v018-sandbox-pilot`.
+The builder invokes locked Python by absolute path so its own path check
+works without a search path. No #532 replay is needed. The only staged source
+input is the narrow fileset of the wrapper,
+the unchanged report helpers and their imports, the required baseline, and
+the reviewed manifest. The wrapper checks the declared paths against the
+helpers' fixed roles; the literal helper checks all four historical #532
+receipt hashes. Both helpers retain their own input and fixture guards.
+
+Both reports run in each of two fresh physical roots, with a separate cwd,
+home, and temporary parent for each helper on each pass. The reused #532
+launcher closes stdin and supplies only `HOME`, `TMPDIR`, `LC_ALL=C`,
+`PATH=/nonexistent`, `CUE_REGISTRY=none`, `NIX_REMOTE=dummy://`,
+`NIX_CONF_DIR=/nonexistent`, and `NIX_USER_CONF_FILES=/dev/null`. No ambient
+Nix config, store database, daemon socket, registry, or upstream script is
+needed. Nonzero exit, stderr, timeout, or digest drift fails verification.
+The two raw stdout streams for each report must also compare byte for byte
+across roots. Only then are these two files written, with no rewritten
+fields or new summary (including no change to the literal's `host-only` field):
+
+| Output | SHA-256 (both passes) |
+| --- | --- |
+| `candidate-literal.json` | `5253dd9a3f566ff0552a707efccd3eca9074a793e3cfe5819f446db0c65aa068` |
+| `candidate-paths.json` | `cc791cc2bed227198e5e0359ece414b9cf977511f1013994abe1e79adcaee0c2` |
+
+Use the [offline planning commands above](#offline-planning-and-coordinator-only-realization)
+with `expr=./infra/tooling/nix/cue-v018-adapter-sandbox.nix`. Stop if the dry
+run needs any dependency built or fetched, including the old #532 verifier.
+The coordinator alone runs the strict local sandbox build and a separate
+`--rebuild`, with no extra sandbox mounts; an existing output is not evidence
+of a fresh run. The strict settings are required on the builder, not enforced
+by an ordinary host invocation of the Python wrapper.
+
+Offline no-IFD evaluation and dry-run listed only
+`/nix/store/dc14y5vbkaair89vh5c16h1h1zl0v31q-cue-v018-adapter-sandbox.drv`.
+A strict offline build at one local job and two cores produced only the two
+files above, with the recorded digests, at
+`/nix/store/p7f35jgpwc93ab59zlp1lak7n2viq6cy-cue-v018-adapter-sandbox`.
+The focused literal (live), package-path, and #532 launcher checks passed;
+an incorrect Nixpkgs pin, wrong receipt directory, and swapped source
+arguments were rejected. An initial direct Python builder failed the locked
+interpreter check before running fixtures; the final builder invokes the
+same interpreter by absolute path rather than weakening that check.
