@@ -9,7 +9,9 @@ exports, four typed relative-file and three absolute package-operand
 Cuestacean, the required Go CUE v0.16.1 and the isolated Go CUE v0.18.0
 candidate. The unchanged `dotfile.txtar` and `issue425.txtar` cohort records one
 uncovered directory assertion and one live vet observation (Go success versus
-native refusal). The JSON syntax, encoding and relative-file filetypes
+native refusal). Two additional candidate-only `cmd_filetypes.txtar`
+assertions observe the nested-module boundary without claiming reviewed or
+native parity. The JSON syntax, encoding and relative-file filetypes
 extensions started from `a895b5b1456e13ce8d18d17b85c8fd0ec7c1ae32`,
 `a32f7e7d3e264c77e29deb157f40d4839f21cdb3` and
 `fdb035b5d5192e4345919c358c93e2a14765c5b7`, respectively. All reuse the original
@@ -30,7 +32,7 @@ includes the exact executable paths, source roots, hashes and source pins.
 
 | Role | CLI derivation | Fixture source root (under `/nix/store`) |
 | --- | --- | --- |
-| Native | `xzz1amz1d47fs43w48fgw5m1bswxqv3j-cuestacean.drv` | Uses the reviewed archive bytes |
+| Native | `xzz1amz1d47fs43w48fgw5m1bswxqv3j-cuestacean.drv` | Uses reviewed archive bytes unless explicitly observing candidate source |
 | Reviewed | `cxgwbvkhgrz3jzy702jhqwm2ysxidi5b-cue-0.16.1.drv` | `f2wbig2h7zi6q39ynn7sakvp50m4j3i5-source` (`6d609d768f1686f9a3a2a20197cacdbb70e5c79d`) |
 | Candidate | `7kcdn1rza8zrapmbq6n07yijcg37fja1-cue-v018-candidate-0.18.0.drv` | `7cbl1p0didfw4h2z2bk5lk1s09cmla2f-cue-81b90d2963ed1d60b99306e45507fe6d73f37bb5-source` (`81b90d2963ed1d60b99306e45507fe6d73f37bb5`) |
 
@@ -218,9 +220,9 @@ All four shared members (`cue.mod/module.cue`, `somefile.cue`,
 `somepkg/somefile.cue` and `export.golden`) must be byte-identical. Each role
 stages every member of its own archive unchanged (reviewed for native), including
 `nested/cue.mod/module.cue` and `nested/x.cue` for the candidate only. Each
-invocation starts at the archive root in a fresh directory. Earlier exports
-are read-only, including the candidate's absolute directory exports. The only
-preceding fixture mutation for the extensionless rows is `cp somefile.cue somefile`.
+relative-file invocation starts at the archive root in a fresh directory.
+Earlier exports are read-only, including the candidate's absolute directory
+exports. The only preceding mutation is `cp somefile.cue somefile`.
 The pilot checks the exact assertion pairs on the correct side of that one copy
 and stages `somefile` from the original bytes only for those post-copy rows.
 It runs fixed argv with the type as a separate argument. Nothing in the
@@ -253,7 +255,7 @@ sets, and the same in-memory copy staging as the relative-file rows. The guard
 checks each selected original assertion block, including both platform branches
 in the reviewed preamble, and its position before or after the one literal
 copy. The candidate's later absolute `somepkg` command inside `nested` is a
-separate assertion and is not used.
+separate assertion, covered below.
 
 For each role and row, a fresh physical temporary root contains `work/`, a
 private `home/`, and the empty parent `cue.mod/` marker made by both upstream
@@ -263,8 +265,8 @@ module files are staged but not entered. Only the extensionless row stages
 `somefile` from the original `somefile.cue` bytes. Earlier exports do not
 supply state. The separate pilot launcher uses the runner's resource limits;
 v11's launcher cannot bind these operands inside its private cwd without
-expanding its allowlist. The launcher takes only the three fixed operand forms,
-checks that each names the staged directory or copied file, and passes exactly
+expanding its allowlist. For these rows the launcher takes only the three fixed
+operand forms, checks each staged directory or copied file, and passes
 `[binary, "export", absoluteOperand]`, retaining the deliberate trailing `/`.
 The report's `${WORK}${/}` notation is a receipt, not executable text. Neither
 shell expansion nor upstream scripts run.
@@ -294,12 +296,54 @@ assertions; implicit `.cue` detection (`somefile.cue`, `./somefile.cue`, and its
 absolute path); the relative directories `./somepkg` and `./somepkg/`; the
 post-copy typed `cue: ./somefile` and `cue:` with absolute `somefile`; the bare
 standard-library lookup `somefile`; and the relative file-as-package rejection
-`./somefile`. Neither `cd` transition nor either candidate module-boundary
-assertion (`./../somepkg` or absolute `somepkg` from `nested`) runs. Windows
-branches, harness cache/language-version settings, and proxy/registry setup
-are not replayed: the selected local commands use the archived modules without
-registries or `mod init`. The required v11 rows keep their original outcomes,
+`./somefile`. Windows branches, harness cache/language-version settings, and
+proxy/registry setup are not replayed. The local commands use the archived
+modules without registries or `mod init`. The required v11 rows keep their original outcomes,
 including `unsupported` for the three absolute package operands and bare lookup.
+
+### Candidate-only nested-module package assertions in `cmd_filetypes`
+
+From `77e20c91ef24590d591020068ee6f392927464a6`, this extension adds exactly the
+candidate's two assertions between `cd nested` and `cd ${WORK}`. Both archives
+and directive preambles must match the receipts above. The pilot additionally
+checks the unique, ordered post-copy assertion block and the cwd transitions.
+The reviewed archive has no corresponding assertions or nested module. Its
+result is `not-applicable`; the reviewed binary is not invoked for these rows.
+
+Each live invocation uses the full candidate member set in a fresh physical
+`work/` and stages `somefile` as a byte-identical copy of `somefile.cue`, as in
+the upstream post-copy state. Both module files are unchanged (`v0.9.0`):
+
+| Candidate member | Module | SHA-256 |
+| --- | --- | --- |
+| `cue.mod/module.cue` | `mod.test/test` | `377166e9a1fb7bb45563af7a023210eeae1d26f7315f85dc1258fc82354b8a51` |
+| `nested/cue.mod/module.cue` | `mod.test/nested` | `a7ceda31d790bdbfe36209ba36359045f226a6c53880a2055c67d5a8b79a8213` |
+
+Both binaries start directly in `work/nested`, using the existing bounded
+filetypes launcher and empty parent `cue.mod/` marker. No `cd`, script, module
+rewriting or substitution runs. The relative argv element is literally
+`./../somepkg`; the absolute element is the physical `work` path plus
+`/somepkg` (no trailing slash). The existing candidate `absolute-package` row
+must first export this same package from `work/` with exit 0, exact
+`export.golden` stdout and empty stderr. This establishes that the target loads
+from its own module; the nested stage separately verifies its cwd and the
+post-copy member set. If the control does not pass, both observations are
+`not-run` and the pilot fails.
+
+| Report case | Exact argv (symbolic absolute path) | Candidate | Native on the candidate snapshot |
+| --- | --- | --- | --- |
+| `nested-module-relative` | `export ./../somepkg` | Pass: outside module root | `observed`, `outside-module`: `cuestacean: target outside module: ${WORK}${/}somepkg` |
+| `nested-module-absolute` | `export ${WORK}${/}somepkg` | Pass: outside module root | `observed`, `absolute-operand-unsupported`: `cuestacean: input must be an explicit .cue/.json file or - for stdin` |
+
+All four live invocations exit 1 with empty stdout. Candidate stderr must be
+exactly `cannot determine import path for "./../somepkg" (dir outside of root)`
+plus LF for **both** operands: the absolute argv is reported relative to the
+nested cwd. Native must match the exact listed stderr plus LF; only after an
+exact path match does the report replace the physical target with its symbolic
+name. The native relative result observes a module-boundary rejection; the
+absolute result stops at operand admission and is not a module-boundary test
+for native. Neither is a parity pass. Setup errors, timeouts, and any other
+exit or stream result fail the pilot.
 
 ## Changed evaluator archive: `resolve/023_correct_error_messages`
 
@@ -425,15 +469,32 @@ registry, no stdin, five-second timeout and 1 MiB per output file. This is a
 host probe, not an OS sandbox. Preflight failures (missing or wrong inputs,
 archive, source or context drift, or a failed adapter guard) exit nonzero with
 no JSON, before any fixture invocation. Each live case reports launch/staging
-errors and abnormal exits as `error`, timeouts as
-`timeout`, and unexpected process results as `mismatch`. Both control roles
+errors and abnormal exits as `error`, timeouts as `timeout`, and unexpected
+process results as `mismatch`. For the existing three-role rows, both controls
 must match before the candidate runs, including the exact `unsupported` native
 outcome for `x5.jsonl`, `issue425` and the three absolute package operands.
 Exit zero requires those controls, candidate Go results that match or show
 the exact named drift, and the expected `unsupported` result for
-`nativeOnCandidate` on resolve/023. The fixed `not-covered` row for `dotfile`
-does not satisfy a live contract and does not block exit zero. Neither `unsupported` nor drift is a pass, and the report does
+`nativeOnCandidate` on resolve/023. The candidate-only nested rows instead
+require the successful root export control, the exact candidate diagnostic and
+the classified native observation; there is no reviewed invocation. The fixed
+`not-covered` row for `dotfile` does not satisfy a live contract and does not
+block exit zero. Neither `unsupported` nor drift is a pass, and the report does
 not feed a baseline.
+
+JSON format v9 appends only the two nested-module rows. They record literal or
+symbolic argv, archive-relative cwd, the root control row, per-source archive
+and directive hashes, and candidate post-copy member hashes. The live report
+was byte-identical under two different temporary parents (SHA-256
+`6da3b37a0c6a16c02861ef885f42a31d7fca1525661530fe4f6d9f53923abfd6`). Removing the
+last two rows and restoring `formatVersion: 8` reproduces the byte-identical
+v8 report (all 25 prior rows plus the input and adapter receipts). Focused
+negatives cover role substitution, missing or misplaced assertions and cwd
+transitions, module and copy drift, missing staged members, an unexpected cwd,
+wrong role/location diagnostics, setup failures, timeouts and a failed root
+control. The unchanged required v11 runner matched the full committed reviewed
+baseline in a host run (results JSONL SHA-256
+`fd3e2a28b4f38f2e190496c467a740439889b51c5e6b62304ee0d1ca9633c2f4`).
 
 JSON format v8 appends only the three absolute `cmd_filetypes` rows. They
 record the symbolic argv, per-role staged member hashes (including the original
