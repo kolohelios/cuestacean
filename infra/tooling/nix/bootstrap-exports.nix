@@ -29,8 +29,10 @@
   coreCases,
   prattMeetReference ? null,
   decimalMeet ? false,
+  stringMeet ? false,
 }:
 assert !decimalMeet || prattMeetReference != null;
+assert !stringMeet || decimalMeet;
 let
   cueSources = import ./bootstrap-export-sources.nix {
     inherit (pkgs) lib;
@@ -128,6 +130,17 @@ pkgs.runCommand "cuestacean-bootstrap-json"
             inputs[1]="$staged"
             ;;
         esac
+      ''}${meetHook stringMeet ''
+        string_meet_staged=false
+        case "$fixture" in
+          string-literal|tests/valid/string-no-unicode|tests/valid/string-no-wide|tests/valid/string-nested|tests/valid/string-unrolled)
+            staged="$PWD/''${fixture##*/}-meet.cue"
+            ${pkgs.python3}/bin/python3 -I -B ${toolingRoot + "/string-literal-closedness-probe.py"} \
+              --stage-string-meet "$staged" ${cueSources} "$fixture" "''${inputs[@]}"
+            inputs[1]="$staged"
+            string_meet_staged=true
+            ;;
+        esac
       ''}
       export_policy "''${inputs[@]}" --out json | jq -S . > first.json
       export_policy "''${inputs[@]}" --out json | jq -S . > second.json
@@ -147,6 +160,11 @@ pkgs.runCommand "cuestacean-bootstrap-json"
             echo "$fixture matches reviewed bundle bytes"
             ;;
         esac
+      ''}${meetHook stringMeet ''
+        if [ "$string_meet_staged" = true ]; then
+          cmp first.json "${prattMeetReference}/$fixture.json"
+          echo "$fixture matches reviewed bundle bytes"
+        fi
       ''}
       mkdir -p "$(dirname "$out/$fixture.json")"
       cp first.json "$out/$fixture.json"

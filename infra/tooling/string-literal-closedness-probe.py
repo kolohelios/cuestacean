@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Replay #401's string PROGRAM exports; never build or stage production inputs."""
+"""Replay #401's string PROGRAM exports or stage sources for the opt-in bundle."""
 
 import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 
@@ -19,6 +20,16 @@ FRAG = SOURCE / "string-literal-fragments.cue"
 SELECTORS = ("string-literal", *(f"tests/valid/string-{x}" for x in (
     "no-unicode", "no-wide", "nested", "unrolled",
 )))
+REVIEWED_SOURCES = {
+    "scanner-schema.cue": "0c6778a4d2433bb755af0bf9ce14157cb6090ecfe7ba0c1b776bbd0f8a005f62",
+    "string-literal-fragments.cue": "f3f50ec958bb75f2f7fa3eaec78aaf424b7a646647f88d3379edcf0c0549efe0",
+    "string-literal.cue": "adcaef7b1cc4ddf048e56d8cf81ccc80495f6fb8b6b615f9a6ad38a799daa355",
+    "tests/valid/string-no-unicode.cue": "75e2841b4fd3a2bd193047456e09fac014712197457230a8bbd27dea4b29b7b1",
+    "tests/valid/string-no-wide.cue": "f394918656a90689d02c5aab784ab26de538664f02a4ff616a3c1a1f7060dc36",
+    "tests/valid/string-nested.cue": "c70333fb259520b6cccfef9b5b18f5b3e57906694f644d58fce8e69044869be7",
+    "tests/valid/string-unrolled.cue": "8d1e1cdec3ecc5ca23135717c597cdeebd700fed215db976c8fc5bc6b38c49ab",
+}
+STAGED_SHA256 = "6cfc1aecd66520bf046aec1fd7b90b22cf9d70b89d478e50a5fa5ac130421319"
 SETTINGS = ((OLD, ()), (NEW, ()), *((NEW, ("--language-version", f"v0.{x}"))
                                   for x in ("16.1", "17.0", "18.0")))
 OPS = ("advance", "advanceChar", "break", "reject", "repeat", "setFlag", "while")
@@ -30,9 +41,79 @@ SITES = (
 )
 
 
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
 def replace(text, before, after):
-    assert text.count(before) == 1, before
+    require(text.count(before) == 1, f"scratch edit anchor changed: {before!r}")
     return text.replace(before, after, 1)
+
+
+def type_site(text, site):
+    return replace(text, site, "#ScanIf & " + site)
+
+
+def stage_meet(output, source, fixture, inputs):
+    require(fixture in SELECTORS, f"unsupported string fixture: {fixture}")
+    names = (SCHEMA.name, FRAG.name, fixture + ".cue")
+    require(tuple(inputs) == tuple(source / name for name in names), "unexpected ordered string tuple")
+    originals = [path.read_bytes() for path in inputs]
+    for name, data in zip(names, originals, strict=True):
+        require(digest(data) == REVIEWED_SOURCES[name], f"reviewed source drift: {name}")
+    # Add the schema at both owners, before the closed steps are projected.
+    patch = originals[1].decode("utf-8")
+    for site in SITES:
+        patch = type_site(patch, site)
+    repaired = patch.encode("utf-8")
+    require(digest(repaired) == STAGED_SHA256, "unexpected staged string fragments")
+    with output.open("xb") as staged:
+        staged.write(repaired)
+
+
+def check_stage_guards(work):
+    output = work / "unexpected.cue"
+
+    def rejects(source, fixture, inputs, reason):
+        try:
+            stage_meet(output, source, fixture, inputs)
+        except ValueError as exc:
+            require(str(exc) == reason and not output.exists(), exc)
+        else:
+            raise ValueError("string stager accepted a changed tuple")
+
+    unordered = "unexpected ordered string tuple"
+    for fixture in SELECTORS:
+        selector = SOURCE / (fixture + ".cue")
+        inputs = (SCHEMA, FRAG, selector)
+        other = SOURCE / (next(name for name in SELECTORS if name != fixture) + ".cue")
+        rejects(SOURCE, fixture, (FRAG, SCHEMA, selector), unordered)
+        rejects(SOURCE, fixture, (*inputs, other), unordered)
+        rejects(SOURCE, fixture, inputs[:2], unordered)
+        rejects(SOURCE, fixture, (SCHEMA, FRAG, other), unordered)
+        source = work / "drift"
+        copies = tuple(source / path.relative_to(SOURCE) for path in inputs)
+        for path in copies:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        for changed in inputs:
+            for path, copy in zip(inputs, copies, strict=True):
+                copy.write_bytes(path.read_bytes() + (b"\n" if path == changed else b""))
+            rejects(source, fixture, copies, f"reviewed source drift: {changed.relative_to(SOURCE)}")
+    original = (SCHEMA, FRAG, SOURCE / "string-literal.cue")
+    rejects(SOURCE, "identifier", original, "unsupported string fixture: identifier")
+    output.write_bytes(b"existing output\n")
+    try:
+        stage_meet(output, SOURCE, "string-literal", original)
+    except FileExistsError:
+        require(output.read_bytes() == b"existing output\n", "stager clobbered existing output")
+    else:
+        raise ValueError("string stager replaced existing output")
+    print("Bundle stager rejects changed order, membership, selector, source bytes and existing output")
 
 
 def success(result):
@@ -89,22 +170,17 @@ def replay(work):
         return success(subprocess.run([JQ, "-S", "."], input=raw, cwd=work,
                                       env={"LC_ALL": "C"}, timeout=15, capture_output=True))
 
-    def digest(data):
-        return hashlib.sha256(data).hexdigest()
-
     old, new = SETTINGS[:2]
     for setting, version in ((old, b"v0.16.1"), (new, b"v0.18.0")):
         info = success(run(setting, "version"))
         assert b"CUE language version " + version in info and b"go1.26.10" in info, info
-    raw_source = FRAG.read_text(encoding="utf-8")
-    patch = raw_source
-    for site in SITES:
-        patch = replace(patch, site, "#ScanIf & " + site)
-    fixed = stage("two-meets", patch)
-    assert digest(fixed.read_bytes()) == "6cfc1aecd66520bf046aec1fd7b90b22cf9d70b89d478e50a5fa5ac130421319"
+    check_stage_guards(work)
     for name in SELECTORS:
         selector = SOURCE / (name + ".cue")
+        fixed = work / (selector.stem + "-meet.cue")
+        stage_meet(fixed, SOURCE, name, (SCHEMA, FRAG, selector))
         baseline = success(export(old, SCHEMA, FRAG, selector))
+        assert success(export(old, SCHEMA, FRAG, selector)) == baseline, name
         for verb in ("eval", "vet"):
             success(run(old, verb, SCHEMA, FRAG, selector))
             success(run(new, verb, SCHEMA, fixed, selector))
@@ -163,6 +239,9 @@ def replay(work):
     print("shape controls: flat else rejection, nested 8, outer 7; no-default and language contrasts pass")
 
     selector = SOURCE / "string-literal.cue"
+    fixed = work / "string-literal-meet.cue"
+    raw_source = FRAG.read_text(encoding="utf-8")
+    patch = fixed.read_text(encoding="utf-8")
     probe = source("wide-projection", "#WideProbe: [#ScanAdvance, #ScanIf, #ScanRepeat, #ScanIf]"
                    " & [for step in #WideUnicodeEscape {step}]")
     baseline = success(export(old, SCHEMA, FRAG, selector))
@@ -179,7 +258,7 @@ def replay(work):
                                             'body: [#ScanIf & {\n\t\top: "if"'))
     phase_failure(new, (SCHEMA, outer_only, selector), BLOCKER)
     for i, site in enumerate(SITES):
-        one = stage(f"one-meet-{i}", replace(raw_source, site, "#ScanIf & " + site))
+        one = stage(f"one-meet-{i}", type_site(raw_source, site))
         phase_failure(new, (SCHEMA, one, selector), BLOCKER)
     wide = ("body", 0, "then", 1, "body", 0, "else", 0, "then", 1, "else", 0, "else", 0, "then")
     for i, path in enumerate((wide + (1, "then", 0), wide + (3,))):
@@ -225,9 +304,21 @@ def replay(work):
     print("closedness controls: explicit root meet, recursive else fields/opcode, range else, repeat, nested override")
 
 
-if __name__ == "__main__":
+def main():
+    args = sys.argv[1:]
+    if args:
+        require(len(args) == 7 and args[0] == "--stage-string-meet",
+                "usage: string-literal-closedness-probe.py [--stage-string-meet OUT SOURCE FIXTURE SCHEMA FRAGMENTS SELECTOR]")
+        _, output, source, fixture, *inputs = args
+        stage_meet(Path(output), Path(source), fixture, tuple(map(Path, inputs)))
+        return
+    require(__debug__, "replay requires Python assertions")
     checkout = Path(__file__).resolve().parents[2] / "bootstrap"
-    for name in (SCHEMA.name, FRAG.name, *(s + ".cue" for s in SELECTORS)):
-        assert (checkout / name).read_bytes() == (SOURCE / name).read_bytes(), name
-    with tempfile.TemporaryDirectory(prefix="string-literal-closedness-") as temp:
+    for name in REVIEWED_SOURCES:
+        require((checkout / name).read_bytes() == (SOURCE / name).read_bytes(), f"source differs: {name}")
+    with tempfile.TemporaryDirectory(prefix="string-literal-closedness-", dir="/tmp") as temp:
         replay(Path(temp))
+
+
+if __name__ == "__main__":
+    main()

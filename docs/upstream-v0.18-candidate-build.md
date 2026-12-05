@@ -10,7 +10,8 @@ The original failing route remains intact. The [Pratt meet follow-up](#opt-in-pr
 passes that fixture and stops at `decimal`. The [decimal meet follow-up](#opt-in-decimal-meet-follow-up)
 passes both decimal-family fixtures and stops at `string-literal`. The
 [string closedness follow-up](upstream-v0.18-string-literal-closedness.md)
-isolates that failure and proves a two-site repair in scratch only.
+isolates that failure. The [string meet follow-up](#opt-in-string-meet-follow-up)
+passes all five string tuples and stops at `tests/valid/lowering-left-twice`.
 
 ## What switches
 
@@ -187,6 +188,78 @@ are planned and nothing needs fetching. Run each separately with
 exits 1 for the recorded diagnostic, not a cap or setup failure. Read the
 comparison markers and first diagnostics with `nix log --offline` on the listed
 derivations. Do not rebuild the reference bundle for this series.
+
+## Opt-in string meet follow-up
+
+Base `eab8971f08f64ce25413ffe03bcfc8d46ce75d72`, Linux x86-64. The additional
+`cue-v018-candidate-exports-string-meet` route retains the Pratt and decimal
+meets and stages only [#515's two `#ScanIf &` source meets](upstream-v0.18-string-literal-closedness.md#bounded-two-site-scratch-repair).
+The [shared bundle stager and replay](../infra/tooling/string-literal-closedness-probe.py)
+check the exact ordered `(scanner-schema, string-literal-fragments, selector)`
+tuple, all three original source hashes, both unique edit anchors and the staged
+fragment hash before creating a fresh file. The string branch changes only the
+fragment operand, keeping the original schema and selector for `string-literal`
+and each of `string-no-unicode`, `string-no-wide`, `string-nested`, and
+`string-unrolled` under `tests/valid/`. The stager refuses drift or an existing
+output. No CUE source is opened, no language version is forced, and no exported
+PROGRAM becomes a CUE operand. The same loop exports each fixture twice,
+compares the sorted results, and compares those bytes to that fixture's own
+reviewed bundle file before publication. Independent CLI replay checks fresh raw
+bytes against the original v0.16.1 tuples and retains both live `else`
+refinements, their frozen counterexamples, and the schema negatives.
+
+The strict offline plan contained only
+`/nix/store/6krfa30mn8avskzqw08jlgyiybxxwn4d-cuestacean-bootstrap-json.drv`;
+no fetches or dependency builds were needed. Its sandbox log confirms the
+Pratt override, both decimal-family fixtures and all five string byte comparisons.
+The first later failure is the first export of `tests/valid/lowering-left-twice`:
+
+```text
+#InstructionLowering.aliases.length: field not allowed:
+    …/lowering-fragments.cue:60:27
+    …/schema.cue:111:12
+```
+
+The builder exited 1, not on a timeout. The expected output
+`/nix/store/7wkqv5bzfb3p7j64qn6nq1zv8rgcj9qv-cuestacean-bootstrap-json` is
+not registered as valid; there is no complete bundle diff. No subsequent
+fixture, final invalid-schema loop, or instruction repair was attempted.
+
+Offline evaluation matched all 45 existing package identities (including
+`exports` and the three earlier candidate routes), 49 non-snapshot checks,
+three apps, two devshells and the formatter on `x86_64-linux`, `aarch64-linux`
+and `aarch64-darwin`. Only the repository snapshots in `markdown-links` and
+`shell-quality` changed; their recipes are untouched.
+
+To replay only this probe from the workspace root, use the existing local Nix
+cache for locked inputs but an empty home, no user Nix config and no credentials.
+Stop unless the plan lists only the one bundle builder above (and no fetches).
+If a later run succeeds, compare the whole tree to the reviewed bundle, not
+just the eight fixture markers.
+
+```bash
+flake="path:$(pwd -P)?dir=infra/tooling"
+attr=cue-v018-candidate-exports-string-meet
+drv=/nix/store/6krfa30mn8avskzqw08jlgyiybxxwn4d-cuestacean-bootstrap-json.drv
+work=$(mktemp -d)
+mkdir "$work/home"
+clean=(env -i HOME="$work/home" PATH=/run/current-system/sw/bin LC_ALL=C TZ=UTC
+       XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}" NIX_USER_CONF_FILES=/dev/null)
+opts=(--offline --no-substitute --max-jobs 1 --cores 2 --option builders ''
+      --option builders-use-substitutes false --option sandbox true --option sandbox-fallback false
+      --option netrc-file /dev/null --option access-tokens '' --option extra-sandbox-paths ''
+      --option timeout 240 --option max-silent-time 90
+      --no-update-lock-file --no-write-lock-file --no-link)
+timeout -k 2s 45s "${clean[@]}" nix build "${opts[@]}" --dry-run "$flake#$attr" > "$work/plan" 2>&1
+if printf 'this derivation will be built:\n  %s\n' "$drv" | cmp - "$work/plan"; then
+  if timeout -k 5s 255s "${clean[@]}" nix build "${opts[@]}" -L "$flake#$attr"; then
+    out=$("${clean[@]}" nix-store --query --outputs "$drv")
+    diff -r --no-dereference \
+      /nix/store/h42ijq275fl447i8h7aml2fpz3rhcnw6-cuestacean-bootstrap-json "$out"
+  fi
+fi
+"${clean[@]}" nix log --offline "$drv"
+```
 
 ## Reproduce with locally realized dependencies
 
