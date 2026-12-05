@@ -98,8 +98,8 @@ ENCODING_JSONL_DIRECTIVE_SHA256 = {
     "candidate": "daa6bfa5dc907f9202b13d1cf28a226fb04d688f1ee6ed33491e02b388b8de57",
 }
 
-# cmd_filetypes.txtar from the same Apache-2.0 trees. The candidate adds a
-# nested module and changes three absolute package assertions as well as stderr.
+# cmd_filetypes.txtar from the same Apache-2.0 trees. The candidate changes
+# the absolute package assertions and adds two nested-module assertions.
 FILETYPES_ARCHIVE_SHA256 = {
     "reviewed": "bfbf9f04c95c0c8e9fd0b2f35c8344bdc5b448d86a5a8ccaf893e54bf5dc8046",
     "candidate": "ea8015255b35eb22e22349f06c7592201e8edbf53968d38ff7f4f047d27efe2b",
@@ -110,6 +110,8 @@ FILETYPES_DIRECTIVE_SHA256 = {
 }
 FILETYPES_COPY = ("somefile.cue", "somefile")
 FILETYPES_GOLDEN = "export.golden"
+FILETYPES_SHARED_MEMBERS = {"cue.mod/module.cue", "somefile.cue", "somepkg/somefile.cue", FILETYPES_GOLDEN}
+FILETYPES_NESTED_MEMBERS = {"nested/cue.mod/module.cue", "nested/x.cue"}
 RELATIVE_FILETYPE_SPECS = (
     ("reject-json-file", ["export", "json:", "somefile.cue"], False),
     ("export-cue-file", ["export", "cue:", "somefile.cue"], False),
@@ -131,6 +133,12 @@ class AbsoluteFiletypeOperand(Enum):
     def script_operand(self):
         # Receipt notation only. Never passed to a process or expanded.
         return "${WORK}${/}" + self.value.replace("/", "${/}")
+
+
+class NestedFiletypeOperand(Enum):
+    RELATIVE = "./../somepkg"
+    ABSOLUTE = "${WORK}${/}somepkg"
+
 
 # resolve/023 from Go CUE v0.16.1 and v0.18.0 (Apache-2.0). The raw
 # preamble and original in.cue are separate receipts; the candidate source
@@ -188,6 +196,16 @@ class AbsoluteFiletypeProbe:
 
     def staged_members(self, role):
         return filetype_copy(self.archives[role].members, self.operand.after_copy)
+
+
+@dataclass(frozen=True)
+class NestedFiletypeProbe:
+    operand: NestedFiletypeOperand
+    archives: dict[str, Archive]
+
+    def staged_members(self):
+        # Both binaries observe exactly the candidate's post-copy state.
+        return filetype_copy(self.archives["candidate"].members, True)
 
 
 @dataclass(frozen=True)
@@ -362,8 +380,26 @@ def guard_filetype_assertion(lines, block, copy_position, after_copy, role, labe
         raise ValueError(f"unexpected {role} filetype assertion or copy position: {label}")
 
 
+def guard_nested_filetypes(lines, copy_position, role):
+    # Exact Linux assertion sequence from the candidate archive (Apache-2.0).
+    # Check the cwd transitions without interpreting them or deriving argv.
+    relative = b"! exec cue export ./../somepkg\n"
+    absolute = b"! exec cue export ${WORK}${/}somepkg\n"
+    enter, leave = b"cd nested\n", b"cd ${WORK}\n"
+    transitions = [line for line in lines if line.startswith(b"cd ")]
+    if role == "reviewed":
+        if transitions or relative in lines:
+            raise ValueError("reviewed filetypes must not have nested assertions")
+        return
+    assertion = rb"""stderr 'cannot determine import path for "\./\.\./somepkg" \(dir outside of root\)'""" + b"\n"
+    block = [enter, relative, assertion, absolute, assertion, leave, b"\n"]
+    start = len(lines) - len(block)
+    if (start <= copy_position or lines[start:] != block or transitions != [enter, leave]
+            or lines.count(relative) != 1 or lines.count(absolute) != 1):
+        raise ValueError("unexpected candidate nested filetype assertions, cwd or copy position")
+
+
 def prepare_filetypes():
-    shared = {"cue.mod/module.cue", "somefile.cue", "somepkg/somefile.cue", FILETYPES_GOLDEN}
     archives = {}
     for role, root in ROOTS.items():
         archive_path = root / FILETYPES
@@ -371,8 +407,8 @@ def prepare_filetypes():
         directives = hashlib.sha256(preamble).hexdigest()
         if directives != FILETYPES_DIRECTIVE_SHA256[role]:
             raise ValueError(f"unexpected {role} filetype directives: {FILETYPES}")
-        extra = {"nested/cue.mod/module.cue", "nested/x.cue"} if role == "candidate" else set()
-        if members.keys() != shared | extra:
+        extra = FILETYPES_NESTED_MEMBERS if role == "candidate" else set()
+        if members.keys() != FILETYPES_SHARED_MEMBERS | extra:
             raise ValueError(f"unexpected {role} filetype members: {FILETYPES}")
 
         # Check exact assertion blocks and the literal file copy. Never execute
@@ -403,8 +439,10 @@ def prepare_filetypes():
             else:
                 block = [command, b"cmp stdout export.golden\n"]
             guard_filetype_assertion(lines, block, copy_position, operand.after_copy, role, operand.value)
+        guard_nested_filetypes(lines, copy_position, role)
         archives[role] = Archive(hashlib.sha256(archive_path.read_bytes()).hexdigest(), members, directives)
-    if any(archives["reviewed"].members[name] != archives["candidate"].members[name] for name in shared):
+    if any(archives["reviewed"].members[name] != archives["candidate"].members[name]
+           for name in FILETYPES_SHARED_MEMBERS):
         raise ValueError(f"shared filetype members are not byte-identical: {FILETYPES}")
     for role, archive in archives.items():
         if archive.sha256 != FILETYPES_ARCHIVE_SHA256[role]:
@@ -522,6 +560,7 @@ def prepare_cases():
     cases.append(prepare_resolve())
     cases.extend(prepare_archive_gaps())
     cases.extend(AbsoluteFiletypeProbe(operand, filetypes) for operand in AbsoluteFiletypeOperand)
+    cases.extend(NestedFiletypeProbe(operand, filetypes) for operand in NestedFiletypeOperand)
     return cases
 
 
@@ -670,30 +709,55 @@ def archive_gap_row(probe):
 
 
 def invoke_absolute_filetype(role, probe):
-    # v11's launcher can only bind its fixed file tokens to its private cwd.
-    # Keep this package operand range and launcher private to these three rows.
-    operand = probe.operand
-    if not isinstance(operand, AbsoluteFiletypeOperand):
+    if not isinstance(probe.operand, AbsoluteFiletypeOperand):
         raise ValueError("unknown absolute filetype operand")
+    return _invoke_filetype(role, probe.operand, probe.staged_members(role))
+
+
+def invoke_nested_filetype(role, probe):
+    if role not in ("candidate", "native") or not isinstance(probe.operand, NestedFiletypeOperand):
+        raise ValueError("unknown nested filetype role or operand")
+    return _invoke_filetype(role, probe.operand, probe.staged_members())
+
+
+def _invoke_filetype(role, operand, members):
+    # v11 can only bind its fixed file tokens, always from its work root.
+    # This launcher binds only the pilot's enumerated package/file operands and
+    # cwd, never a caller-supplied program, command or path.
+    nested = isinstance(operand, NestedFiletypeOperand)
+    if nested:
+        source, target = FILETYPES_COPY
+        expected = FILETYPES_SHARED_MEMBERS | FILETYPES_NESTED_MEMBERS | {target}
+        if members.keys() != expected or members[target] != members[source]:
+            raise ValueError("nested filetype fixture requires exact post-copy members")
     with tempfile.TemporaryDirectory(prefix="conformance-") as temporary:
         root = Path(temporary).resolve(strict=True)
         work, home = root / "work", root / "home"
         work.mkdir()
         home.mkdir()
         (root / "cue.mod").mkdir()  # Both upstream harnesses create this parent marker.
-        for name, content in probe.staged_members(role).items():
+        for name, content in members.items():
             dest = work / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(content)
-        target = work / operand.value
-        if not (target.is_file() if operand.after_copy else target.is_dir()):
-            raise ValueError("absolute operand must name its staged file or directory")
-        absolute = str(work) + "/" + operand.value  # Path would drop the deliberate trailing slash.
+        if nested:
+            cwd = work / "nested"
+            if not cwd.is_dir() or cwd.resolve(strict=True) != cwd:
+                raise ValueError("nested filetype fixture requires the physical nested cwd")
+            absolute = str(work / "somepkg")
+            argument = operand.value if operand is NestedFiletypeOperand.RELATIVE else absolute
+        else:
+            cwd = work
+            target = work / operand.value
+            if not (target.is_file() if operand.after_copy else target.is_dir()):
+                raise ValueError("absolute operand must name its staged file or directory")
+            absolute = str(work) + "/" + operand.value  # Path would drop the deliberate trailing slash.
+            argument = absolute
         env = {"HOME": str(home), "PATH": "", "LANG": "C", "CUE_REGISTRY": "none",
                "TMPDIR": str(root), "XDG_CACHE_HOME": str(home / "cache"),
                "XDG_CONFIG_HOME": str(home / "config")}
         with tempfile.TemporaryFile(dir=root) as out, tempfile.TemporaryFile(dir=root) as err:
-            with subprocess.Popen([TOOLS[role][0], "export", absolute], cwd=work, env=env,
+            with subprocess.Popen([TOOLS[role][0], "export", argument], cwd=cwd, env=env,
                                   stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                   start_new_session=True, preexec_fn=runner.limits) as process:
                 try:
@@ -766,12 +830,69 @@ def absolute_filetype_row(probe):
     return row
 
 
+def nested_filetype_row(probe, root_export_ok):
+    operand = probe.operand
+    candidate_stderr = b'cannot determine import path for "./../somepkg" (dir outside of root)\n'
+    native_outside = b"cuestacean: target outside module: "
+    native_absolute = b"cuestacean: input must be an explicit .cue/.json file or - for stdin\n"
+
+    def run(role):
+        record = dict(sourceRole="candidate")
+        if not root_export_ok:
+            return dict(record, outcome="not-run", reason="candidate root absolute package export must pass")
+        try:
+            absolute, result = invoke_nested_filetype(role, probe)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return dict(record, outcome="error", reason=f"{role} fixture setup or execution failed")
+        status, out, err = result
+        if status is None:
+            return dict(record, outcome="timeout", reason=f"{role} timed out")
+        if status < 0 or status > 1:
+            return dict(record, outcome="error", reason=f"{role} abnormal exit ({status})")
+        if role == "candidate":
+            expected = diagnostic = candidate_stderr
+        elif operand is NestedFiletypeOperand.RELATIVE:
+            expected = native_outside + os.fsencode(absolute) + b"\n"
+            diagnostic = native_outside + b"${WORK}${/}somepkg\n"
+        else:
+            expected = diagnostic = native_absolute
+        if (status, out, err) != (1, b"", expected):
+            return dict(record, outcome="mismatch", reason=f"{role} did not match the exact exit and stream contract")
+        record.update(exitCode=status, stdoutEmpty=True, diagnostic=diagnostic.decode("ascii"))
+        if role == "candidate":
+            return dict(record, outcome="pass", reason="matched the candidate-only assertion")
+        classification = ("outside-module" if operand is NestedFiletypeOperand.RELATIVE else "absolute-operand-unsupported")
+        return dict(record, outcome="observed", classification=classification)
+
+    source, target = FILETYPES_COPY
+    archive_roles = ("reviewed", "candidate")
+    return dict(
+        path=FILETYPES, case=f"nested-module-{operand.name.lower()}", argv=["export", operand.value],
+        cwd="nested", coverage="candidate-only", setupControl="absolute-package",
+        fixtureCopy={"from": source, "to": target},
+        archiveSha256={role: probe.archives[role].sha256 for role in archive_roles},
+        directiveSha256={role: probe.archives[role].directive_sha256 for role in archive_roles},
+        memberSha256={"candidate": {name: hashlib.sha256(data).hexdigest()
+                                    for name, data in probe.staged_members().items()}},
+        results={"reviewed": dict(sourceRole="reviewed", outcome="not-applicable",
+                                  reason="reviewed archive has no nested module assertion"),
+                 "candidate": run("candidate"), "native": run("native")},
+    )
+
+
 def report():
     inputs = verify_inputs()
     rows = []
+    root_export_ok = False
     for case in prepare_cases():
         if isinstance(case, AbsoluteFiletypeProbe):
-            rows.append(absolute_filetype_row(case))
+            row = absolute_filetype_row(case)
+            rows.append(row)
+            if case.operand is AbsoluteFiletypeOperand.ABSOLUTE_PACKAGE:
+                root_export_ok = row["results"]["candidate"]["outcome"] == "pass"
+            continue
+        if isinstance(case, NestedFiletypeProbe):
+            rows.append(nested_filetype_row(case, root_export_ok))
             continue
         if isinstance(case, ResolveProbe):
             rows.append(resolve_row(case))
@@ -804,7 +925,7 @@ def report():
         if case.go_stdout_golden is not None:
             row["goldenSha256"] = hashlib.sha256(members[case.go_stdout_golden]).hexdigest()
         rows.append(row)
-    return dict(formatVersion=8, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
+    return dict(formatVersion=9, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
 
 
 def main():
@@ -820,6 +941,10 @@ def main():
         if row["path"] == DOTFILE and row.get("coverage") == "not-covered":
             continue  # This fixed documentation row never attempts an invocation.
         results = row["results"]
+        if row.get("coverage") == "candidate-only":
+            if results["candidate"]["outcome"] != "pass" or results["native"]["outcome"] != "observed":
+                return 1
+            continue
         if results["candidate"]["outcome"] not in ("pass", "known-diagnostic-drift"):
             return 1
         if "nativeOnCandidate" in results and results["nativeOnCandidate"]["outcome"] != "unsupported":

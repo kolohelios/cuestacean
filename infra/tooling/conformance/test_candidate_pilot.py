@@ -393,7 +393,7 @@ class EncodingJsonlPilotTests(unittest.TestCase):
               patch.object(pilot, "prepare_cases", side_effect=pilot.encoding_jsonl_cases),
               patch.object(pilot.runner, "invoke", side_effect=invoke) as process):
             report = pilot.report()
-        self.assertEqual(report["formatVersion"], 8)
+        self.assertEqual(report["formatVersion"], 9)
         self.assertEqual(report["adapterVersion"], 11)
         specs = (
             ("export-input-one", ["export", "input-one.json"], "pass"),
@@ -547,11 +547,12 @@ class FiletypePilotTests(unittest.TestCase):
                           b"exec cue export ${WORK}${/}somepkg${/}\ncmp stdout export.golden\n")
         candidate_file = (b"! exec cue export ${WORK}${/}somefile\n"
                           b"stderr '\\./somefile is a file and not a package directory'\n")
-        nested = (b"cd nested\n! exec cue export ${WORK}${/}somepkg\n"
-                  b"stderr 'cannot determine import path'\ncd ${WORK}\n")
+        assertion = rb"""stderr 'cannot determine import path for "\./\.\./somepkg" \(dir outside of root\)'""" + b"\n"
+        self.nested = (b"cd nested\n! exec cue export ./../somepkg\n" + assertion
+                       + b"! exec cue export ${WORK}${/}somepkg\n" + assertion + b"cd ${WORK}\n\n")
         self.preamble = {
             "reviewed": template % (b"invalid JSON for file", reviewed_dirs, b"invalid JSON for file", reviewed_file),
-            "candidate": template % (b"invalid JSON", candidate_dirs, b"invalid JSON", candidate_file + b"\n" + nested),
+            "candidate": template % (b"invalid JSON", candidate_dirs, b"invalid JSON", candidate_file) + self.nested,
         }
         self.paths = {role: path / pilot.FILETYPES for role, path in roots.items()}
         self.data = {}
@@ -642,6 +643,17 @@ class FiletypePilotTests(unittest.TestCase):
             (("reviewed", "candidate"), self.golden, self.golden.replace(b"5", b"6"), False,
              "reviewed .* archive digest"),
             (("candidate",), b"-- nested/x.cue --\n", b"-- nested/x.cue --\r\n", False, "candidate .* archive digest"),
+            (("reviewed",), self.preamble["reviewed"], self.preamble["reviewed"] + self.nested,
+             True, "reviewed .* must not have nested assertions"),
+            (("candidate",), self.nested, b"", True, "candidate nested .* cwd or copy position"),
+            (("candidate",), self.nested, self.nested * 2, True, "candidate nested .* cwd or copy position"),
+            (("candidate",), b"cd nested\n", b"cd ./nested\n", True, "candidate nested .* cwd or copy position"),
+            (("candidate",), b"cd ${WORK}\n", b"", True, "candidate nested .* cwd or copy position"),
+            (("candidate",), b"exec cue export ./../somepkg\n", b"exec cue export ../somepkg\n",
+             True, "candidate nested .* cwd or copy position"),
+            (("candidate",), b"dir outside of root", b"no such directory", True, "candidate nested .* cwd or copy position"),
+            (("candidate",), b'"example.org/nested"', b'"example.org/root"', False, "candidate .* archive digest"),
+            (("reviewed", "candidate"), b'"example.org/root"', b'"example.org/other"', False, "reviewed .* archive digest"),
         ):
             with self.subTest(roles=roles, diagnostic=diagnostic):
                 altered = {}
@@ -766,7 +778,7 @@ class FiletypePilotTests(unittest.TestCase):
         with (patch.object(pilot, "verify_inputs", return_value={}),
               patch.object(pilot, "prepare_cases", return_value=probes), patch.object(subprocess, "Popen", launch)):
             report = pilot.report()
-        self.assertEqual(report["formatVersion"], 8)
+        self.assertEqual(report["formatVersion"], 9)
         self.assertEqual(len(calls), len(expected_calls))
         self.assertTrue(all(not root.exists() for root in calls))
         for row, (label, suffix, token) in zip(report["cases"], specs, strict=True):
@@ -874,6 +886,159 @@ class FiletypePilotTests(unittest.TestCase):
                 if role != "candidate":
                     self.assertEqual(results["candidate"]["outcome"], "not-run")
                     self.assertEqual([call.args[0] for call in process.call_args_list], ["reviewed", "native"])
+
+
+    @staticmethod
+    def nested_diagnostic(role, target, relative):
+        if role == "candidate":
+            return b'cannot determine import path for "./../somepkg" (dir outside of root)\n'
+        if relative:
+            return f"cuestacean: target outside module: {target}\n".encode()
+        return b"cuestacean: input must be an explicit .cue/.json file or - for stdin\n"
+
+    def test_nested_rows_stage_candidate_post_copy_state_at_original_cwd(self):
+        archives = pilot.prepare_filetypes()
+        members = {**self.members["candidate"], "somefile": self.members["candidate"]["somefile.cue"]}
+        roots = []
+
+        def launch(argv, *, cwd, env, stdin, stdout, stderr, start_new_session, preexec_fn):
+            relative = len(roots) < 2
+            role = ("candidate", "native")[len(roots) % 2]
+            work = cwd.parent
+            root = work.parent
+            self.assertEqual(cwd, root / "work/nested")
+            self.assertEqual(cwd, cwd.resolve(strict=True))
+            self.assertNotIn(root, roots)
+            roots.append(root)
+            operand = "./../somepkg" if relative else str(work / "somepkg")
+            self.assertEqual(argv, [pilot.TOOLS[role][0], "export", operand])
+            self.assertEqual({p.relative_to(work).as_posix(): p.read_bytes() for p in work.rglob("*") if p.is_file()},
+                             members)
+            self.assertEqual(list((root / "cue.mod").iterdir()), [])
+            self.assertEqual((env["HOME"], env["PATH"], env["CUE_REGISTRY"]), (str(root / "home"), "", "none"))
+            self.assertEqual(stdin, subprocess.DEVNULL)
+            self.assertTrue(start_new_session)
+            self.assertIs(preexec_fn, pilot.runner.limits)
+            stderr.write(self.nested_diagnostic(role, str(work / "somepkg"), relative))
+            process = MagicMock()
+            process.__enter__.return_value.wait.return_value = 1
+            return process
+
+        specs = (("relative", "./../somepkg", "outside-module"),
+                 ("absolute", "${WORK}${/}somepkg", "absolute-operand-unsupported"))
+        with patch.object(subprocess, "Popen", launch):
+            rows = [pilot.nested_filetype_row(pilot.NestedFiletypeProbe(op, archives), True)
+                    for op in pilot.NestedFiletypeOperand]
+        self.assertEqual(len(roots), 4)
+        self.assertTrue(all(not root.exists() for root in roots))
+        for row, (name, arg, classification) in zip(rows, specs, strict=True):
+            self.assertEqual((row["case"], row["argv"], row["cwd"]), (f"nested-module-{name}", ["export", arg], "nested"))
+            self.assertEqual((row["coverage"], row["setupControl"]), ("candidate-only", "absolute-package"))
+            self.assertEqual(row["archiveSha256"], self.archives)
+            self.assertEqual(row["directiveSha256"], self.directives)
+            self.assertEqual(row["memberSha256"], {"candidate": {k: self.digest(v) for k, v in members.items()}})
+            self.assertEqual(row["fixtureCopy"], {"from": "somefile.cue", "to": "somefile"})
+            results = row["results"]
+            self.assertEqual(results["reviewed"]["outcome"], "not-applicable")
+            self.assertNotIn("exitCode", results["reviewed"])
+            self.assertEqual(results["candidate"]["outcome"], "pass")
+            self.assertEqual(results["native"]["outcome"], "observed")
+            self.assertEqual(results["native"]["classification"], classification)
+            for role in ("candidate", "native"):
+                result = results[role]
+                self.assertEqual((result["sourceRole"], result["exitCode"], result["stdoutEmpty"]), ("candidate", 1, True))
+                self.assertEqual(result["diagnostic"],
+                                 self.nested_diagnostic(role, "${WORK}${/}somepkg", name == "relative").decode())
+
+    def test_nested_launcher_rejects_unlisted_role_operand_state_and_cwd(self):
+        archives = pilot.prepare_filetypes()
+        relative = pilot.NestedFiletypeOperand.RELATIVE
+        probe = pilot.NestedFiletypeProbe(relative, archives)
+        with patch.object(subprocess, "Popen") as popen:
+            for role, operand in (("reviewed", relative), ("native", "./../somepkg"),
+                                  ("candidate", pilot.AbsoluteFiletypeOperand.ABSOLUTE_PACKAGE)):
+                with self.subTest(role=role, operand=operand), self.assertRaisesRegex(ValueError, "role or operand"):
+                    pilot.invoke_nested_filetype(role, pilot.NestedFiletypeProbe(operand, archives))
+            swapped = pilot.NestedFiletypeProbe(relative, {**archives, "candidate": archives["reviewed"]})
+            with self.assertRaisesRegex(ValueError, "exact post-copy members"):
+                pilot.invoke_nested_filetype("native", swapped)
+            for missing in ("cue.mod/module.cue", "nested/cue.mod/module.cue", "nested/x.cue", "somepkg/somefile.cue",
+                            "somefile"):
+                staged = probe.staged_members()
+                del staged[missing]
+                with (self.subTest(missing=missing), patch.object(pilot.NestedFiletypeProbe, "staged_members",
+                                                                return_value=staged),
+                      self.assertRaisesRegex(ValueError, "nested filetype fixture")):
+                    pilot.invoke_nested_filetype("candidate", probe)
+            staged = {**probe.staged_members(), "somefile": b"wrong copy\n"}
+            with (patch.object(pilot.NestedFiletypeProbe, "staged_members", return_value=staged),
+                  self.assertRaisesRegex(ValueError, "post-copy members")):
+                pilot.invoke_nested_filetype("native", probe)
+            resolve = Path.resolve
+
+            def wrong_cwd(path, *, strict):
+                return path.parent if path.name == "nested" else resolve(path, strict=strict)
+
+            with patch.object(Path, "resolve", wrong_cwd), self.assertRaisesRegex(ValueError, "physical nested cwd"):
+                pilot.invoke_nested_filetype("candidate", probe)
+            popen.assert_not_called()
+
+    def test_nested_results_fail_on_unmet_control_or_nonmatching_live_result(self):
+        archives = pilot.prepare_filetypes()
+        control = pilot.AbsoluteFiletypeProbe(pilot.AbsoluteFiletypeOperand.ABSOLUTE_PACKAGE, archives)
+        target = "/not-a-receipt/work/somepkg"
+        for operand in pilot.NestedFiletypeOperand:
+            probe = pilot.NestedFiletypeProbe(operand, archives)
+            relative = operand is pilot.NestedFiletypeOperand.RELATIVE
+            candidate, native = (self.nested_diagnostic(role, target, relative) for role in ("candidate", "native"))
+            for role, replacement, outcome in (
+                (None, None, "pass"),
+                ("control", None, "not-run"),
+                ("candidate", (1, b"", native), "mismatch"),
+                ("native", (1, b"", candidate), "mismatch"),
+                ("candidate", (1, b"", candidate.replace(b"./../", b"../")), "mismatch"),
+                ("candidate", (1, b"", candidate.replace(b"somepkg", b"otherpkg")), "mismatch"),
+                ("candidate", (1, b"", b"no such file or directory\n"), "mismatch"),
+                ("candidate", (1, b"", candidate[:-1]), "mismatch"),
+                ("candidate", (0, b"", candidate), "mismatch"),
+                ("native", (1, b"", native + b"extra\n"), "mismatch"),
+                ("native", (1, b"unexpected\n", native), "mismatch"),
+                ("native", (0, self.golden, b""), "mismatch"),
+                ("native", (1, b"", self.nested_diagnostic("native", target + "/other", True)
+                            if relative else self.nested_diagnostic("native", target, True)), "mismatch"),
+                ("native", (1, b"", b"cuestacean: no enclosing cue.mod/module.cue\n"), "mismatch"),
+                ("native", OSError("bad cwd"), "error"),
+                ("candidate", (None, b"", b""), "timeout"),
+                ("native", (-9, b"", b""), "error"),
+            ):
+                def invoke(key, _):
+                    result = replacement if key == role else (1, b"", candidate if key == "candidate" else native)
+                    if isinstance(result, Exception):
+                        raise result
+                    return target, result
+
+                root_row = {"path": pilot.FILETYPES, "results": {"candidate": {
+                    "outcome": "mismatch" if role == "control" else "pass",
+                }}}
+                out = io.StringIO()
+                with (self.subTest(operand=operand, role=role, outcome=outcome),
+                      patch.object(pilot, "verify_inputs", return_value={}),
+                      patch.object(pilot, "prepare_cases", return_value=[control, probe]),
+                      patch.object(pilot, "absolute_filetype_row", return_value=root_row),
+                      patch.object(pilot, "invoke_nested_filetype", side_effect=invoke) as process,
+                      patch("sys.argv", ["candidate_pilot.py"]), redirect_stdout(out)):
+                    self.assertEqual(pilot.main(), int(role is not None))
+                results = json.loads(out.getvalue())["cases"][1]["results"]
+                self.assertNotIn(target, out.getvalue())
+                self.assertEqual(results["reviewed"]["outcome"], "not-applicable")
+                self.assertEqual(results[role if role in ("candidate", "native") else "candidate"]["outcome"], outcome)
+                if role == "control":
+                    process.assert_not_called()
+                    self.assertEqual(results["native"]["outcome"], "not-run")
+                else:
+                    self.assertEqual([call.args for call in process.call_args_list], [("candidate", probe), ("native", probe)])
+                    if role:
+                        self.assertNotIn("diagnostic", results[role])
 
 
 class ResolvePilotTests(unittest.TestCase):
