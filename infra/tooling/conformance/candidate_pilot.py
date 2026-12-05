@@ -145,6 +145,63 @@ class NestedFiletypeOperand(Enum):
     ABSOLUTE = "${WORK}${/}somepkg"
 
 
+WORK_PREFIX = "${WORK}${/}"
+FILETYPE_REPLAY_VALUE = runner.exact_json(b'{"a": 5}')
+
+
+@dataclass(frozen=True)
+class FiletypeAssertion:
+    args: tuple[str, ...]
+    after_copy: bool = False
+    directory: bool = False
+    go_stderr: str | None = None
+    native_stderr: str | None = None
+    script_stderr: str | None = None
+    native_gap: str | None = None
+
+    @property
+    def argv(self):
+        return ["export", *self.args]
+
+    def assertion_block(self):
+        # Original Linux assertions from the Apache-2.0 archives, as data.
+        command = "exec cue export " + " ".join(arg or "''" for arg in self.args)
+        if self.go_stderr is None:
+            return [command.encode("ascii") + b"\n", b"cmp stdout export.golden\n"]
+        return [("! " + command + "\n").encode("ascii"),
+                f"stderr '{self.script_stderr or self.go_stderr}'\n".encode("ascii")]
+
+
+class FiletypeReplayOperand(Enum):
+    # Closed allowlist for the eleven previously untested v11 ledger rows.
+    # Entries determine literal argv, fixture state and independent contracts.
+    REJECT_EMPTY_FILE_NAME = FiletypeAssertion(
+        ("",), go_stderr="empty file name", native_stderr="cuestacean: empty file name")
+    REJECT_UNKNOWN_FILETYPE = FiletypeAssertion(
+        ("cue+date:", "somefile.cue"), go_stderr="unknown filetype date",
+        native_stderr="cuestacean: unsupported input filetype: cue+date")
+    EXPORT_FILE = FiletypeAssertion(("somefile.cue",))
+    EXPORT_DOT_FILE = FiletypeAssertion(("./somefile.cue",))
+    EXPORT_ABSOLUTE_FILE = FiletypeAssertion((WORK_PREFIX + "somefile.cue",))
+    EXPORT_PACKAGE = FiletypeAssertion(("./somepkg",), directory=True)
+    EXPORT_PACKAGE_SLASH = FiletypeAssertion(("./somepkg/",), directory=True)
+    EXPORT_CUE_DOT_EXTENSIONLESS = FiletypeAssertion(("cue:", "./somefile"), after_copy=True)
+    EXPORT_CUE_ABSOLUTE_EXTENSIONLESS = FiletypeAssertion(("cue:", WORK_PREFIX + "somefile"), after_copy=True)
+    REJECT_BARE_EXTENSIONLESS = FiletypeAssertion(
+        ("somefile",), after_copy=True,
+        go_stderr='standard library import path "somefile" cannot be imported as a CUE package',
+        native_stderr="cuestacean: input must be an explicit .cue/.json file or - for stdin",
+        native_gap="standard-library package lookup is not supported")
+    REJECT_RELATIVE_FILE_AS_PACKAGE = FiletypeAssertion(
+        ("./somefile",), after_copy=True, go_stderr="./somefile is a file and not a package directory",
+        native_stderr="cuestacean: expected a directory and relative target: " + WORK_PREFIX + "somefile",
+        script_stderr=r"\./somefile is a file and not a package directory")
+
+    @property
+    def case(self):
+        return self.name.lower().replace("_", "-")
+
+
 class DotfileOperand(Enum):
     DIRECTORY = "./.foo"
 
@@ -215,6 +272,15 @@ class NestedFiletypeProbe:
     def staged_members(self):
         # Both binaries observe exactly the candidate's post-copy state.
         return filetype_copy(self.archives["candidate"].members, True)
+
+
+@dataclass(frozen=True)
+class FiletypeReplayProbe:
+    operand: FiletypeReplayOperand
+    archives: dict[str, Archive]
+
+    def staged_members(self, role):
+        return filetype_copy(self.archives[role].members, self.operand.value.after_copy)
 
 
 @dataclass(frozen=True)
@@ -387,6 +453,18 @@ def guard_filetype_assertion(lines, block, copy_position, after_copy, role, labe
     positions = [i for i in range(len(lines)) if lines[i:i + len(block)] == block]
     if len(positions) != 1 or (positions[0] > copy_position) != after_copy:
         raise ValueError(f"unexpected {role} filetype assertion or copy position: {label}")
+    return positions[0]
+
+
+def guard_filetype_replays(lines, copy_position, role):
+    previous = -1
+    for operand in FiletypeReplayOperand:
+        spec = operand.value
+        block = spec.assertion_block()
+        position = guard_filetype_assertion(lines, block, copy_position, spec.after_copy, role, operand.case)
+        if position <= previous or lines.count(block[0]) != 1:
+            raise ValueError(f"unexpected {role} filetype replay order or duplicate command: {operand.case}")
+        previous = position
 
 
 def guard_nested_filetypes(lines, copy_position, role):
@@ -449,6 +527,7 @@ def prepare_filetypes():
                 block = [command, b"cmp stdout export.golden\n"]
             guard_filetype_assertion(lines, block, copy_position, operand.after_copy, role, operand.value)
         guard_nested_filetypes(lines, copy_position, role)
+        guard_filetype_replays(lines, copy_position, role)
         archives[role] = Archive(hashlib.sha256(archive_path.read_bytes()).hexdigest(), members, directives)
     if any(archives["reviewed"].members[name] != archives["candidate"].members[name]
            for name in FILETYPES_SHARED_MEMBERS):
@@ -570,6 +649,7 @@ def prepare_cases():
     cases.extend(prepare_archive_gaps())
     cases.extend(AbsoluteFiletypeProbe(operand, filetypes) for operand in AbsoluteFiletypeOperand)
     cases.extend(NestedFiletypeProbe(operand, filetypes) for operand in NestedFiletypeOperand)
+    cases.extend(FiletypeReplayProbe(operand, filetypes) for operand in FiletypeReplayOperand)
     return cases
 
 
@@ -758,6 +838,17 @@ def invoke_nested_filetype(role, probe):
     return _invoke_export(role, probe.operand, probe.staged_members())
 
 
+def invoke_filetype_replay(role, probe):
+    if role not in TOOLS or not isinstance(probe.operand, FiletypeReplayOperand):
+        raise ValueError("unknown filetype replay role or operand")
+    archive_role = "reviewed" if role == "native" else role
+    archive = probe.archives[role]
+    if (archive.sha256 != FILETYPES_ARCHIVE_SHA256[archive_role]
+            or archive.directive_sha256 != FILETYPES_DIRECTIVE_SHA256[archive_role]):
+        raise ValueError("unexpected filetype replay archive role")
+    return _invoke_export(role, probe.operand, probe.staged_members(role))
+
+
 def invoke_dotfile(role, probe):
     if role not in TOOLS or probe.path != DOTFILE:
         raise ValueError("unknown dotfile role or archive")
@@ -783,12 +874,44 @@ def guard_dotfile_stage(root, cwd, members):
             raise ValueError(f"dotfile staged member differs: {name}")
 
 
+def guard_filetype_replay_members(role, spec, members):
+    names = FILETYPES_SHARED_MEMBERS | (FILETYPES_NESTED_MEMBERS if role == "candidate" else set())
+    source, target = FILETYPES_COPY
+    if spec.after_copy:
+        names = names | {target}
+    if members.keys() != names or (spec.after_copy and members[target] != members[source]):
+        raise ValueError("filetype replay requires exact members and copy state")
+
+
+def filetype_replay_args(root, work, spec, members):
+    marker = root / "cue.mod"
+    if (work != root / "work" or not work.is_dir() or work.resolve(strict=True) != work
+            or marker.is_symlink() or not marker.is_dir() or any(marker.iterdir())):
+        raise ValueError("filetype replay requires the physical WORK cwd and empty parent cue.mod marker")
+    for name, content in members.items():
+        member = work / name
+        if member.resolve(strict=True) != member or not member.is_file() or member.read_bytes() != content:
+            raise ValueError(f"filetype replay staged member differs: {name}")
+    argv = spec.argv
+    operand = argv[-1]
+    if operand:  # The empty argument is literal and has no target.
+        target = work / operand.removeprefix(WORK_PREFIX).removeprefix("./").rstrip("/")
+        if not (target.is_dir() if spec.directory else target.is_file()):
+            raise ValueError("filetype replay operand does not name its staged file or directory")
+        if operand.startswith(WORK_PREFIX):
+            argv[-1] = str(target)
+    return argv
+
+
 def _invoke_export(role, operand, members):
     # Bind only the pilot's enumerated export operands and cwd, never a
     # caller-supplied program, command or path.
     dotfile = operand is DotfileOperand.DIRECTORY
     nested = isinstance(operand, NestedFiletypeOperand)
-    if dotfile:
+    replay = isinstance(operand, FiletypeReplayOperand)
+    if replay:
+        guard_filetype_replay_members(role, operand.value, members)
+    elif dotfile:
         if {name: hashlib.sha256(data).hexdigest() for name, data in members.items()} != DOTFILE_MEMBER_SHA256:
             raise ValueError("dotfile fixture requires exact archived members")
     elif not nested and not isinstance(operand, AbsoluteFiletypeOperand):
@@ -808,29 +931,34 @@ def _invoke_export(role, operand, members):
             dest = work / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(content)
-        if dotfile:
+        if replay:
+            cwd, path_receipt = work, str(work)
+            argv = filetype_replay_args(root, work, operand.value, members)
+        elif dotfile:
             cwd = work
             guard_dotfile_stage(root, cwd, members)
-            absolute = None
+            path_receipt = None
             argument = operand.value
         elif nested:
             cwd = work / "nested"
             if not cwd.is_dir() or cwd.resolve(strict=True) != cwd:
                 raise ValueError("nested filetype fixture requires the physical nested cwd")
-            absolute = str(work / "somepkg")
-            argument = operand.value if operand is NestedFiletypeOperand.RELATIVE else absolute
+            path_receipt = str(work / "somepkg")
+            argument = operand.value if operand is NestedFiletypeOperand.RELATIVE else path_receipt
         else:
             cwd = work
             target = work / operand.value
             if not (target.is_file() if operand.after_copy else target.is_dir()):
                 raise ValueError("absolute operand must name its staged file or directory")
-            absolute = str(work) + "/" + operand.value  # Path would drop the deliberate trailing slash.
-            argument = absolute
+            path_receipt = str(work) + "/" + operand.value  # Path would drop the deliberate trailing slash.
+            argument = path_receipt
         env = {"HOME": str(home), "PATH": "", "LANG": "C", "CUE_REGISTRY": "none",
                "TMPDIR": str(root), "XDG_CACHE_HOME": str(home / "cache"),
                "XDG_CONFIG_HOME": str(home / "config")}
+        if not replay:
+            argv = ["export", argument]
         with tempfile.TemporaryFile(dir=root) as out, tempfile.TemporaryFile(dir=root) as err:
-            with subprocess.Popen([TOOLS[role][0], "export", argument], cwd=cwd, env=env,
+            with subprocess.Popen([TOOLS[role][0], *argv], cwd=cwd, env=env,
                                   stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                   start_new_session=True, preexec_fn=runner.limits) as process:
                 try:
@@ -840,10 +968,10 @@ def _invoke_export(role, operand, members):
                         os.killpg(process.pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
-                    return absolute, (None, b"", b"")
+                    return path_receipt, (None, b"", b"")
             out.seek(0)
             err.seek(0)
-            return absolute, (status, out.read(runner.LIMIT), err.read(runner.LIMIT))
+            return path_receipt, (status, out.read(runner.LIMIT), err.read(runner.LIMIT))
 
 
 def absolute_filetype_row(probe):
@@ -953,11 +1081,73 @@ def nested_filetype_row(probe, root_export_ok):
     )
 
 
+def filetype_replay_row(probe):
+    operand = probe.operand
+    spec = operand.value
+    golden = probe.archives["reviewed"].members[FILETYPES_GOLDEN]
+
+    def run(role):
+        native = role == "native"
+        record = dict(sourceRole="reviewed" if native else role)
+        try:
+            work, result = invoke_filetype_replay(role, probe)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return dict(record, outcome="error", reason=f"{role} fixture setup or execution failed")
+        status, out, err = result
+        if status is None:
+            return dict(record, outcome="timeout", reason=f"{role} timed out")
+        if status < 0 or status > 1:
+            return dict(record, outcome="error", reason=f"{role} abnormal exit ({status})")
+        outcome, reason = "pass", "matched exit, stdout and stderr contract"
+        diagnostic = b""
+        if spec.go_stderr is None:
+            outcome, reason = runner.compare(result, FILETYPE_REPLAY_VALUE, "json", role)
+            if outcome != "pass":
+                return dict(record, outcome=outcome, reason=reason)
+            if not native and out != golden:
+                return dict(record, outcome="mismatch", reason=f"{role} stdout bytes differ from the original golden")
+        else:
+            diagnostic = ((spec.native_stderr if native else spec.go_stderr) + "\n").encode("ascii")
+            expected = diagnostic.replace(WORK_PREFIX.encode("ascii"), os.fsencode(work) + b"/")
+            if result != (1, b"", expected):
+                return dict(record, outcome="mismatch", reason=f"{role} did not match the exact exit and stream contract")
+            if native and spec.native_gap:
+                outcome, reason = "unsupported", spec.native_gap
+        # Record the symbolic path only after matching the actual WORK bytes.
+        return dict(record, outcome=outcome, reason=reason, exitCode=status, stdoutEmpty=not out,
+                    stdoutSha256=hashlib.sha256(out).hexdigest(), diagnostic=diagnostic.decode("ascii"))
+
+    results = {role: run(role) for role in ("reviewed", "native")}
+    native_expected = "unsupported" if spec.native_gap else "pass"
+    if results["reviewed"]["outcome"] == "pass" and results["native"]["outcome"] == native_expected:
+        results["candidate"] = run("candidate")
+    else:
+        results["candidate"] = dict(sourceRole="candidate", outcome="not-run",
+                                    reason=f"reviewed must pass and native must match {native_expected}")
+    source, target = FILETYPES_COPY
+    row = dict(path=FILETYPES, case=operand.case, argv=spec.argv, cwd="work", parentModuleMarker="cue.mod",
+               fixtureCopy={"from": source, "to": target} if spec.after_copy else None,
+               archiveSha256={role: archive.sha256 for role, archive in probe.archives.items()},
+               directiveSha256={role: archive.directive_sha256 for role, archive in probe.archives.items()},
+               memberSha256={role: {name: hashlib.sha256(data).hexdigest()
+                                    for name, data in probe.staged_members(role).items()}
+                             for role in probe.archives},
+               results=results)
+    if spec.go_stderr is None:
+        row["goldenSha256"] = hashlib.sha256(golden).hexdigest()
+    if spec.native_gap:
+        row["coverage"] = "observational"
+    return row
+
+
 def report():
     inputs = verify_inputs()
     rows = []
     root_export_ok = False
     for case in prepare_cases():
+        if isinstance(case, FiletypeReplayProbe):
+            rows.append(filetype_replay_row(case))
+            continue
         if isinstance(case, AbsoluteFiletypeProbe):
             row = absolute_filetype_row(case)
             rows.append(row)
@@ -998,7 +1188,7 @@ def report():
         if case.go_stdout_golden is not None:
             row["goldenSha256"] = hashlib.sha256(members[case.go_stdout_golden]).hexdigest()
         rows.append(row)
-    return dict(formatVersion=10, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
+    return dict(formatVersion=11, adapterVersion=runner.ADAPTER_VERSION, inputs=inputs, cases=rows)
 
 
 def main():

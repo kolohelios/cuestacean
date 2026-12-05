@@ -7,7 +7,9 @@ exports, four typed relative-file and three absolute package-operand
 `cmd_filetypes.txtar` assertions, and one concrete-vet probe for
 `resolve/023_correct_error_messages.txtar` across the existing packaged
 Cuestacean, the required Go CUE v0.16.1 and the isolated Go CUE v0.18.0
-candidate. The unchanged `dotfile.txtar` and `issue425.txtar` cohort records
+candidate. It also replays the ten previously untested v11 `cmd_filetypes`
+passes and observes the unsupported bare lookup. The unchanged `dotfile.txtar`
+and `issue425.txtar` cohort records
 one directory-export observation and one vet observation (both Go CLIs succeed;
 native refuses admission). Two additional candidate-only `cmd_filetypes.txtar`
 assertions observe the nested-module boundary without claiming reviewed or
@@ -291,15 +293,67 @@ in all three rows. This is `unsupported` at operand admission, not a package
 load or a pass. Candidate runs only after both the reviewed rejection and
 that exact native refusal match.
 
-Not covered by the pilot: the empty argument and unknown filetype setup
-assertions; implicit `.cue` detection (`somefile.cue`, `./somefile.cue`, and its
-absolute path); the relative directories `./somepkg` and `./somepkg/`; the
-post-copy typed `cue: ./somefile` and `cue:` with absolute `somefile`; the bare
-standard-library lookup `somefile`; and the relative file-as-package rejection
-`./somefile`. Windows branches, harness cache/language-version settings, and
-proxy/registry setup are not replayed. The local commands use the archived
-modules without registries or `mod init`. The required v11 rows keep their original outcomes,
+Windows branches, harness cache/language-version settings, and proxy/registry
+setup are not replayed. The local commands use the archived modules without
+registries or `mod init`. The required v11 rows keep their original outcomes,
 including `unsupported` for the three absolute package operands and bare lookup.
+
+### Remaining explicit `cmd_filetypes` ledger cases
+
+[#522](https://github.com/kolohelios/cuestacean/pull/522) reconciles required
+v11 against the **fixed** v10 pilot. This extension replays exactly its eleven
+previously unmapped `cmd_filetypes` rows; it does not update the
+[ledger](upstream-v0.18-reconciliation.md) or give it a new input. The table
+lists the unchanged assertion pairs by line in the two original archives.
+`""` means one empty argv element, and `${WORK}${/}` denotes the physical
+`work/` path plus `/`, not shell syntax to execute.
+
+| Case | Exact argv after the executable | Reviewed / candidate lines | Copy staged? | Outcome |
+| --- | --- | --- | --- | --- |
+| `reject-empty-file-name` | `export ""` | 2–3 / 2–3 | No | Pass in all roles |
+| `reject-unknown-filetype` | `export cue+date: somefile.cue` | 6–7 / 6–7 | No | Pass in all roles |
+| `export-file` | `export somefile.cue` | 18–19 / 18–19 | No | Pass in all roles |
+| `export-dot-file` | `export ./somefile.cue` | 20–21 / 20–21 | No | Pass in all roles |
+| `export-absolute-file` | `export ${WORK}${/}somefile.cue` | 22–23 / 22–23 | No | Pass in all roles |
+| `export-package` | `export ./somepkg` | 26–27 / 26–27 | No | Pass in all roles |
+| `export-package-slash` | `export ./somepkg/` | 28–29 / 28–29 | No | Pass in all roles |
+| `export-cue-dot-extensionless` | `export cue: ./somefile` | 46–47 / 43–44 | Yes | Pass in all roles |
+| `export-cue-absolute-extensionless` | `export cue: ${WORK}${/}somefile` | 48–49 / 45–46 | Yes | Pass in all roles |
+| `reject-bare-extensionless` | `export somefile` | 52–53 / 49–50 | Yes | Both Go roles pass; native `unsupported` |
+| `reject-relative-file-as-package` | `export ./somefile` | 55–56 / 52–53 | Yes | Pass in all roles |
+
+One closed allowlist binds these literal argv and checks the exact assertion
+pairs, their order and their side of the single copy in both hash-pinned
+archives. The bounded launcher starts each role in its own physical `work/`
+with the same empty parent `cue.mod/` marker and private home as the absolute
+package probes. It retains the original root module and all other members
+for the selected source, including the candidate-only nested members (not
+entered). Native uses reviewed members. The four post-copy rows stage the
+original `somefile.cue` bytes as `somefile` before invocation. The reports
+record cwd, copy state and staged member hashes per role. No harness, `cp`,
+`cd`, registry, or shell runs. Only the two allowlisted absolute file argv
+bind to physical paths; `cue:` stays a separate argument and `./somepkg/`
+retains its slash.
+
+The seven exports each exit 0 with empty stderr. Every role independently
+matches strict JSON against the literal value `{"a": 5}`; each Go stdout also
+matches the exact `export.golden` bytes, including indentation and final LF.
+The native run emits `{"a":5}` plus LF. The four rejects each exit 1 with
+empty stdout and exactly one of the following stderr lines plus LF:
+
+| Case | Both Go roles | Native |
+| --- | --- | --- |
+| `reject-empty-file-name` | `empty file name` | `cuestacean: empty file name` |
+| `reject-unknown-filetype` | `unknown filetype date` | `cuestacean: unsupported input filetype: cue+date` |
+| `reject-bare-extensionless` | `standard library import path "somefile" cannot be imported as a CUE package` | `cuestacean: input must be an explicit .cue/.json file or - for stdin` |
+| `reject-relative-file-as-package` | `./somefile is a file and not a package directory` | `cuestacean: expected a directory and relative target: ${WORK}${/}somefile` |
+
+The last native diagnostic is matched against the actual operand's physical
+path before recording the symbolic path. The bare lookup is observational:
+the native CLI refuses the operand before package lookup, not a missing-file
+error or a native pass. A reviewed or native control failure blocks the
+candidate; no role accepts an alternate diagnostic as known drift here.
+None of the eleven explicit cases remains untested in this pilot.
 
 ### Candidate-only nested-module package assertions in `cmd_filetypes`
 
@@ -502,7 +556,8 @@ no JSON, before any fixture invocation. Each live case reports launch/staging
 errors and abnormal exits as `error`, timeouts as `timeout`, and unexpected
 process results as `mismatch`. Except for `dotfile`, the three-role rows require
 both controls to match before the candidate runs, including the exact `unsupported` native
-outcome for `x5.jsonl`, `issue425` and the three absolute package operands.
+outcome for `x5.jsonl`, `issue425`, the three absolute package operands and
+the bare `somefile` lookup.
 Exit zero requires those controls, candidate Go results that match or show
 the exact named drift, and the expected `unsupported` result for
 `nativeOnCandidate` on resolve/023. The candidate-only nested rows instead
@@ -511,6 +566,33 @@ the classified native observation; there is no reviewed invocation. `dotfile`
 requires the two independent Go successes and exact native refusal described
 above. Neither `unsupported` nor drift is a pass, and the report does not feed
 a baseline.
+
+JSON format v11 appends only the eleven
+[previously unmapped filetypes rows](#remaining-explicit-cmd_filetypes-ledger-cases)
+(38 total pilot rows). Two host reports, run from different cwd and temporary
+parents (one via a symlink), were byte-identical, SHA-256
+`d4fd78df7587d0d3ec6ebba5a154f1b2cafebe8e82fa460c00a037da04db1c6d`. The appended
+IDs equal the eleven unmapped `cmd_filetypes` IDs in #522, and their native
+outcomes match the v11 baseline (ten passes and one unsupported). Dropping the
+last eleven rows and restoring `formatVersion: 10`, with the same sorted-key
+JSON serialization, reproduces **all 27 v10 rows and the input receipts**
+byte-for-byte. The unchanged ledger renderer on that projection reproduced
+its fixed ledger SHA-256
+`70b83a928cf712b0d7810154c4489e4b45b83e3ade18172ff27a9d89dcc19bf9`.
+
+[`FiletypePilotTests`](../infra/tooling/conformance/test_candidate_pilot.py)
+checks exact per-role argv and byte staging, the physical cwd and parent
+marker, and the independent outcomes. Negative tests reject changed or
+reordered directives, duplicate commands, incorrect copy state, a wrong
+archive role or unlisted operand, altered golden/stdout bytes, wrong value,
+role or path diagnostics, unexpected native success, setup failures and
+timeouts. Failed controls leave the candidate `not-run`; contract violations
+make the pilot exit nonzero. The pilot tests (48), required runner tests (14)
+and [fixed ledger tests](upstream-v0.18-reconciliation.md#read-only-reproduction)
+(6) passed. The unchanged required runner matched the full v11 baseline in
+a no-build host run (29 passes, 7 unsupported, 1,998 harness-incompatible;
+results JSONL SHA-256
+`fd3e2a28b4f38f2e190496c467a740439889b51c5e6b62304ee0d1ca9633c2f4`).
 
 JSON format v10 changes only the `dotfile` row, adding the cwd, parent marker,
 golden hash and matched live receipts. Two live reports under different
