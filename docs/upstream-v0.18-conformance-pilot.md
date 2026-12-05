@@ -3,12 +3,13 @@
 This [#401](https://github.com/kolohelios/cuestacean/issues/401) pilot compares
 three unchanged-archive rejections, four positive export/vet cases, five
 `json_syntax_error.txtar` rejections, three ordinary-JSON `encoding_jsonl.txtar`
-exports, four typed relative-file `cmd_filetypes.txtar` assertions, and one
-concrete-vet probe for `resolve/023_correct_error_messages.txtar` across the
-existing packaged Cuestacean, the required Go CUE v0.16.1 and the isolated Go CUE
-v0.18.0 candidate. The unchanged `dotfile.txtar` and `issue425.txtar` cohort
-records one uncovered directory assertion and one live vet observation (Go
-success versus native refusal). The JSON syntax, encoding and filetypes
+exports, four typed relative-file and three absolute package-operand
+`cmd_filetypes.txtar` assertions, and one concrete-vet probe for
+`resolve/023_correct_error_messages.txtar` across the existing packaged
+Cuestacean, the required Go CUE v0.16.1 and the isolated Go CUE v0.18.0
+candidate. The unchanged `dotfile.txtar` and `issue425.txtar` cohort records one
+uncovered directory assertion and one live vet observation (Go success versus
+native refusal). The JSON syntax, encoding and relative-file filetypes
 extensions started from `a895b5b1456e13ce8d18d17b85c8fd0ec7c1ae32`,
 `a32f7e7d3e264c77e29deb157f40d4839f21cdb3` and
 `fdb035b5d5192e4345919c358c93e2a14765c5b7`, respectively. All reuse the original
@@ -244,12 +245,61 @@ and the candidate prefixes it with `invalid JSON: `. Native must emit exactly
 file, wrong filetype or setup failure is not a matching rejection, and the
 wrapper change is not a pass or semantic drift.
 
-No package operand, absolute path, dot-prefixed file variant, or nested-module
-assertion from this archive is run by the pilot. In particular, the three
-absolute package-path rows and bare standard-library lookup remain `unsupported`
-in the required reviewed baseline; the candidate's changed absolute behavior
-and new nested-module assertions are outside this comparison. The cohort adds
-no native admission or baseline credit.
+### Absolute package operands in `cmd_filetypes`
+
+This extension starts from `eab8971f08f64ce25413ffe03bcfc8d46ce75d72`. It reuses
+both whole-archive and raw directive receipts above, the full per-role member
+sets, and the same in-memory copy staging as the relative-file rows. The guard
+checks each selected original assertion block, including both platform branches
+in the reviewed preamble, and its position before or after the one literal
+copy. The candidate's later absolute `somepkg` command inside `nested` is a
+separate assertion and is not used.
+
+For each role and row, a fresh physical temporary root contains `work/`, a
+private `home/`, and the empty parent `cue.mod/` marker made by both upstream
+harnesses. The current directory is `work/`, with the archive's unchanged root
+module (`mod.test/test`, language `v0.9.0`). The candidate's original nested
+module files are staged but not entered. Only the extensionless row stages
+`somefile` from the original `somefile.cue` bytes. Earlier exports do not
+supply state. The separate pilot launcher uses the runner's resource limits;
+v11's launcher cannot bind these operands inside its private cwd without
+expanding its allowlist. The launcher takes only the three fixed operand forms,
+checks that each names the staged directory or copied file, and passes exactly
+`[binary, "export", absoluteOperand]`, retaining the deliberate trailing `/`.
+The report's `${WORK}${/}` notation is a receipt, not executable text. Neither
+shell expansion nor upstream scripts run.
+
+| Report case | Operand under fresh `work/` | Reviewed Go v0.16.1 (Linux) | Candidate Go v0.18.0 |
+| --- | --- | --- | --- |
+| `absolute-package` | `somepkg` | Exit 1, absolute-directory diagnostic | Exit 0, exact `export.golden` stdout, empty stderr |
+| `absolute-package-slash` | `somepkg/` | Exit 1, same diagnostic with trailing slash preserved | Exit 0, exact `export.golden` stdout, empty stderr |
+| `absolute-extensionless` | `somefile` (after copy) | Exit 1, absolute-directory diagnostic even for the file | Exit 1, `./somefile is a file and not a package directory` |
+
+Every rejection above has empty stdout and matches the specified stderr,
+including its final LF. The full reviewed message is `cannot use absolute directory "PATH"
+as package path` with `PATH` equal to the actual absolute argv element, not
+any matching filename or suffix. Only after matching does the report replace
+that path with the symbolic operand. Both candidate exports match the original
+archived `{"a": 5}` golden byte-for-byte (SHA-256
+`a28d3b617d5c57c761c1fad5f6e0700ad57b0997e2f7a9da1af5b73a199f70aa`).
+The two Go roles pass their own contracts, not a cross-version parity check.
+Native exits 1 with empty stdout and exactly
+`cuestacean: input must be an explicit .cue/.json file or - for stdin` plus LF
+in all three rows. This is `unsupported` at operand admission, not a package
+load or a pass. Candidate runs only after both the reviewed rejection and
+that exact native refusal match.
+
+Not covered by the pilot: the empty argument and unknown filetype setup
+assertions; implicit `.cue` detection (`somefile.cue`, `./somefile.cue`, and its
+absolute path); the relative directories `./somepkg` and `./somepkg/`; the
+post-copy typed `cue: ./somefile` and `cue:` with absolute `somefile`; the bare
+standard-library lookup `somefile`; and the relative file-as-package rejection
+`./somefile`. Neither `cd` transition nor either candidate module-boundary
+assertion (`./../somepkg` or absolute `somepkg` from `nested`) runs. Windows
+branches, harness cache/language-version settings, and proxy/registry setup
+are not replayed: the selected local commands use the archived modules without
+registries or `mod init`. The required v11 rows keep their original outcomes,
+including `unsupported` for the three absolute package operands and bare lookup.
 
 ## Changed evaluator archive: `resolve/023_correct_error_messages`
 
@@ -378,12 +428,30 @@ no JSON, before any fixture invocation. Each live case reports launch/staging
 errors and abnormal exits as `error`, timeouts as
 `timeout`, and unexpected process results as `mismatch`. Both control roles
 must match before the candidate runs, including the exact `unsupported` native
-outcome for `x5.jsonl` and `issue425`. Exit zero requires those controls,
-candidate Go results that match or show the exact named drift, and the expected
-`unsupported` result for `nativeOnCandidate` on resolve/023. The fixed
-`not-covered` row for `dotfile` does not satisfy a live contract and does not
-block exit zero. Neither `unsupported` nor drift is a pass, and the report does
+outcome for `x5.jsonl`, `issue425` and the three absolute package operands.
+Exit zero requires those controls, candidate Go results that match or show
+the exact named drift, and the expected `unsupported` result for
+`nativeOnCandidate` on resolve/023. The fixed `not-covered` row for `dotfile`
+does not satisfy a live contract and does not block exit zero. Neither `unsupported` nor drift is a pass, and the report does
 not feed a baseline.
+
+JSON format v8 appends only the three absolute `cmd_filetypes` rows. They
+record the symbolic argv, per-role staged member hashes (including the original
+modules and post-copy operand), the copy decision, and matched exit/stream
+receipts. The live report was byte-identical under two different temporary
+parents (SHA-256
+`96950ebe7d540e25ee778b50bc7c16ba9e058ac5fa5cbf9cc81cef55c7be6789`). Removing
+those three rows and restoring `formatVersion: 7` reproduces the entire live
+v7 report, including all 22 prior rows and both input and adapter receipts.
+Focused negatives reject missing, duplicate, changed or misplaced absolute
+assertions, an unlisted operand, and a missing staged directory or copy before
+launch. A wrong absolute path or dropped slash, wrong role/format, extra
+output, unexpected native success, launch failure, abnormal exit or timeout
+cannot satisfy a live contract. A failed reviewed/native control leaves the
+candidate `not-run`. Required runner self-tests passed; a focused host run
+with the reviewed archive and fixed binaries matched all 18 v11 baseline rows
+(row-list SHA-256 `71aa1a7f7624398115ad37212d32b2d49b0ef29e9108a408c37a08304f2ddbd7`,
+sorted-key JSON plus LF).
 
 JSON format v7 appends only the `dotfile` and `issue425` rows. Two live v7
 reports were byte-identical (SHA-256

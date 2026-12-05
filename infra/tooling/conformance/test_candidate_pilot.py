@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 
 spec = importlib.util.spec_from_file_location("pilot", Path(__file__).with_name("candidate_pilot.py"))
@@ -393,7 +393,7 @@ class EncodingJsonlPilotTests(unittest.TestCase):
               patch.object(pilot, "prepare_cases", side_effect=pilot.encoding_jsonl_cases),
               patch.object(pilot.runner, "invoke", side_effect=invoke) as process):
             report = pilot.report()
-        self.assertEqual(report["formatVersion"], 7)
+        self.assertEqual(report["formatVersion"], 8)
         self.assertEqual(report["adapterVersion"], 11)
         specs = (
             ("export-input-one", ["export", "input-one.json"], "pass"),
@@ -529,11 +529,30 @@ class FiletypePilotTests(unittest.TestCase):
         template = (b"! exec cue export json: somefile.cue\nstderr '%s'\n\n"
                     b"exec cue export cue: somefile.cue\ncmp stdout export.golden\n\n"
                     b"exec cue export ./somepkg\ncmp stdout export.golden\n\n"
-                    b"cp somefile.cue somefile\n\n"
+                    b"%s\ncp somefile.cue somefile\n\n"
                     b"! exec cue export json: somefile\nstderr '%s'\n\n"
-                    b"exec cue export cue: somefile\ncmp stdout export.golden\n\n")
-        self.preamble = {"reviewed": template % ((b"invalid JSON for file",) * 2),
-                         "candidate": template % ((b"invalid JSON",) * 2)}
+                    b"exec cue export cue: somefile\ncmp stdout export.golden\n\n%s\n")
+        reviewed_dirs = (b'''! exec cue export ${WORK}${/}somepkg
+[!windows] stderr 'cannot use absolute directory ".*somepkg" as package path'
+[windows] stderr 'no encoding specified for file ".*somepkg.*"'
+! exec cue export ${WORK}${/}somepkg${/}
+[!windows] stderr 'cannot use absolute directory ".*somepkg/" as package path'
+[windows] stderr 'no encoding specified for file ".*somepkg.*"'
+''')
+        reviewed_file = (b'''! exec cue export ${WORK}${/}somefile
+[!windows] stderr 'cannot use absolute directory ".*somefile" as package path'
+[windows] stderr 'no encoding specified for file ".*somefile"'
+''')
+        candidate_dirs = (b"exec cue export ${WORK}${/}somepkg\ncmp stdout export.golden\n"
+                          b"exec cue export ${WORK}${/}somepkg${/}\ncmp stdout export.golden\n")
+        candidate_file = (b"! exec cue export ${WORK}${/}somefile\n"
+                          b"stderr '\\./somefile is a file and not a package directory'\n")
+        nested = (b"cd nested\n! exec cue export ${WORK}${/}somepkg\n"
+                  b"stderr 'cannot determine import path'\ncd ${WORK}\n")
+        self.preamble = {
+            "reviewed": template % (b"invalid JSON for file", reviewed_dirs, b"invalid JSON for file", reviewed_file),
+            "candidate": template % (b"invalid JSON", candidate_dirs, b"invalid JSON", candidate_file + b"\n" + nested),
+        }
         self.paths = {role: path / pilot.FILETYPES for role, path in roots.items()}
         self.data = {}
         for role, path in self.paths.items():
@@ -600,6 +619,9 @@ class FiletypePilotTests(unittest.TestCase):
         copy = b"cp somefile.cue somefile\n"
         assertion = b"exec cue export cue: somefile\ncmp stdout export.golden\n"
         shared_source = b"-- somefile.cue --\na: 5\n"
+        absolute_dir = b"exec cue export ${WORK}${/}somepkg${/}\ncmp stdout export.golden\n"
+        absolute_file = (b"! exec cue export ${WORK}${/}somefile\n"
+                         b"stderr '\\./somefile is a file and not a package directory'\n")
         for roles, before, after, repin, diagnostic in (
             (("reviewed",), self.preamble["reviewed"], self.preamble["candidate"], False, "reviewed .* directives"),
             (("candidate",), copy, copy + b"\n", False, "candidate .* directives"),
@@ -607,6 +629,13 @@ class FiletypePilotTests(unittest.TestCase):
             (("candidate",), self.preamble["candidate"], self.preamble["candidate"].replace(copy, b"") + copy,
              True, "candidate .* copy position: reject-json-extensionless"),
             (("candidate",), assertion, assertion * 2, True, "candidate .* assertion .*: export-cue-extensionless"),
+            (("reviewed",), b"somepkg/\" as package path", b"somepkg\" as package path", True,
+             "reviewed .* assertion .*: somepkg/"),
+            (("candidate",), absolute_dir, absolute_dir * 2, True, "candidate .* assertion .*: somepkg/"),
+            (("candidate",), absolute_file, b"", True, "candidate .* assertion .*: somefile"),
+            (("candidate",), self.preamble["candidate"],
+             absolute_file + self.preamble["candidate"].replace(absolute_file, b""), True,
+             "candidate .* copy position: somefile"),
             (("candidate",), b"-- nested/x.cue --\npackage nested\n", b"", False, "candidate .* members"),
             (("reviewed",), shared_source, shared_source + b"-- somefile --\na: 5\n", False, "reviewed .* members"),
             (("candidate",), shared_source, shared_source.replace(b"5", b"6"), False, "shared .* not byte-identical"),
@@ -627,13 +656,16 @@ class FiletypePilotTests(unittest.TestCase):
                     with (patch.dict(self.archives, archives), patch.dict(self.directives, directives),
                           patch.object(pilot, "verify_inputs"),
                           patch.object(pilot, "prepare_cases", side_effect=pilot.filetype_cases),
-                          patch.object(pilot.runner, "invoke") as invoke, patch("sys.argv", ["candidate_pilot.py"]),
-                          redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as exit_status):
+                          patch.object(pilot.runner, "invoke") as invoke,
+                          patch.object(pilot, "invoke_absolute_filetype") as absolute_invoke,
+                          patch("sys.argv", ["candidate_pilot.py"]), redirect_stdout(out), redirect_stderr(err),
+                          self.assertRaises(SystemExit) as exit_status):
                         pilot.main()
                     self.assertEqual(exit_status.exception.code, 1)
                     self.assertEqual(out.getvalue(), "")
                     self.assertRegex(err.getvalue(), diagnostic)
                     invoke.assert_not_called()
+                    absolute_invoke.assert_not_called()
                 finally:
                     for role in roles:
                         self.paths[role].write_bytes(self.data[role])
@@ -679,6 +711,169 @@ class FiletypePilotTests(unittest.TestCase):
             self.assertEqual(results["candidate"]["outcome"], "not-run")
             self.assertEqual([call.args[0] for call in invoke.call_args_list],
                              [pilot.TOOLS[role][0] for role in ("reviewed", "native")])
+
+    def test_absolute_rows_use_fresh_roots_and_exact_role_staging(self):
+        specs = [("absolute-package", "somepkg", "${WORK}${/}somepkg"),
+                 ("absolute-package-slash", "somepkg/", "${WORK}${/}somepkg${/}"),
+                 ("absolute-extensionless", "somefile", "${WORK}${/}somefile")]
+        calls = []
+
+        def launch(argv, *, cwd, env, stdin, stdout, stderr, start_new_session, preexec_fn):
+            (label, suffix, _), role = expected_calls[len(calls)]
+            binary = pilot.TOOLS[role][0]
+            source = "reviewed" if role == "native" else role
+            root = cwd.parent
+            self.assertEqual(cwd, root / "work")
+            self.assertEqual(cwd, cwd.resolve(strict=True))
+            self.assertNotIn(root, calls)
+            calls.append(root)
+            self.assertEqual(argv, [binary, "export", str(cwd) + "/" + suffix])
+            self.assertEqual(env, {"HOME": str(root / "home"), "LANG": "C", "PATH": "", "CUE_REGISTRY": "none",
+                                   "TMPDIR": str(root), "XDG_CACHE_HOME": str(root / "home/cache"),
+                                   "XDG_CONFIG_HOME": str(root / "home/config")})
+            self.assertEqual(stdin, subprocess.DEVNULL)
+            self.assertTrue(start_new_session)
+            self.assertIs(preexec_fn, pilot.runner.limits)
+            self.assertEqual(list((root / "cue.mod").iterdir()), [])
+            staged = {p.relative_to(cwd).as_posix(): p.read_bytes() for p in cwd.rglob("*") if p.is_file()}
+            members = dict(self.members[source])
+            if label == "absolute-extensionless":
+                members["somefile"] = members["somefile.cue"]
+            self.assertEqual(staged, members)
+            if role == "reviewed":
+                status = 1
+                stderr.write(f'cannot use absolute directory "{argv[-1]}" as package path\n'.encode())
+            elif role == "native":
+                status = 1
+                stderr.write(b"cuestacean: input must be an explicit .cue/.json file or - for stdin\n")
+            elif suffix == "somefile":
+                status = 1
+                stderr.write(b"./somefile is a file and not a package directory\n")
+            else:
+                status = 0
+                stdout.write(self.golden)
+            def wait(*, timeout):
+                self.assertEqual(timeout, 5)
+                return status
+
+            process = MagicMock()
+            process.__enter__.return_value.wait.side_effect = wait
+            return process
+
+        expected_calls = [(spec, role) for spec in specs for role in ("reviewed", "native", "candidate")]
+        archives = pilot.prepare_filetypes()
+        probes = [pilot.AbsoluteFiletypeProbe(operand, archives) for operand in pilot.AbsoluteFiletypeOperand]
+        with (patch.object(pilot, "verify_inputs", return_value={}),
+              patch.object(pilot, "prepare_cases", return_value=probes), patch.object(subprocess, "Popen", launch)):
+            report = pilot.report()
+        self.assertEqual(report["formatVersion"], 8)
+        self.assertEqual(len(calls), len(expected_calls))
+        self.assertTrue(all(not root.exists() for root in calls))
+        for row, (label, suffix, token) in zip(report["cases"], specs, strict=True):
+            self.assertEqual((row["path"], row["case"], row["argv"]), (pilot.FILETYPES, label, ["export", token]))
+            self.assertEqual(row["coverage"], "observational")
+            self.assertEqual(row["archiveSha256"], dict(self.archives, native=self.archives["reviewed"]))
+            self.assertEqual(row["directiveSha256"], dict(self.directives, native=self.directives["reviewed"]))
+            copied = suffix == "somefile"
+            self.assertEqual(row["fixtureCopy"], {"from": "somefile.cue", "to": "somefile"} if copied else None)
+            self.assertEqual(row.get("goldenSha256"), None if copied else self.digest(self.golden))
+            for role, result in row["results"].items():
+                source = "reviewed" if role == "native" else role
+                self.assertEqual(result["sourceRole"], source)
+                members = dict(self.members[source])
+                if copied:
+                    members["somefile"] = members["somefile.cue"]
+                self.assertEqual(row["memberSha256"][role], {name: self.digest(data) for name, data in members.items()})
+                self.assertEqual(result["outcome"], "unsupported" if role == "native" else "pass")
+                self.assertEqual((result["exitCode"], result["stdoutEmpty"]),
+                                 (0, False) if role == "candidate" and not copied else (1, True))
+            self.assertEqual(row["results"]["reviewed"]["diagnostic"],
+                             f'cannot use absolute directory "{token}" as package path\n')
+            self.assertEqual(row["results"]["native"]["diagnostic"],
+                             "cuestacean: input must be an explicit .cue/.json file or - for stdin\n")
+            self.assertEqual(row["results"]["candidate"]["diagnostic"],
+                             "./somefile is a file and not a package directory\n" if copied else "")
+
+    def test_absolute_launcher_rejects_unlisted_operands_and_missing_targets(self):
+        archives = pilot.prepare_filetypes()
+        with patch.object(subprocess, "Popen") as popen:
+            for operand in ("/tmp/somefile", "../somepkg", "${WORK}${/}somefile", "somepkg"):
+                probe = pilot.AbsoluteFiletypeProbe(operand, archives)
+                with self.subTest(operand=operand), self.assertRaisesRegex(ValueError, "unknown absolute"):
+                    pilot.invoke_absolute_filetype("reviewed", probe)
+            for operand, missing in ((pilot.AbsoluteFiletypeOperand.ABSOLUTE_PACKAGE, "somepkg/somefile.cue"),
+                                     (pilot.AbsoluteFiletypeOperand.ABSOLUTE_EXTENSIONLESS, "somefile")):
+                probe = pilot.AbsoluteFiletypeProbe(operand, archives)
+                staged = dict(probe.staged_members("reviewed"))
+                del staged[missing]
+                with (self.subTest(missing=missing), patch.object(pilot.AbsoluteFiletypeProbe, "staged_members",
+                                                                return_value=staged),
+                      self.assertRaisesRegex(ValueError, "must name its staged")):
+                    pilot.invoke_absolute_filetype("reviewed", probe)
+            popen.assert_not_called()
+
+    def test_absolute_launcher_times_out_and_kills_its_process_group(self):
+        probe = pilot.AbsoluteFiletypeProbe(pilot.AbsoluteFiletypeOperand.ABSOLUTE_PACKAGE, pilot.prepare_filetypes())
+        with (patch.object(subprocess, "Popen") as popen, patch.object(pilot.os, "killpg") as kill):
+            process = popen.return_value.__enter__.return_value
+            process.pid = 123
+            process.wait.side_effect = subprocess.TimeoutExpired("cue", 5)
+            _, result = pilot.invoke_absolute_filetype("reviewed", probe)
+        self.assertEqual(result, (None, b"", b""))
+        process.wait.assert_called_once_with(timeout=5)
+        kill.assert_called_once_with(123, pilot.signal.SIGKILL)
+
+    def test_absolute_contract_mismatches_and_failed_controls_are_nonzero(self):
+        archives = pilot.prepare_filetypes()
+        native = (1, b"", b"cuestacean: input must be an explicit .cue/.json file or - for stdin\n")
+        candidate_file = (1, b"", b"./somefile is a file and not a package directory\n")
+        for operand in (pilot.AbsoluteFiletypeOperand.ABSOLUTE_PACKAGE_SLASH,
+                        pilot.AbsoluteFiletypeOperand.ABSOLUTE_EXTENSIONLESS):
+            absolute = "/tmp/probe/work/" + operand.value
+            reviewed = (1, b"", f'cannot use absolute directory "{absolute}" as package path\n'.encode())
+            candidate = candidate_file if operand.after_copy else (0, self.golden, b"")
+            defaults = {"reviewed": reviewed, "native": native, "candidate": candidate}
+            alterations = [
+                ("reviewed", (1, b"", reviewed[2].replace(b"/probe/", b"/other/")), "mismatch"),
+                ("reviewed", (1, b"unexpected\n", reviewed[2]), "mismatch"),
+                ("reviewed", (1, b"", b"no encoding specified for file\n"), "mismatch"),
+                ("native", (1, b"", native[2][:-1]), "mismatch"),
+                ("native", (1, b"", b"cuestacean: no such file or directory\n"), "mismatch"),
+                ("native", (0, self.golden, b""), "mismatch"),
+                ("native", (None, b"", b""), "timeout"),
+                ("native", (-9, b"", b""), "error"),
+                ("native", OSError("setup failed"), "error"),
+                ("candidate", reviewed, "mismatch"),
+            ]
+            if operand.after_copy:
+                alterations += [("candidate", (1, b"", candidate_file[2].replace(b"./somefile", b"somefile")),
+                                 "mismatch"), ("candidate", (1, b"{}\n", candidate_file[2]), "mismatch")]
+            else:
+                alterations += [("reviewed", (1, b"", reviewed[2].replace(b'somepkg/"', b'somepkg"')), "mismatch"),
+                                ("candidate", (0, b'{"a":5}\n', b""), "mismatch"),
+                                ("candidate", (0, self.golden, b"warning\n"), "mismatch")]
+            for role, altered, expected in alterations:
+                def invoke(run_role, _):
+                    result = altered if run_role == role else defaults[run_role]
+                    if isinstance(result, Exception):
+                        raise result
+                    return absolute, result
+
+                probe = pilot.AbsoluteFiletypeProbe(operand, archives)
+                out = io.StringIO()
+                with (self.subTest(operand=operand, role=role, result=altered),
+                      patch.object(pilot, "verify_inputs", return_value={}),
+                      patch.object(pilot, "prepare_cases", return_value=[probe]),
+                      patch.object(pilot, "invoke_absolute_filetype", side_effect=invoke) as process,
+                      patch("sys.argv", ["candidate_pilot.py"]), redirect_stdout(out)):
+                    self.assertEqual(pilot.main(), 1)
+                self.assertNotIn("/tmp/probe", out.getvalue())
+                results = json.loads(out.getvalue())["cases"][0]["results"]
+                self.assertEqual(results[role]["outcome"], expected)
+                self.assertNotIn("diagnostic", results[role])
+                if role != "candidate":
+                    self.assertEqual(results["candidate"]["outcome"], "not-run")
+                    self.assertEqual([call.args[0] for call in process.call_args_list], ["reviewed", "native"])
 
 
 class ResolvePilotTests(unittest.TestCase):
