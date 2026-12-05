@@ -1,4 +1,64 @@
-# #401: Installed CLI parity replay against Go CUE v0.18.0
+# #401: Installed CLI parity against Go CUE v0.18.0
+
+## Opt-in sandbox gate
+
+`cue-v018-candidate-cli-parity` is one explicit flake **package**, not a
+required check or an input to CLI construction. It runs the same installed
+[#526 candidate Cuestacean](upstream-v0.18-candidate-executor.md) twice: first
+with locked Go CUE v0.16.1, then with [fixed v0.18.0](upstream-v0.18-candidate-cli.md).
+Both runs use the [required CLI recipe](../infra/tooling/nix/cli-checks.nix):
+the shell suite, Python parity (including package/linking, unmodified vacation
+and default-order controls), and the unchanged AST atom frontend probe with the
+original schema and atom. The AST atom remains a native rejection control.
+
+The reviewed run uses the original scripts directly. The candidate run uses
+[private copies](../infra/tooling/nix/stage-cli-parity-v018.py) with only the
+exact Go version assertions and the Go module-language expectations changed.
+Every replacement must find its reviewed anchor exactly once. Package export
+and vet still test the same version rows with exact status, output and diagnostic
+assertions, with the candidate-only admission split described below. The
+native ceiling and noncanonical-version rejection are unchanged. No fixture or
+observed output is rewritten. The gate then requires a runtime closure rooted
+at the candidate Cuestacean output and excludes the exact store outputs of
+**both** Go pins. This says nothing about its Go-backed build dependencies.
+
+From the repository root in Bash, with locked inputs already available:
+
+```bash
+flake="path:$(pwd -P)?dir=infra/tooling"
+opts=(--offline --option allow-import-from-derivation false
+      --no-update-lock-file --no-write-lock-file)
+nix eval "${opts[@]}" --raw "$flake#cue-v018-candidate-cli-parity.drvPath"
+printf '\n'
+nix build "${opts[@]}" --dry-run --no-link --no-substitute \
+  --option builders '' --option sandbox true --option sandbox-fallback false \
+  "$flake#cue-v018-candidate-cli-parity"
+```
+
+At base `150277a4341e9eb15620d76d1668d78fdfe3233c` plus this gate on
+`x86_64-linux`, the offline plan listed only
+`8653j040b3pfkkbygxh11ww9cyrl941c-closure-info.drv` and
+`2y4ak1bv4dd60ml9smcr42w30py8m7zk-cue-v018-candidate-cli-parity.drv`.
+The required CLI derivation (`r86yr5fn6f99ncgbkv5zzwjm729h318d-cuestacean-cli-verification.drv`)
+rendered byte-identically. Existing package, app, devshell and check identities
+were unchanged except for the repository-snapshot hygiene checks
+`markdown-links` and `shell-quality`. The lock and production pin are unchanged.
+
+Focused host runs of the rendered recipes exited 0 with completion markers and
+empty stderr. For the candidate recipe the unrealized `closureInfo/store-paths`
+was replaced **only on the host** by the offline recursive store query for the
+candidate CLI. The two candidate-gate lanes emitted identical suite stdout
+apart from the expected language version line. The standalone matrix passed;
+scratch controls rejected missing or duplicated staging anchors, swapped Go
+pins, either Go pin in the closure list, and a missing list or root.
+
+A strict offline sandbox build and separate forced rebuild passed with one
+local job and two cores. Only the gate and its closure manifest needed
+realization. The sandbox ran both Go roles, including the AST atom control,
+and confirmed neither Go CUE pin is retained by the installed CLI. This
+does not promote the pin or qualify the other #401 routes.
+
+## Historical host replay (#529)
 
 Replayed the three runtime routes of [`cuestacean-cli`](../infra/tooling/nix/cli-checks.nix)
 at `593bf1df11107e3bc2ef50463ce4fcfeb93352a8` on `x86_64-linux`. Both
@@ -11,7 +71,7 @@ varied: the locked v0.16.1 executable versus the
 the reviewed executable reports `cue version (devel)` and language v0.16.1,
 and the candidate reports `cue version v0.18.0` and language v0.18.0.
 
-## Results and first mismatches
+### Results and first mismatches
 
 | Route | Reviewed Go with #526 CLI | Candidate Go with #526 CLI |
 | --- | --- | --- |
@@ -49,7 +109,7 @@ check derivation or its separate closure assertion. It does not qualify the
 pin, source/value oracle routes, trace, or corpus. Production tests, pins,
 manifest and baseline were not changed.
 
-## Replay from realized paths only
+### Replay from realized paths only
 
 From the checkout root at the revision above, use Bash on the recorded NixOS
 host (or supply the corresponding host utility `PATH`). The reviewed paths

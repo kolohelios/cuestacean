@@ -138,9 +138,11 @@ are unsupported-use diagnostics, not general reference resolution.
 
 The required package check exercises native admission and the reviewed Go CUE
 v0.16.1 oracle separately. It does not use the
-[packaged Go CUE v0.18.0 candidate](upstream-v0.18-candidate-cli.md). To compare
-all three using already realized artifacts, run from the repository root with
-absolute paths to the respective executables:
+[packaged Go CUE v0.18.0 candidate](upstream-v0.18-candidate-cli.md).
+The [opt-in CLI parity gate](upstream-v0.18-candidate-cli-parity.md#opt-in-sandbox-gate)
+checks the same rows with both Go pins. To run just the matrix using already
+realized artifacts, run from the repository root with absolute paths to the
+respective executables:
 
 ```sh
 python3 -I -B infra/tooling/cli-parity/module_language_check.py \
