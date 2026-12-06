@@ -149,6 +149,21 @@ the required recipes or add an opt-in check for either consumer.
   existing `conflicting values` assertion therefore fails. The candidate
   refusal is not evidence of the same leaf conflict; keep this verifier held.
 
+## Opt-in Core verifier
+
+`cue-v018-candidate-instruction-core-cases` now uses the checked bridge for
+its full forward and reverse exports and the explicit bypass. The shape
+checks, all ten provider gates, recovery and typed controls still use their
+original routes. Both Go pins are excluded from native Core construction;
+the required v0.16.1 derivation is unchanged.
+
+The strict Linux sandbox plan required only this opt-in check. Its evidence
+inventory matches the reviewed check: 113 of 118 files match byte-for-byte,
+including all Rust and closure receipts. Four raw JSON exports agree apart
+from member order. The malformed opcode still reports `cases.text.op`
+conflicting with `unknownCoreOp`; the disjunction diagnostics differ. The
+staged bridge is not copied into the retained evidence tree.
+
 ## Replay receipts
 
 | Check suffix (`native-instruction-…`) | Required `.drv` prefix | Realized reviewed output prefix |
