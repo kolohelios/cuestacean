@@ -8,6 +8,7 @@
   policyVerification,
   fullExecutor,
   jsonExports,
+  extraForbidden ? "",
   legacyCodegenSeed,
   codegenSeed,
   defaultObserver,
@@ -45,7 +46,7 @@ pkgs.runCommand "cuestacean-native-scan-codegen-verification"
       ${codegenSeed} ${codegenSeed.drvPath} \
       ${defaultObserver} ${defaultObserver.drvPath} \
       ${instructionCodegen} ${instructionCodegen.drvPath} \
-      ${defaultTrace} ${defaultTrace.drvPath}; do
+      ${defaultTrace} ${defaultTrace.drvPath}${extraForbidden}; do
       if grep -Fx "$forbidden" ${closure}/store-paths; then
         echo "forbidden native scanner compiler dependency: $forbidden" >&2; exit 1
       fi

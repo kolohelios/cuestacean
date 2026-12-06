@@ -208,7 +208,7 @@
       nativeCorePolicies = pkgs: (coreCodegenFor pkgs).policies;
       nativeCodegenCore = pkgs: (coreCodegenFor pkgs).compiler;
       sourceCodegenTestsFor =
-        pkgs:
+        pkgs: exports:
         import ./nix/source-codegen-tests.nix {
           inherit pkgs scannerFixtures;
           core = nativeCodegenCore pkgs;
@@ -218,9 +218,9 @@
           scanner = nativeScanCodegen pkgs;
           scannerSources = nativeScannerSources pkgs;
           scannerPolicies = nativeScannerPolicies pkgs;
-          jsonExports = jsonExports pkgs;
+          jsonExports = exports;
         };
-      nativeCoreTests = pkgs: (sourceCodegenTestsFor pkgs).coreTests;
+      nativeCoreTests = pkgs: (sourceCodegenTestsFor pkgs (jsonExports pkgs)).coreTests;
       scannerCodegenFor =
         pkgs:
         import ./nix/scanner-codegen.nix {
@@ -232,19 +232,39 @@
       nativeScannerSources = pkgs: (scannerCodegenFor pkgs).sources;
       nativeScannerPolicies = pkgs: (scannerCodegenFor pkgs).policies;
       nativeScanCodegen = pkgs: (scannerCodegenFor pkgs).compiler;
-      nativeScannerTests = pkgs: (sourceCodegenTestsFor pkgs).scannerTests;
+      # Only verifier inputs vary; the native constructors stay fixed.
+      compilerVerifierInputs =
+        pkgs: candidate:
+        let
+          reviewed = jsonExports pkgs;
+          vendor = pkgs.cue.goModules;
+          candidateCue = if candidate == null then null else candidate.cue;
+          oracle = import ./nix/verifier-cue.nix { inherit pkgs candidateCue; };
+        in
+        {
+          inherit candidateCue;
+          jsonExports = if candidate == null then reviewed else candidate.exports;
+          extraForbidden =
+            if candidate == null then
+              ""
+            else
+              " ${reviewed} ${reviewed.drvPath} ${vendor} ${vendor.drvPath}${oracle.extraForbidden}";
+        };
       nativeScannerVerification =
-        pkgs:
+        pkgs: candidate:
+        let
+          inputs = compilerVerifierInputs pkgs candidate;
+        in
         import ./nix/scanner-codegen-check.nix {
           inherit pkgs scannerNames;
+          inherit (inputs) jsonExports extraForbidden;
           bootstrapRoot = ../../bootstrap;
           scanner = nativeScanCodegen pkgs;
           sources = nativeScannerSources pkgs;
           policies = nativeScannerPolicies pkgs;
-          featureTests = nativeScannerTests pkgs;
-          policyVerification = nativeScanLoweringPolicyVerification pkgs null;
+          featureTests = (sourceCodegenTestsFor pkgs inputs.jsonExports).scannerTests;
+          policyVerification = nativeScanLoweringPolicyVerification pkgs inputs.candidateCue;
           fullExecutor = executor pkgs;
-          jsonExports = jsonExports pkgs;
           legacyCodegenSeed = legacyCodegenSeed pkgs;
           codegenSeed = codegenSeed pkgs;
           defaultObserver = defaultObserver pkgs;
@@ -277,16 +297,19 @@
           validateTool = ''test -r "$tool" && test -x "$tool"'';
         };
       nativeUnifierVerification =
-        pkgs:
+        pkgs: candidate:
+        let
+          inputs = compilerVerifierInputs pkgs candidate;
+        in
         import ./nix/unifier-codegen-check.nix {
           inherit pkgs unifyNames;
+          inherit (inputs) jsonExports extraForbidden;
           unifier = nativeUnifyCodegen pkgs;
           sources = nativeUnifierSources pkgs;
           policies = nativeUnifierPolicies pkgs;
           featureTests = nativeUnifierTests pkgs;
-          policyVerification = nativeUnifyLoweringPolicyVerification pkgs null;
+          policyVerification = nativeUnifyLoweringPolicyVerification pkgs inputs.candidateCue;
           fullExecutor = executor pkgs;
-          jsonExports = jsonExports pkgs;
           legacyCodegenSeed = legacyCodegenSeed pkgs;
           codegenSeed = codegenSeed pkgs;
           defaultObserver = defaultObserver pkgs;
@@ -321,7 +344,10 @@
           validateTool = ''test -f "$tool" && test -r "$tool" && test -x "$tool"'';
         };
       nativePrattVerification =
-        pkgs:
+        pkgs: candidate:
+        let
+          inputs = compilerVerifierInputs pkgs candidate;
+        in
         import ./nix/pratt-codegen-check.nix {
           inherit
             pkgs
@@ -329,13 +355,13 @@
             filePrattNames
             vetPrattNames
             ;
+          inherit (inputs) jsonExports extraForbidden;
           pratt = nativePrattCodegen pkgs;
           sources = nativePrattSources pkgs;
           policies = nativePrattPolicies pkgs;
           featureTests = nativePrattTests pkgs;
-          policyVerification = nativePrattLoweringPolicyVerification pkgs null;
+          policyVerification = nativePrattLoweringPolicyVerification pkgs inputs.candidateCue;
           fullExecutor = executor pkgs;
-          jsonExports = jsonExports pkgs;
           legacyCodegenSeed = legacyCodegenSeed pkgs;
           codegenSeed = codegenSeed pkgs;
           defaultObserver = defaultObserver pkgs;
@@ -1329,6 +1355,18 @@
             stringMeet = true;
             instructionMeet = true;
           };
+          cue-v018-candidate-scan-codegen = nativeScannerVerification pkgs {
+            cue = cue-v018-candidate;
+            exports = cue-v018-candidate-exports-instruction-meet;
+          };
+          cue-v018-candidate-unify-codegen = nativeUnifierVerification pkgs {
+            cue = cue-v018-candidate;
+            exports = cue-v018-candidate-exports-instruction-meet;
+          };
+          cue-v018-candidate-pratt-codegen = nativePrattVerification pkgs {
+            cue = cue-v018-candidate;
+            exports = cue-v018-candidate-exports-instruction-meet;
+          };
           # Only the complete #523 bundle replaces the reviewed regeneration input.
           cue-v018-candidate-executor = makeExecutor pkgs cue-v018-candidate-exports-instruction-meet;
           cue-v018-candidate-executor-check-oracle = import ./nix/executor-check-oracle.nix {
@@ -1526,9 +1564,9 @@
           native-pratt-lowering-policy = nativePrattLoweringPolicyVerification pkgs null;
           native-pratt-profile-policies = prattProfileCheck pkgs { };
           native-codegen-core = nativeCoreVerification pkgs;
-          native-scan-codegen = nativeScannerVerification pkgs;
-          native-unify-codegen = nativeUnifierVerification pkgs;
-          native-pratt-codegen = nativePrattVerification pkgs;
+          native-scan-codegen = nativeScannerVerification pkgs null;
+          native-unify-codegen = nativeUnifierVerification pkgs null;
+          native-pratt-codegen = nativePrattVerification pkgs null;
           native-instruction-codegen = nativeInstructionVerification pkgs;
           bootstrap-codegen = makeCodegenCheck pkgs (executor pkgs) (jsonExports pkgs);
           bootstrap-source = import ./nix/bootstrap-source-check.nix {

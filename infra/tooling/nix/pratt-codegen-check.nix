@@ -11,6 +11,7 @@
   policyVerification,
   fullExecutor,
   jsonExports,
+  extraForbidden ? "",
   legacyCodegenSeed,
   codegenSeed,
   defaultObserver,
@@ -58,7 +59,7 @@ pkgs.runCommand "cuestacean-native-pratt-codegen-verification"
         ${codegenSeed} ${codegenSeed.drvPath} \
         ${defaultObserver} ${defaultObserver.drvPath} \
         ${instructionCodegen} ${instructionCodegen.drvPath} \
-        ${defaultTrace} ${defaultTrace.drvPath}; do
+        ${defaultTrace} ${defaultTrace.drvPath}${extraForbidden}; do
         if grep -Fx "$forbidden" "$paths"; then
           echo "forbidden native Pratt construction dependency: $forbidden" >&2; exit 1
         fi
