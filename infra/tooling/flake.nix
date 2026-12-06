@@ -118,6 +118,17 @@
           bootstrapRoot = ../../bootstrap;
           exporter = specExporter pkgs;
         };
+      delimiterScannerRoundTrip =
+        pkgs: candidateCue:
+        import ./nix/delimiter-scanner-check.nix {
+          inherit pkgs candidateCue;
+          bootstrapRoot = ../../bootstrap;
+          probe = (specExporterFor pkgs).delimiterProbe;
+          programs = delimiterPrograms pkgs;
+          exporter = specExporter pkgs;
+          scanner = nativeScanCodegen pkgs;
+          harness = ./delimiter-scanner-round-trip.rs;
+        };
       makeJsonExports =
         pkgs: goCue:
         {
@@ -1267,6 +1278,7 @@
           default = executor pkgs;
           cuestacean = cli pkgs;
           cue-v018-candidate = import ./nix/cue-v018-candidate.nix { inherit pkgs; };
+          cue-v018-candidate-delimiter-scanner-round-trip = delimiterScannerRoundTrip pkgs cue-v018-candidate;
           cue-v018-candidate-observer = import ./nix/cue-v018-candidate-observer.nix {
             inherit pkgs;
             candidate = cue-v018-candidate;
@@ -1428,15 +1440,7 @@
             suite = ./slice-lower-provider.bats;
           };
           native-spec-tests = specTests pkgs;
-          delimiter-scanner-round-trip = import ./nix/delimiter-scanner-check.nix {
-            inherit pkgs;
-            bootstrapRoot = ../../bootstrap;
-            probe = (specExporterFor pkgs).delimiterProbe;
-            programs = delimiterPrograms pkgs;
-            exporter = specExporter pkgs;
-            scanner = nativeScanCodegen pkgs;
-            harness = ./delimiter-scanner-round-trip.rs;
-          };
+          delimiter-scanner-round-trip = delimiterScannerRoundTrip pkgs null;
           default-observer = defaultObserverVerification pkgs;
           native-spec-closure = nativeVerification pkgs;
           native-builder-family = nativeBuilderVerification pkgs;
