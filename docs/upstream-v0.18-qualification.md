@@ -34,8 +34,11 @@ matched. The committed required baseline SHA-256 remained
 These receipt checks did not execute the candidate builders again;
 build and rebuild evidence is in the individual notes.
 
-Before promotion, settle the exact candidate adapter and baseline dispositions
-(including `resolve/023`), and qualify or explicitly isolate the trace consumer
+The [promotion review](upstream-v0.18-promotion-review.md) groups the 41
+exporter failures by required follow-up and distinguishes keeping the pin
+from a separately approved transitional isolation. Before promotion, settle
+the exact candidate adapter and baseline dispositions (including
+`resolve/023`), and qualify or explicitly isolate the trace consumer
 with named provenance and a follow-up. Then validate the final paired source,
 oracle, and runner in sandbox on the proposed tree, run full preflight,
 recheck closure exclusions, and require green `main` validation and reporting.
