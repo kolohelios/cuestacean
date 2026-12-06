@@ -1429,6 +1429,11 @@
           cue-v018-candidate-instruction-operand-cases = nativeInstructionOperandCasesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-right-field = nativeInstructionRightFieldVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-right-operand = nativeInstructionRightOperandVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-r-backfill-replay = import ./nix/instruction-r-backfill-replay.nix {
+            inherit pkgs;
+            candidateCue = cue-v018-candidate;
+            bootstrapRoot = ../../bootstrap;
+          };
           cue-v018-candidate-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-tables = nativePrattTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-owner-phase-replay = import ./nix/pratt-owner-phase-replay.nix {
