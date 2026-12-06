@@ -986,10 +986,11 @@
         };
       nativeInstructionRightField = pkgs: (instructionRightField pkgs).artifact;
       nativeInstructionRightFieldVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/instruction-right-field-check.nix {
           inherit
             pkgs
+            candidateCue
             instructionCoreConsumer
             instructionRuntimeConsumer
             instructionRuntimeConsumerProbe
@@ -1055,10 +1056,11 @@
       instructionOperandCaseSources = pkgs: (instructionOperandCases pkgs).sources;
       nativeInstructionOperandCases = pkgs: (instructionOperandCases pkgs).artifact;
       nativeInstructionOperandCasesVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/instruction-operand-cases-check.nix {
           inherit
             pkgs
+            candidateCue
             instructionCoreConsumer
             instructionRuntimeConsumer
             instructionGroupConsumerProbe
@@ -1332,6 +1334,8 @@
           cue-v018-candidate-instruction-module = nativeInstructionModuleVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-module-controls = nativeInstructionModuleControlsVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-module-text = nativeInstructionModuleTextVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-operand-cases = nativeInstructionOperandCasesVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-right-field = nativeInstructionRightFieldVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-tables = nativePrattTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-lowering-policy = nativePrattLoweringPolicyVerification pkgs cue-v018-candidate;
@@ -1475,9 +1479,9 @@
           native-unify-lowering-policy = nativeUnifyLoweringPolicyVerification pkgs null;
           native-scan-lowering-policy = nativeScanLoweringPolicyVerification pkgs null;
           native-instruction-core-cases = nativeInstructionCoreCasesVerification pkgs null;
-          native-instruction-right-field = nativeInstructionRightFieldVerification pkgs;
+          native-instruction-right-field = nativeInstructionRightFieldVerification pkgs null;
           native-instruction-right-operand = nativeInstructionRightOperandVerification pkgs;
-          native-instruction-operand-cases = nativeInstructionOperandCasesVerification pkgs;
+          native-instruction-operand-cases = nativeInstructionOperandCasesVerification pkgs null;
           native-instruction-binary-runtime = nativeInstructionBinaryRuntimeVerification pkgs null;
           native-instruction-binary-tables = nativeInstructionBinaryTablesVerification pkgs null;
           native-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs null;

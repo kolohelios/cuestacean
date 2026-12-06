@@ -1,4 +1,8 @@
 # Isolated right-field rejection, bypass witness, and typed compiler boundary.
+{ candidate }:
+let
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 ''
   # Missing provider/field: eval succeeds in isolation, export is EMPTY.
   printf '%s\n' 'package bootstrap' '#InstructionRightField: {}' > missing.cue
@@ -13,7 +17,7 @@
   core_gate
   binary_gate
   module_gate "$text" "$first" "$step"
-  cue export "$module" "$schema" "$bridge" "$core" "$operand" "$group" "$runtime" "$text" "$unary" "$first" "$step" binary-placed.cue canonical/all/context.cue | json > bypass-all-left.json
+  ${fullInstruction} export "$module" "$schema" "$bridge" "$core" "$operand" "$group" "$runtime" "$text" "$unary" "$first" "$step" binary-placed.cue canonical/all/context.cue | json > bypass-all-left.json
   cmp bypass-all-left.json canonical/all/raw-forward.json
   # Exercise the ACTUAL policy wrapper under both if and ||, including
   # the context that could conceal a missing input without isolation.

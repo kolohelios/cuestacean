@@ -8,6 +8,15 @@ Right DATA import, and all ten original provider gates. This is a host
 diagnostic proof, not a replacement recipe, compatibility qualification,
 or change to the required verifier or pin.
 
+The opt-in `cue-v018-candidate-instruction-right-field` verifier now uses
+this projection for that assertion only. It requires status 1, empty stdout,
+a completed provider-gate marker, and the exact leaf-conflict heading. The
+ordinary closed bridge remains in use for the other full exports. Both pins'
+construction dependency exclusions and the original required verifier are
+preserved. In sandbox, 450 of 460 artifacts matched byte-for-byte, including
+all Rust. Five CUE imports had equal re-exported values, three JSON files
+changed member order, and two Go diagnostic receipts differed.
+
 ## What was masked
 
 The [verifier survey](upstream-v0.18-instruction-verifier-survey.md#closed-bridge-feasibility-core-and-right)

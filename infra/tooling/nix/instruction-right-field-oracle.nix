@@ -1,15 +1,35 @@
 # Verifier-only right-field export routes and isolated provider gates.
 {
+  pkgs,
   bootstrapRoot,
   rightFieldSources,
   instructionCoreConsumer,
   instructionRuntimeConsumer,
+  candidate,
+  leftTwice,
 }:
+let
+  stage = pkgs.lib.optionalString candidate (
+    pkgs.lib.removeSuffix "\n" (import ./instruction-verifier-oracle.nix { inherit pkgs; })
+    + "\n"
+    + (import ./instruction-right-field-conflict.nix { inherit pkgs; })
+    + "stage_instruction_bridge\n"
+  );
+  selectBridge = pkgs.lib.optionalString candidate ''
+    # Only the selected-DATA conflict with the original fixture gets the
+    # local-list projection. It is chosen after the unmodified provider gates.
+    if test "$right" = selected.cue && test "$context" = ${leftTwice}; then
+      stage_right_conflict_bridge "$staged_bridge" "$context"
+      local staged_bridge="$PWD/instruction-right-field-conflict.cue"
+    fi
+  '';
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 ''
   cp ${rightFieldSources}/*.cue .
   schema=${bootstrapRoot + "/schema.cue"}
   bridge=${bootstrapRoot + "/lowering-fragments.cue"}
-  unary=${bootstrapRoot + "/instruction-unary-tables.cue"}
+  ${stage}unary=${bootstrapRoot + "/instruction-unary-tables.cue"}
   text=${bootstrapRoot + "/instruction-module-text.cue"}
   first=${bootstrapRoot + "/instruction-module-first.cue"}
   step=${bootstrapRoot + "/instruction-module-step.cue"}
@@ -42,12 +62,12 @@
     binary_gate || return
     runtime_gate binary-placed.cue || return
     module_gate "$text" "$first" "$step" || return
-    touch full-export-started
+    ${selectBridge}touch full-export-started${pkgs.lib.optionalString candidate " || exit 125"}
     inputs=("$module" "$schema" "$bridge" "$core" "$operand" "$group" "$runtime" "''${rightInputs[@]}" binary-placed.cue "$unary" "$text" "$first" "$step" "$context")
     if test "$order" = reverse; then
-      cue export "$module" "$context" "$step" "$first" "$text" "$unary" binary-placed.cue "$runtime" "$group" "$operand" "''${rightInputs[@]}" "$core" "$bridge" "$schema"
+      ${fullInstruction} export "$module" "$context" "$step" "$first" "$text" "$unary" binary-placed.cue "$runtime" "$group" "$operand" "''${rightInputs[@]}" "$core" "$bridge" "$schema"
     else
-      cue export "''${inputs[@]}"
+      ${fullInstruction} export "''${inputs[@]}"
     fi
   }
 ''

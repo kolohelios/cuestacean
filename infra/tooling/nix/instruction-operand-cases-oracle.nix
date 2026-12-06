@@ -1,5 +1,7 @@
 # Verification-only operand-case inputs and fail-stop Go export gates.
 {
+  pkgs,
+  candidate,
   bootstrapRoot,
   groupSources,
   operandSources,
@@ -7,11 +9,18 @@
   instructionCoreConsumer,
   instructionRuntimeConsumer,
 }:
+let
+  stage = pkgs.lib.optionalString candidate (
+    pkgs.lib.removeSuffix "\n" (import ./instruction-verifier-oracle.nix { inherit pkgs; })
+    + "\nstage_instruction_bridge\n"
+  );
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 {
   setup = ''
     schema=${bootstrapRoot + "/schema.cue"}
     bridge=${bootstrapRoot + "/lowering-fragments.cue"}
-    groupRoot=${groupSources}/instruction-operand-cases-export.cue
+    ${stage}groupRoot=${groupSources}/instruction-operand-cases-export.cue
     operandRoot=${operandSources}/instruction-right-operand-export.cue
     rightRoot=${bootstrapRoot + "/instruction-right-field-export.cue"}
     ${instructionCoreConsumer}
@@ -41,7 +50,7 @@
         reversed=(); for input in "''${inputs[@]}"; do reversed=("$input" "''${reversed[@]}"); done
         inputs=("''${reversed[@]}")
       fi
-      cue export "''${inputs[@]}"
+      ${fullInstruction} export "''${inputs[@]}"
     }
   '';
 }

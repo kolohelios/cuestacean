@@ -16,8 +16,12 @@ provider gates had already run. This is separate from the
 The staged Operand Cases run preserves the complete native-vs-Go Group
 materialization, the accepted raw and placed routes in both orders, the
 scope and phase controls, and the original Rust and error checks. Only the
-final `policy` export uses the staged bridge. This is host evidence; no
-sandbox gate has been added.
+final `policy` export uses the staged bridge. The opt-in
+`cue-v018-candidate-instruction-operand-cases` now runs these same checks in
+sandbox, excluding both Go pins and their sources from construction. Of
+147 retained files, 134 are byte-identical. Nine CUE imports re-export to
+the same values, two raw JSON files differ only in member order, and two Go
+diagnostic receipts differ. Rust and closure receipts are byte-identical.
 
 In Right Operand, the checked bridge clears the first accepted-route failure.
 All of that recipe's earlier accepted raw/placed mutation comparisons run,
@@ -28,7 +32,10 @@ now pointing at `old-bridge.cue:35:27`. The checked current bridge was not
 substituted into that lane. Changing the comparator to use the current route
 on both sides would lose the historical control; a verifier must preserve
 that independent legacy operand tuple or document a separately reviewed
-migration.
+migration. A [later host proof](upstream-v0.18-instruction-right-operand-legacy.md)
+closes the reconstructed legacy bridge and preserves the measured comparison
+without substituting the current owners. Its admission differences are
+explicit; the legacy verifier is still unchanged.
 
 ## Replay method
 
