@@ -19,10 +19,21 @@
   instructionRuntimeConsumer,
   instructionGroupConsumerProbe,
   instructionRuntimeConsumerProbe,
+  candidateCue ? null,
 }:
 let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  candidate = candidateCue != null;
+  name =
+    if candidate then
+      "cue-v018-candidate-instruction-operand-cases"
+    else
+      "cuestacean-native-instruction-operand-cases-verification";
+  forbiddenSourceDrvs = if candidate then extraForbidden else " ${pkgs.cue.src.drvPath}";
   oracleRoutes = import ./instruction-operand-cases-oracle.nix {
     inherit
+      pkgs
+      candidate
       bootstrapRoot
       operandSources
       binaryTables
@@ -32,9 +43,9 @@ let
     groupSources = group.sources;
   };
 in
-pkgs.runCommand "cuestacean-native-instruction-operand-cases-verification" { } ''
+pkgs.runCommand name { } ''
   set -euo pipefail
-  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
+  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${forbiddenSourceDrvs} \
     ${bootstrapRoot + "/schema.cue"} ${jsonExports} ${jsonExports.drvPath} \
     ${executor} ${executor.drvPath} \
     ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -51,7 +62,7 @@ pkgs.runCommand "cuestacean-native-instruction-operand-cases-verification" { } '
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export
-  oracle=${pkgs.cue}/bin/cue
+  oracle=${goCue}/bin/cue
   compiler=${executor}/bin/bootstrap-codegen
   driver=${nativeCodegenCore}/bin/bootstrap-lower-codegen
   jq=${pkgs.jq}/bin/jq
@@ -87,7 +98,7 @@ pkgs.runCommand "cuestacean-native-instruction-operand-cases-verification" { } '
   consume_core() { policy forward; }
   ${instructionRuntimeConsumerProbe}
   ${pkgs.lib.removeSuffix "\n" (import ./instruction-operand-cases-rejection-checks.nix)}
-  cp -R . "$out/evidence"
+  ${pkgs.lib.optionalString candidate "rm \"$staged_bridge\"\n"}cp -R . "$out/evidence"
   rm -rf "$out/evidence/home"
   cp ${group.buildClosure}/store-paths "$out/native-build-paths"
   cp ${group.buildClosure}/registration "$out/native-build-registration"

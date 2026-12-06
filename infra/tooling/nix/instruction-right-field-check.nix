@@ -19,10 +19,44 @@
   instructionRuntimeConsumerProbe,
   instructionOperandConsumerProbe,
   loweringNames,
+  candidateCue ? null,
 }:
-pkgs.runCommand "cuestacean-native-instruction-right-field-verification" { } ''
+let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  candidate = candidateCue != null;
+  name =
+    if candidate then
+      "cue-v018-candidate-instruction-right-field"
+    else
+      "cuestacean-native-instruction-right-field-verification";
+  # The candidate denylist already includes the reviewed source drv.
+  forbiddenSourceDrvs = if candidate then extraForbidden else " ${pkgs.cue.src.drvPath}";
+  leftTwice = bootstrapRoot + "/tests/valid/lowering-left-twice.cue";
+  conflictCheck =
+    if candidate then
+      ''
+        rm -f full-export-started
+        status=0
+        policy selected.cue ${leftTwice} forward > selected-conflict.json 2> selected-conflict.err || status=$?
+        test "$status" -eq 1 && test -f full-export-started && test ! -s selected-conflict.json || exit 1
+        IFS= read -r heading < selected-conflict.err
+        test "$heading" = 'cases.sum.args.1.value.value.field: conflicting values "right" and "left":'
+        printf '%s\n' "$heading"
+        rm instruction-right-field-conflict.cue
+      ''
+    else
+      ''
+        if policy selected.cue ${leftTwice} forward > selected-conflict.json 2> selected-conflict.err; then exit 1; fi
+        test ! -s selected-conflict.json && test -s selected-conflict.err
+        grep -F 'conflicting values' selected-conflict.err
+      '';
+  discardStagedBridge = pkgs.lib.optionalString candidate ''
+    rm "$staged_bridge"
+  '';
+in
+pkgs.runCommand name { } ''
   set -euo pipefail
-  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
+  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${forbiddenSourceDrvs} \
     ${jsonExports} ${jsonExports.drvPath} \
     ${executor} ${executor.drvPath} \
     ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -39,7 +73,7 @@ pkgs.runCommand "cuestacean-native-instruction-right-field-verification" { } ''
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export
-  oracle=${pkgs.cue}/bin/cue
+  oracle=${goCue}/bin/cue
   codegen=${executor}/bin/bootstrap-codegen
   driver=${nativeCodegenCore}/bin/bootstrap-lower-codegen
   jq=${pkgs.jq}/bin/jq
@@ -58,7 +92,12 @@ pkgs.runCommand "cuestacean-native-instruction-right-field-verification" { } ''
   ${pkgs.lib.removeSuffix "\n" (
     import ./instruction-right-field-oracle.nix {
       inherit instructionCoreConsumer instructionRuntimeConsumer;
-      inherit bootstrapRoot;
+      inherit
+        pkgs
+        bootstrapRoot
+        candidate
+        leftTwice
+        ;
       rightFieldSources = rightField.sources;
     }
   )}
@@ -90,7 +129,9 @@ pkgs.runCommand "cuestacean-native-instruction-right-field-verification" { } ''
   cmp arbitrary.json arbitrary-reversed.json
   ${pkgs.lib.removeSuffix "\n" (import ./instruction-right-field-expectations.nix)}
   ${pkgs.lib.removeSuffix "\n" (import ./instruction-right-field-mutations.nix)}
-  ${pkgs.lib.removeSuffix "\n" (import ./instruction-right-field-rejection-checks.nix)}
+  ${pkgs.lib.removeSuffix "\n" (
+    import ./instruction-right-field-rejection-checks.nix { inherit candidate; }
+  )}
   for control in left-twice reverse; do
     context=${bootstrapRoot + "/tests/valid"}/lowering-"$control.cue"
     cp "$context" "$control-context.cue"
@@ -101,11 +142,7 @@ pkgs.runCommand "cuestacean-native-instruction-right-field-verification" { } ''
     generate ${jsonExports}/evaluation.json "$control.json" > "evaluation-$control.rs"
     cmp "evaluation-$control.rs" ${bootstrapRoot + "/generated"}/evaluation-"$control.rs"
   done
-  if policy selected.cue ${
-    bootstrapRoot + "/tests/valid/lowering-left-twice.cue"
-  } forward > selected-conflict.json 2> selected-conflict.err; then exit 1; fi
-  test ! -s selected-conflict.json && test -s selected-conflict.err
-  grep -F 'conflicting values' selected-conflict.err
+  ${pkgs.lib.removeSuffix "\n" conflictCheck}
   # Both mixed cursor contexts retain the existing output exactly.
   for state in last-next first-previous; do
     case "$state" in last-next) initial=lastRule; advance=nextRule ;; first-previous) initial=firstRule; advance=previousRule ;; esac
@@ -127,7 +164,7 @@ pkgs.runCommand "cuestacean-native-instruction-right-field-verification" { } ''
     env -i HOME="$PWD/home" PATH=/nonexistent "$driver" ${jsonExports}/"$policyName.json" | format > "$name.rs"
     cmp "$name.rs" ${bootstrapRoot + "/generated"}/"$name.rs"
   done
-  cp -R . "$out/evidence"
+  ${discardStagedBridge}cp -R . "$out/evidence"
   rm -rf "$out/evidence/home"
   cp ${rightField.buildClosure}/store-paths "$out/native-build-paths"
   cp ${rightField.buildClosure}/registration "$out/native-build-registration"
