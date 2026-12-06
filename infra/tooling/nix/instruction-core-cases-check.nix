@@ -19,10 +19,26 @@
   instructionRuntimeConsumerProbe,
   overrideFixtures,
   loweringNames,
+  candidateCue ? null,
 }:
-pkgs.runCommand "cuestacean-native-instruction-core-cases-verification" { } ''
+let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  candidate = candidateCue != null;
+  name =
+    if candidate then
+      "cue-v018-candidate-instruction-core-cases"
+    else
+      "cuestacean-native-instruction-core-cases-verification";
+  # For the candidate, extraForbidden already includes the reviewed source drv.
+  forbiddenSourceDrvs = if candidate then extraForbidden else " ${pkgs.cue.src.drvPath}";
+  discardStagedBridge = pkgs.lib.optionalString candidate ''
+    # The projected bridge is verifier setup, not part of the evidence tree.
+    rm "$staged_bridge"
+  '';
+in
+pkgs.runCommand name { } ''
   set -euo pipefail
-  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
+  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${forbiddenSourceDrvs} \
     ${jsonExports} ${jsonExports.drvPath} \
     ${executor} ${executor.drvPath} \
     ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -39,7 +55,7 @@ pkgs.runCommand "cuestacean-native-instruction-core-cases-verification" { } ''
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export
-  oracle=${pkgs.cue}/bin/cue
+  oracle=${goCue}/bin/cue
   codegen=${executor}/bin/bootstrap-codegen
   driver=${nativeCodegenCore}/bin/bootstrap-lower-codegen
   jq=${pkgs.jq}/bin/jq
@@ -68,7 +84,7 @@ pkgs.runCommand "cuestacean-native-instruction-core-cases-verification" { } ''
   ${instructionOperandConsumerProbe}
   # Genuine verification-only bypass: the full schema supplies the absent opcode.
   ${pkgs.lib.removeSuffix "\n" (
-    import ./instruction-core-cases-controls.nix { inherit overrideFixtures jsonExports; }
+    import ./instruction-core-cases-controls.nix { inherit candidate overrideFixtures jsonExports; }
   )}
   for control in lowering lowering-left-twice lowering-reverse; do
     generate ${jsonExports}/evaluation.json "$control-native-forward.json" > "$control.rs"
@@ -80,7 +96,7 @@ pkgs.runCommand "cuestacean-native-instruction-core-cases-verification" { } ''
     env -i HOME="$PWD/home" PATH=/nonexistent "$driver" ${jsonExports}/"$policyName.json" | format > "$name-driver.rs"
     cmp "$name-driver.rs" ${bootstrapRoot + "/generated"}/"$name.rs"
   done
-  cp -R . "$out/evidence"
+  ${discardStagedBridge}cp -R . "$out/evidence"
   rm -rf "$out/evidence/home"
   cp ${coreCases.buildClosure}/store-paths "$out/native-build-paths"
   cp ${coreCases.buildClosure}/registration "$out/native-build-registration"

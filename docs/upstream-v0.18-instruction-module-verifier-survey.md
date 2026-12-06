@@ -1,0 +1,52 @@
+# #401: Instruction Module verifier survey
+
+On `2c6b2a8d064b40942e71531033edf88a3f2d85fe` (Linux x86-64), the three
+required Module verifiers pass on the reviewed v0.16.1 pin. Swapping only
+the live Go executable to the fixed v0.18.0 candidate leaves all isolated
+provider gates green, then fails the first full export at
+`#InstructionLowering.aliases.length: field not allowed:` in each verifier.
+These are host replays of rendered recipes, not changes to required checks.
+
+| Check | Reviewed derivation prefix | v0.18.0 with closed bridge |
+| --- | --- | --- |
+| `native-instruction-module-text` | `a0j1xcmvlxry` | Full recipe passed. |
+| `native-instruction-module-controls` | `c7bq7wv5l60y` | Full recipe passed. |
+| `native-instruction-module` | `ri98ylm5mqw5` | Canonical export and normalized comparison passed; exact argv assertion failed. |
+
+The Text and Controls output trees matched their respective reviewed runs
+byte-for-byte. Their whole-policy export and eval use the staged bridge, but
+isolated gates retain the original bridge. The original complete outputs,
+raw and placed providers, mutations, both-order comparisons, missing-provider
+controls, and Rust comparisons stay in the recipes.
+
+Full Module has two store paths for identical original bridge bytes. With
+only the ordinary bridge routed through the adapter, the zero-argument
+canonical consumer stopped before Go with status 125 at the adapter's
+single-operand guard. Recognizing that route's exact bridge path locally
+then passed the canonical comparison to the reviewed published policy. The
+argv assertion stopped on precisely one expected change: the final export
+used the staged bridge instead of the canonical bridge. All ten gate calls
+and the rest of the final export arguments remained identical. No assertion
+was updated and no later result is inferred. A future candidate gate must
+retain the independent complete argv expectation, explicitly naming the
+staged operand on the full evaluation call only.
+
+## Replay method
+
+Use the [paired survey procedure](upstream-v0.18-instruction-verifier-survey.md#reproduction-with-realized-inputs)
+on the base above for `native-instruction-module{,-text,-controls}`. The
+fixed pins, isolated tooling, native inputs, and reviewed bundle are the
+same. For the staged lane, load
+[`instruction-verifier-oracle.nix`](../infra/tooling/nix/instruction-verifier-oracle.nix)
+after the rendered `bridge=` assignment and call `stage_instruction_bridge`.
+For Text and Controls, route only the final export in `binary_export` and
+whole-policy eval calls through `full_instruction`. For full Module, route
+the full exports in `policy` and `export_instruction`, the explicit backfill
+export and the whole-policy omission export/eval controls. Within
+`export_instruction`, use the exact (byte-verified) bridge path from its
+`inputs` array as the local `bridge`; leave `expected-arguments` unchanged.
+
+Each run began in a fresh physical root with a separate home, an empty
+inherited tool environment, Nix daemon access disabled for the recipe, and
+Linux network isolation. The original packages and required verifiers are
+unchanged. No Module sandbox gate was added by this survey.

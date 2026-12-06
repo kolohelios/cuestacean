@@ -1,15 +1,24 @@
 # Verifier-only Go route and provider gates for the instruction core cases.
 {
+  pkgs,
+  candidate,
   bootstrapRoot,
   coreSources,
   instructionCoreConsumer,
   instructionOperandConsumer,
 }:
+let
+  stage = pkgs.lib.optionalString candidate (
+    pkgs.lib.removeSuffix "\n" (import ./instruction-verifier-oracle.nix { inherit pkgs; })
+    + "\nstage_instruction_bridge\n"
+  );
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 ''
   cp ${coreSources}/*.cue .
   schema=${bootstrapRoot + "/schema.cue"}
   bridge=${bootstrapRoot + "/lowering-fragments.cue"}
-  selector=${bootstrapRoot + "/lowering.cue"}
+  ${stage}selector=${bootstrapRoot + "/lowering.cue"}
   right=${bootstrapRoot + "/instruction-right-field.cue"}
   unary=${bootstrapRoot + "/instruction-unary-tables.cue"}
   text=${bootstrapRoot + "/instruction-module-text.cue"}
@@ -31,9 +40,9 @@
     module_gate "$text" "$first" "$step" || return
     touch full-export-started
     if test "$2" = reverse; then
-      cue export "$module" "$1" "$step" "$first" "$text" "$unary" binary-placed.cue "$runtime" "$group" "$operand" "$right" "$core" "$bridge" "$schema"
+      ${fullInstruction} export "$module" "$1" "$step" "$first" "$text" "$unary" binary-placed.cue "$runtime" "$group" "$operand" "$right" "$core" "$bridge" "$schema"
     else
-      cue export "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" binary-placed.cue "$unary" "$text" "$first" "$step" "$1"
+      ${fullInstruction} export "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" binary-placed.cue "$unary" "$text" "$first" "$step" "$1"
     fi
   }
 ''

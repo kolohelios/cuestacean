@@ -1,5 +1,12 @@
 # Verifier-only raw contexts, gate bypass, and independently predicted Rust.
-{ overrideFixtures, jsonExports }:
+{
+  candidate,
+  overrideFixtures,
+  jsonExports,
+}:
+let
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 ''
   query 'del(.cases.text.op)' expected.json > missing-op.json
   no_shape missing-op.json
@@ -7,7 +14,7 @@
   binary_gate
   runtime_gate binary-placed.cue
   module_gate "$text" "$first" "$step"
-  cue export "$module" "$schema" "$bridge" missing-op.json "$right" "$operand" "$group" "$runtime" binary-placed.cue "$unary" "$text" "$first" "$step" "$selector" > bypass.json
+  ${fullInstruction} export "$module" "$schema" "$bridge" missing-op.json "$right" "$operand" "$group" "$runtime" binary-placed.cue "$unary" "$text" "$first" "$step" "$selector" > bypass.json
   query -e '.cases.text.op=="call"' bypass.json > /dev/null
   core=missing-op.json; no_policy
   # Full policy comparisons preserve raw preferences and all cursor contexts.
