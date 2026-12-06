@@ -1,0 +1,73 @@
+{
+  "required": {
+    "cmd/cue/cmd/testdata/script/cmd_filetypes.txtar": {
+      "export-absolute-file": {"disposition": "retain-cli-contract", "note": "Keep the pre-copy absolute .cue file export and shared golden; not a directory operand."},
+      "export-cue-absolute-extensionless": {"disposition": "retain-cli-contract", "note": "Keep explicit cue: and the post-copy absolute file operand with the shared golden; not the untyped absolute rejection."},
+      "export-cue-dot-extensionless": {"disposition": "retain-cli-contract", "note": "Keep explicit cue:, the ./somefile spelling, post-copy state, and the shared golden."},
+      "export-cue-extensionless": {"disposition": "retain-cli-contract", "note": "Keep explicit cue: with bare somefile after the copy and the shared golden; not bare package lookup."},
+      "export-cue-file": {"disposition": "retain-cli-contract", "note": "Keep explicit cue: with somefile.cue before the copy and the shared golden."},
+      "export-dot-file": {"disposition": "retain-cli-contract", "note": "Keep implicit filetype inference for ./somefile.cue before the copy and the shared golden."},
+      "export-file": {"disposition": "retain-cli-contract", "note": "Keep implicit filetype inference for bare somefile.cue before the copy and the shared golden."},
+      "export-package": {"disposition": "retain-cli-contract", "note": "Keep ./somepkg from the root module before the copy and the shared golden. The post-copy native setup is not this row."},
+      "export-package-slash": {"disposition": "retain-cli-contract", "note": "Keep ./somepkg/ with its slash from the root module before the copy and the shared golden."},
+      "reject-absolute-extensionless": {"disposition": "hold-go-classification-change", "proof": "paths", "note": "Review as absolute-extensionless under #368: after the copy, Go changes from absolute-directory refusal to file-as-package rejection. Native on both trees stops at input admission; do not substitute a relative or typed case."},
+      "reject-absolute-package": {"disposition": "hold-go-success-change", "proof": "paths", "note": "Review as absolute-package under #368: pre-copy Linux Go rejection becomes an exact golden export. Native on both trees refuses at input admission. Also a Go control for the nested cases; not a replacement pass."},
+      "reject-absolute-package-slash": {"disposition": "hold-go-success-change", "proof": "paths", "note": "Review as absolute-package-slash under #368: same rejection-to-golden-export change before the copy, but preserve the slash in argv and the reviewed path diagnostic. Native on both trees refuses at input admission."},
+      "reject-bare-extensionless": {"disposition": "keep-unsupported", "note": "Keep the post-copy bare lookup observation: Go rejects at standard-library lookup; historical native refuses at input admission. No candidate-tree native result in this cohort."},
+      "reject-empty-file-name": {"disposition": "retain-cli-contract", "note": "Keep one empty argv operand, before the copy; require the empty-filename category, not a missing argument or unknown type."},
+      "reject-json-extensionless": {"disposition": "review-json-wrapper-drift", "proof": "diagnostics", "note": "Keep json: separate and stage somefile only after the copy. Go loses the wrapper, not token 'a' or 1:1; native on both trees reaches JSON decode, not suffix admission."},
+      "reject-json-file": {"disposition": "review-json-wrapper-drift", "proof": "diagnostics", "note": "Keep json: somefile.cue before the copy. Go loses the wrapper, not token 'a' or 1:1; native on both trees reaches JSON decode."},
+      "reject-relative-file-as-package": {"disposition": "retain-cli-contract", "note": "Keep ./somefile after the copy and the exact staged target in the native directory rejection; not the absolute extensionless row."},
+      "reject-unknown-filetype": {"disposition": "retain-cli-contract", "note": "Keep cue+date: as a separate argv element before the copy and the exact filetype rejection, not a CUE parse error."}
+    },
+    "cmd/cue/cmd/testdata/script/dotfile.txtar": {
+      "archive": {"disposition": "keep-unsupported", "note": "Keep export-dot-directory observational. With just the empty parent cue.mod marker, Go matches the golden; historical native stops at missing module.cue. Do not add a module file."}
+    },
+    "cmd/cue/cmd/testdata/script/encoding_jsonl.txtar": {
+      "export-input-one": {"disposition": "retain-cli-contract", "note": "Keep ordinary JSON export against export-one.stdout; neither input bytes nor Go stdout supply the expectation. Not a JSONL result."},
+      "reject-input-many": {"disposition": "review-json-wrapper-drift", "proof": "diagnostics", "note": "Account for the changed Go assertion and wrapper only; preserve trailing '{' and 2:1, with the native trailing-character category and position."},
+      "reject-json-input-none": {"disposition": "review-json-wrapper-drift", "proof": "diagnostics", "note": "Keep json: and the original .none operand. Account for the changed Go assertion and wrapper only; preserve trailing '{' and 2:1, not a filetype refusal."},
+      "remaining-script": {"disposition": "leave-harness-only", "note": "Leave JSONL exports, imports (including the changed import assertion), and rm state unadapted. The three selected ordinary JSON rows do not exercise them."}
+    },
+    "cmd/cue/cmd/testdata/script/issue174.txtar": {
+      "reject-missing-package-declaration": {"disposition": "retain-cli-contract", "note": "Keep the original enclosing module, exact Go expect-stderr and native byte-zero package declaration refusal; no import-resolution claim."}
+    },
+    "cmd/cue/cmd/testdata/script/issue425.txtar": {
+      "archive": {"disposition": "keep-unsupported", "note": "Keep vet-top-level-list observational. Go is silent; historical native refuses the root schema before vetting data. Do not count a schema conflict or rewrite the root list."}
+    },
+    "cmd/cue/cmd/testdata/script/json_syntax_error.txtar": {
+      "reject-bare-key": {"disposition": "review-json-wrapper-drift", "proof": "diagnostics", "note": "Keep x3.json at 1:1, Go's 'b' decoder diagnostic and native expected-value error. The assertion gains an end anchor; no category widening."},
+      "reject-empty-input": {"disposition": "review-json-wrapper-drift", "proof": "diagnostics", "note": "Keep empty x4.json, Go EOF at 1:1 and native EOF at 1:0. The new end anchor and wrapper removal do not make those positions interchangeable."},
+      "reject-malformed-jsonl": {"disposition": "keep-jsonl-unsupported", "proof": "diagnostics", "note": "Account for x5.jsonl Go wrapper drift at pinned 8:12, not alternate 8:11. Native on both trees refuses the format at input admission; do not count JSON decode or merge into a harness-only remainder."},
+      "reject-missing-object-comma": {"disposition": "review-json-wrapper-drift", "proof": "diagnostics", "note": "Keep x1.json missing-comma rejection and the exact Go 1.26.10 position 4:3, not alternate 4:2. Native keeps its own decoder category and location."},
+      "reject-trailing-colon": {"disposition": "review-json-wrapper-drift", "proof": "diagnostics", "note": "Keep x2.json trailing ':' at 1:6, not alternate 1:5. The candidate assertion and wrapper changed, not the pinned token or native trailing-character check."}
+    },
+    "cmd/cue/cmd/testdata/script/vet_trailing.txtar": {
+      "remaining-script": {"disposition": "leave-harness-only", "note": "Leave eval/def/export, JSONL vet and final schema-conflict blocks unadapted. Neither selected rejection reaches schema vetting."},
+      "vet-trailing-garbage": {"disposition": "review-json-wrapper-drift", "proof": "diagnostics", "note": "Keep the unchanged script regex separate from exact Go wrapper drift for trailing 'h' at 4:1. Preserve the original schema/data staging and native trailing-JSON error."},
+      "vet-trailing-mismatch": {"disposition": "review-json-wrapper-drift", "proof": "diagnostics", "note": "Keep the unchanged script regex separate from exact Go wrapper drift for trailing '{' at 4:1. The filename and token distinguish this from garbage; no schema-conflict result."}
+    },
+    "cue/testdata/export/000.txtar": {
+      "in.cue:export": {"disposition": "retain-literal-cli-adaptation", "proof": "literal", "note": "Retain the ID for a literal CLI adaptation: intact archive, exact candidate exclusion line, independent JSON string hello plus final LF, quiet stderr. Do not use dumps."},
+      "in.cue:vet-concrete": {"disposition": "retain-literal-cli-adaptation", "proof": "literal", "note": "Retain the ID for vet -c on the unchanged hello member in the intact archive, exit zero and both streams empty. No evaluator assertion compared."}
+    },
+    "cue/testdata/export/003.txtar": {
+      "in.cue:export": {"disposition": "retain-literal-cli-adaptation", "proof": "literal", "note": "Retain the ID for a literal CLI adaptation: intact archive, exact candidate exclusion line, independent hello/LF/world JSON string plus final LF, quiet stderr. Do not use dumps."},
+      "in.cue:vet-concrete": {"disposition": "retain-literal-cli-adaptation", "proof": "literal", "note": "Retain the ID for vet -c on the unchanged multiline string member in the intact archive, exit zero and both streams empty. No evaluator assertion compared."}
+    },
+    "cue/testdata/resolve/023_correct_error_messages.txtar": {
+      "in.cue:vet-concrete": {"disposition": "hold-resolve-conflict", "proof": "literal", "note": "Keep the reviewed pass. The candidate Go CLI conflict is not the inline evaluator assertion; native refuses at @test (byte 13), before evaluation. Keep the lost candidate row unresolved under #368. No stripping, translation, or out/errors.txt golden here."}
+    }
+  },
+  "candidateOnly": {
+    "cmd/cue/cmd/testdata/script/cmd_filetypes.txtar": {
+      "nested-module-relative": {"disposition": "observe-module-boundary", "proof": "paths", "note": "Post-copy from work/nested: Go and native both reach the module boundary for ./../somepkg. Gate on the two root controls; no reviewed row and no parity credit."},
+      "nested-module-absolute": {"disposition": "observe-input-admission", "proof": "paths", "note": "Same post-copy nested cwd and controls, but absolute argv with no slash. Go reaches the module boundary; native refuses the operand before it. Neither the root absolute nor nested relative result substitutes."}
+    }
+  },
+  "setup": {
+    "cmd/cue/cmd/testdata/script/cmd_filetypes.txtar": {
+      "native-in-module-setup": {"disposition": "setup-control-only", "proof": "paths", "note": "Use the native relative package export from the post-copy candidate root to establish a loadable target before either nested observation. Not an upstream assertion, not the pre-copy baseline export-package row."}
+    }
+  }
+}
