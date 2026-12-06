@@ -1331,6 +1331,11 @@
           };
           # Only the complete #523 bundle replaces the reviewed regeneration input.
           cue-v018-candidate-executor = makeExecutor pkgs cue-v018-candidate-exports-instruction-meet;
+          cue-v018-candidate-executor-check-oracle = import ./nix/executor-check-oracle.nix {
+            inherit pkgs;
+            executor = cue-v018-candidate-executor;
+            goCue = cue-v018-candidate;
+          };
           cue-v018-candidate-source = import ./nix/bootstrap-source-check.nix {
             inherit pkgs;
             goCue = cue-v018-candidate;

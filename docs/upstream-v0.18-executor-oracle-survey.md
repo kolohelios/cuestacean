@@ -140,7 +140,7 @@ public CLI replay need not be duplicated to simulate Cargo feature checks.
 
 | Source of public calls | Finite export rows and argv | What to keep separate |
 | --- | --- | --- |
-| [`solver_spike`](../bootstrap/executor/tests/solver_spike.rs) | 9 concrete `upstream_concrete` and 5 unresolved `upstream_unresolved` selectors from `spikes/solver/probes.cue` (`-e <selector> --out json` on export); 1 unselected `export spikes/solver/abstract-operand.cue`. `diamond` is sent once, not once per native permutation. | 5 `eval` checks (run before their exports); preserve exact JSON, cycle vs. incomplete and abstract-operand refusal. Separate pin check. |
+| [`solver_spike`](../bootstrap/executor/tests/solver_spike.rs) | 9 concrete `upstream_concrete` and 5 unresolved `upstream_unresolved` selectors from `spikes/solver/probes.cue` (`-e <selector> --out json` on export); 1 unselected `export spikes/solver/abstract-operand.cue`. `diamond` is sent once, not once per native permutation. `blocked` is exported a second time to exclude a cycle diagnostic. | 5 `eval` checks (run before their exports); preserve exact JSON, cycle vs. incomplete and abstract-operand refusal. Separate pin check. |
 | [`preference_projection`](../bootstrap/executor/tests/preference_projection.rs) | 4 inline `value` exports from `both_operand_orders_preserve_flat_support_and_native_semantic_oracle`; the tuple has 2 exact `1` outputs and 2 incomplete refusals. | No CLI `eval` for these rows. Native policy assertions in that target are not replayed by `cue`. |
 | [`demand_policy`](../bootstrap/executor/tests/demand_policy.rs) | 2 raw `export <demand-policy-schema.cue> <program> --out json` calls (`demand-policy` and `demand-policy-defer`); separately the 6 inline `value` exports in `counterexample_and_coverage_cost_remain_evidence_in_both_operand_orders`. | Raw export compares against independent native demand DATA. Inline scalar rows add `eval` only for incomplete. Do not replace missing native artifacts with exports. |
 | [`default_provenance`](../bootstrap/executor/tests/default_provenance.rs), [`default_readiness`](../bootstrap/executor/tests/default_readiness.rs) | 40 and 34 inline `value` exports, respectively. Use only callers of `oracle` and `both_orders`/`both_oracles`, including the written six permutations and both operand orders. | `eval` only on incomplete, not conflict. Separate pin checks; preserve i64 endpoints as integers. Do not collapse asymmetries or count the native IR loops as CLI cases. |
@@ -164,6 +164,24 @@ the trace and public observer. `native_coalescing_audit` is a trace consumer
 without a separate direct `cue` call site. None belongs in the executable
 allowlist above. A successful standalone CLI result cannot replace an API or
 trace assertion, or prove anything about private event/identity history.
+
+### Bounded solver CLI follow-up
+
+Replay just the explicit public Go calls of `solver_spike` using the two
+unchanged files under `bootstrap/spikes/solver`, the original typed selectors
+and the argument modes above. Both fixed executables satisfy all nine complete
+JSON expectations, the five successful eval / refused export pairs, the
+repeated `blocked` export (incomplete, not a cycle), and the `invalid operand`
+refusal. No native solver or research integration binary runs in this replay.
+
+The trace is 21 behavioral calls plus one `version` per pin. The `mutual`,
+`blocked` (both calls) and `noInverse` exports differ in stderr bytes, not
+status, stdout or the required incompleteness category. The other behavioral
+receipts, including both cycle diagnostics, match exactly. The reviewed
+`version` test still expects v0.16.1; the v0.18 identity is a separate control,
+not a passing replay of that version guard. The [demand and projection
+follow-up](upstream-v0.18-public-demand-replay.md) separately covers 15 paired
+behavioral calls from those two targets without running either research suite.
 
 Start the next diagnostic replay with the solver selectors and the four
 projection rows: they provide concrete, incomplete, cycle and abstract-operand

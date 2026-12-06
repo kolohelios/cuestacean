@@ -13,6 +13,7 @@ replacement for `native-spec-tests` nor a new required baseline.
 | --- | --- | ---: | --- |
 | Reviewed | Debug | 0 | All 38 targets: 192 passed, one ignored. |
 | Reviewed | Release, combined run | Unreached exit marker | The outer 900-second Nix limit expired during release; eight target summaries were retained. This is a timeout, not a failed assertion or a pass. |
+| Reviewed | Release, separate control | 0 | All 38 targets: the same test identities and outcomes as reviewed debug (192 passed, one ignored). |
 | Candidate | Debug | 101 | All 38 targets: 151 passed, 41 failed, one ignored. |
 | Candidate | Release | 101 | All 38 targets: the same case inventory and outcomes as debug. |
 
@@ -24,7 +25,9 @@ targets are 36 integration targets and the library and binary unit targets.
 Neither a Cargo target omitted by a failed setup nor a missing release exit
 marker is counted as a semantic difference. The separate reviewed release-only
 scratch control uses the same sources and build inputs. It omits the completed
-debug command and has its own 1,500-second sandbox limit. The combined run does not
+debug command and has its own 1,500-second sandbox limit. It completed with
+outer Nix status 0 and `SURVEY_RELEASE_EXIT=0`. Each candidate failure passed
+in both complete reviewed profiles. The combined run does not
 supply a complete reviewed release result.
 
 The 41 failures cover 17 targets: [32 instruction failures](upstream-v0.18-exporter-instruction-failures.md)
@@ -44,6 +47,7 @@ not execute.
 | Combined candidate `.drv` prefix | `0aqz9yz05k2nlslsgyy6mf7lyq533wd5` |
 | Reviewed sandbox log SHA-256 | `4438f3e2a342d672442612ce6c12a52ceb6e423e5edd93ce20ac358319178b06` |
 | Candidate sandbox log SHA-256 | `a37ff76997df01ee38bf1df6b242fbaaf198c41191ca2ee46d2fcc2ac8783458` |
+| Reviewed release-only log SHA-256 | `238e830d37ca9d4bbb3fe529694bdd426ccb065a34d1a4c522ac03a395d944f5` |
 | Candidate failure census (`target<TAB>test`, in debug run order) | `a44eee38bfc13dd674393180d445c4f0136aea025635cb9d94ed52673112f8b6` |
 
 The scratch recipe returns failure after collecting both candidate profiles
