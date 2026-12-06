@@ -183,14 +183,14 @@ not a passing replay of that version guard. The [demand and projection
 follow-up](upstream-v0.18-public-demand-replay.md) separately covers 15 paired
 behavioral calls from those two targets without running either research suite.
 
-Start the next diagnostic replay with the solver selectors and the four
-projection rows: they provide concrete, incomplete, cycle and abstract-operand
-controls without launching either provider. Then take the other public rows
-as separate receipts. Key each observation by target, test/case, renaming,
-operand order, command and selector; capture status and raw stdout/stderr
-separately under the two exact executable identities. Keep existing expected
-values and diagnostic guards independent of the candidate results. Separate
-pin/argv/setup errors, diagnostic-only drift and behavior drift; do not treat
-timeouts, tool absence, or missing schema as valid negatives. No research
-execution, private trace run or reroute, #293 holdout, build, upstream harness,
-or baseline/pin promotion was part of this survey.
+The remaining allowlisted calls have separate host receipts: [provenance and
+readiness](upstream-v0.18-public-default-readiness.md), [context and transparent
+preferences](upstream-v0.18-public-context-preferences.md), and [the observer
+test's inline CLI comparisons](upstream-v0.18-public-observer-cli.md). All 364
+paired behavioral calls preserve the written result and phase; 112 retain the
+same result and differ in diagnostic locations. Version assertions remain
+separate. Together with the solver and demand/projection rows above, this
+accounts for the finite allowlist, not the research suite. Retain target,
+case, renaming, operand order, command and selector when comparing any future
+receipts; timeouts, tool absence and missing schema are not valid negatives.
+The trace-coupled tests and sealed #293 holdout were not replayed.
