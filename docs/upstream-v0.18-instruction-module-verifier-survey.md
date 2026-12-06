@@ -54,8 +54,18 @@ marker. All later omission, backfill, mutation and Rust controls ran.
 
 The reviewed canonical comparison and emitted Rust match byte-for-byte.
 This is host evidence, not byte identity of the retained scratch evidence
-or a sandbox qualification. The later integration must still preserve both
-exact source paths and keep the independent canonical argv expectation.
+or a sandbox qualification by itself.
+
+`cue-v018-candidate-instruction-module` now runs the full recipe in a strict
+Linux sandbox. The zero-argument consumer checks that its canonical bridge
+and the ordinary bridge have identical original bytes before routing the
+full export to the staged bridge. Its independent argv expectation retains
+all ten original gate calls. The reviewed derivation is unchanged.
+
+Of 462 retained files, 413 match byte-for-byte, including every Rust output.
+All 40 differing CUE imports re-export to equal values; six JSON files differ
+only in object member order. The remaining changes are the staged path in
+two argv receipts and source locations in one Go diagnostic receipt.
 
 ## Replay method
 

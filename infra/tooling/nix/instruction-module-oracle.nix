@@ -1,5 +1,7 @@
 # Verification-only module export routes and provider placement.
 {
+  pkgs,
+  candidate,
   bootstrapRoot,
   moduleSources,
   instructionCoreConsumer,
@@ -16,10 +18,17 @@
   moduleText,
   moduleControls,
 }:
+let
+  stage = pkgs.lib.optionalString candidate (
+    pkgs.lib.removeSuffix "\n" (import ./instruction-verifier-oracle.nix { inherit pkgs; })
+    + "\nstage_instruction_bridge\n"
+  );
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 ''
   schema=${bootstrapRoot + "/schema.cue"}
   bridge=${bootstrapRoot + "/lowering-fragments.cue"}
-  shape=${bootstrapRoot + "/instruction-module-schema.cue"}
+  ${stage}shape=${bootstrapRoot + "/instruction-module-schema.cue"}
   root=${moduleSources}/instruction-module-export.cue
   ${instructionCoreConsumer}
   ${instructionModuleConsumer}
@@ -44,7 +53,7 @@
       inputs=("''${reversed[@]}")
     fi
     touch full-export-started
-    cue export "''${inputs[@]}"
+    ${fullInstruction} export "''${inputs[@]}"
   }
   for provider in RightField RightOperand OperandCases BinaryRuntime BinaryTables; do
     case "$provider" in
