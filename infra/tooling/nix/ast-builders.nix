@@ -42,18 +42,32 @@ in
       executor,
       defaultObserver,
       defaultTrace,
+      candidateCue ? null,
     }:
-    pkgs.runCommand "cuestacean-native-builder-family-verification"
+    let
+      inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+      name =
+        if candidateCue == null then
+          "cuestacean-native-builder-family-verification"
+        else
+          "cue-v018-candidate-builder-family";
+      # Audit both complete pins in the candidate lane without changing the required recipe.
+      reviewedVendor = pkgs.cue.goModules;
+      extraReviewedForbidden =
+        if candidateCue == null then "" else " ${pkgs.cue} ${reviewedVendor} ${reviewedVendor.drvPath}";
+      forbiddenCue = "${pkgs.cue.drvPath} ${pkgs.cue.src}${extraForbidden}${extraReviewedForbidden}";
+    in
+    pkgs.runCommand name
       {
         nativeBuildInputs = [
-          pkgs.cue
+          goCue
           pkgs.jq
           pkgs.rustfmt
         ];
       }
       ''
         set -euo pipefail
-        for forbidden in ${pkgs.cue.drvPath} ${pkgs.cue.src} ${jsonExports.drvPath} ${executor.drvPath} ${defaultObserver.drvPath} ${defaultTrace.drvPath}; do
+        for forbidden in ${forbiddenCue} ${jsonExports.drvPath} ${executor.drvPath} ${defaultObserver.drvPath} ${defaultTrace.drvPath}; do
           if grep -Fx "$forbidden" ${nativeBuilderBuildClosure}/store-paths; then
             echo "forbidden bootstrap dependency: $forbidden" >&2; exit 1
           fi

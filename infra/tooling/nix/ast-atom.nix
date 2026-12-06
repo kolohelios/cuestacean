@@ -34,18 +34,33 @@ in
       defaultObserver,
       defaultTrace,
       astIntegerPolicySources,
+      candidateCue ? null,
     }:
-    pkgs.runCommand "cuestacean-native-export-verification"
+    let
+      inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+      name =
+        if candidateCue == null then
+          "cuestacean-native-export-verification"
+        else
+          "cue-v018-candidate-spec-closure";
+      # The Nixpkgs pin exposes its vendor tree as goModules.
+      reviewedCuePaths =
+        if candidateCue == null then
+          ""
+        else
+          " ${pkgs.cue} ${pkgs.cue.goModules} ${pkgs.cue.goModules.drvPath}";
+    in
+    pkgs.runCommand name
       {
         nativeBuildInputs = [
-          pkgs.cue
+          goCue
           pkgs.jq
           pkgs.rustfmt
         ];
       }
       ''
         set -euo pipefail
-        for forbidden in ${pkgs.cue.drvPath} ${pkgs.cue.src} ${jsonExports.drvPath} ${executor.drvPath} ${defaultObserver.drvPath} ${defaultTrace.drvPath}; do
+        for forbidden in ${pkgs.cue.drvPath} ${pkgs.cue.src}${extraForbidden}${reviewedCuePaths} ${jsonExports.drvPath} ${executor.drvPath} ${defaultObserver.drvPath} ${defaultTrace.drvPath}; do
           if grep -Fx "$forbidden" ${nativeBuildClosure}/store-paths; then
             echo "forbidden bootstrap dependency: $forbidden" >&2; exit 1
           fi
@@ -79,12 +94,12 @@ in
             fi
             test ! -s "$tagged/$name.json"
             grep -F 'incomplete export demand' "$tagged/$name.err"
-            if env -i HOME="$tagged/home" PATH=/nonexistent ${pkgs.cue}/bin/cue export \
+            if env -i HOME="$tagged/home" PATH=/nonexistent ${goCue}/bin/cue export \
               "$tagged/schema.cue" "$tagged/program.cue" > "$tagged/oracle.json" 2> "$tagged/oracle.err"; then
               echo "incomplete oracle unexpectedly exported" >&2; exit 1
             fi
             test ! -s "$tagged/oracle.json"
-            env -i HOME="$tagged/home" PATH=/nonexistent ${pkgs.cue}/bin/cue eval \
+            env -i HOME="$tagged/home" PATH=/nonexistent ${goCue}/bin/cue eval \
               "$tagged/schema.cue" "$tagged/program.cue" > /dev/null
           else
             env -i HOME="$tagged/home" PATH=/nonexistent ${specExporter}/bin/cuestacean-spec-export \
@@ -98,7 +113,7 @@ in
             esac
             printf '%s\n' "$answer" | jq -S . > "$tagged/expected.json"
             cmp "$tagged/expected.json" "$tagged/$name.json"
-            env -i HOME="$tagged/home" PATH=/nonexistent ${pkgs.cue}/bin/cue export \
+            env -i HOME="$tagged/home" PATH=/nonexistent ${goCue}/bin/cue export \
               "$tagged/schema.cue" "$tagged/program.cue" | jq -S . > "$tagged/oracle.json"
             cmp "$tagged/oracle.json" "$tagged/$name.json"
           fi

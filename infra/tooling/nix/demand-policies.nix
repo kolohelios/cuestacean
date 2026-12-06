@@ -54,11 +54,24 @@ in
       executor,
       defaultObserver,
       defaultTrace,
+      candidateCue ? null,
     }:
-    pkgs.runCommand "cuestacean-native-demand-policies-verification"
+    let
+      inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+      candidate = candidateCue != null;
+      extraPaths = pkgs.lib.optionalString candidate (
+        extraForbidden + " ${pkgs.cue} ${pkgs.cue.goModules} ${pkgs.cue.goModules.drvPath}"
+      );
+      name =
+        if candidate then
+          "cue-v018-candidate-demand-policies"
+        else
+          "cuestacean-native-demand-policies-verification";
+    in
+    pkgs.runCommand name
       {
         nativeBuildInputs = [
-          pkgs.cue
+          goCue
           pkgs.jq
         ];
       }
@@ -66,7 +79,7 @@ in
         set -euo pipefail
         # These identities are forbidden only in the native construction
         # graph. This separate oracle/check package is not Go-CUE-free.
-        for forbidden in ${pkgs.cue.drvPath} ${pkgs.cue.src} ${jsonExports.drvPath} ${executor.drvPath} ${defaultObserver.drvPath} ${defaultTrace.drvPath}; do
+        for forbidden in ${pkgs.cue.drvPath} ${pkgs.cue.src}${extraPaths} ${jsonExports.drvPath} ${executor.drvPath} ${defaultObserver.drvPath} ${defaultTrace.drvPath}; do
           if grep -Fx "$forbidden" ${nativeDemandPolicyBuildClosure}/store-paths; then
             echo "forbidden bootstrap dependency: $forbidden" >&2; exit 1
           fi

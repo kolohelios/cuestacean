@@ -468,8 +468,9 @@
         };
       nativeDemandPolicies = pkgs: (demandPolicies pkgs).nativeDemandPolicies;
       nativeDemandPolicyVerification =
-        pkgs:
+        pkgs: candidateCue:
         (demandPolicies pkgs).verify {
+          inherit candidateCue;
           jsonExports = jsonExports pkgs;
           executor = executor pkgs;
           defaultObserver = defaultObserver pkgs;
@@ -1223,8 +1224,9 @@
         };
       nativeBuilders = pkgs: (astBuilders pkgs).nativeBuilders;
       nativeBuilderVerification =
-        pkgs:
+        pkgs: candidateCue:
         (astBuilders pkgs).verify {
+          inherit candidateCue;
           jsonExports = jsonExports pkgs;
           executor = executor pkgs;
           defaultObserver = defaultObserver pkgs;
@@ -1239,8 +1241,9 @@
         };
       nativeAtom = pkgs: (astAtom pkgs).nativeAtom;
       nativeVerification =
-        pkgs:
+        pkgs: candidateCue:
         (astAtom pkgs).verify {
+          inherit candidateCue;
           jsonExports = jsonExports pkgs;
           executor = executor pkgs;
           defaultObserver = defaultObserver pkgs;
@@ -1298,6 +1301,9 @@
           cuestacean = cli pkgs;
           cue-v018-candidate = import ./nix/cue-v018-candidate.nix { inherit pkgs; };
           cue-v018-candidate-delimiter-scanner-round-trip = delimiterScannerRoundTrip pkgs cue-v018-candidate;
+          cue-v018-candidate-spec-closure = nativeVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-builder-family = nativeBuilderVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-demand-policies = nativeDemandPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-observer = import ./nix/cue-v018-candidate-observer.nix {
             inherit pkgs;
             candidate = cue-v018-candidate;
@@ -1483,9 +1489,9 @@
           native-spec-tests = specTests pkgs;
           delimiter-scanner-round-trip = delimiterScannerRoundTrip pkgs null;
           default-observer = defaultObserverVerification pkgs;
-          native-spec-closure = nativeVerification pkgs;
-          native-builder-family = nativeBuilderVerification pkgs;
-          native-demand-policies = nativeDemandPolicyVerification pkgs;
+          native-spec-closure = nativeVerification pkgs null;
+          native-builder-family = nativeBuilderVerification pkgs null;
+          native-demand-policies = nativeDemandPolicyVerification pkgs null;
           native-ast-integer-policy = nativeAstIntegerPolicyVerification pkgs null;
           native-ast-lowering-policy = nativeAstLoweringPolicyVerification pkgs null;
           native-meta-lowering-policy = nativeMetaLoweringPolicyVerification pkgs null;
