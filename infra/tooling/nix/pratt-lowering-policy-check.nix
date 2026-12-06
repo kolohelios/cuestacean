@@ -15,10 +15,35 @@
   defaultObserver,
   nativeInstructionCodegen,
   defaultTrace,
+  candidateCue ? null,
 }:
-pkgs.runCommand "cuestacean-native-pratt-lowering-policy-verification" { } ''
+let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  candidate = candidateCue != null;
+  name =
+    if candidate then
+      "cue-v018-candidate-pratt-lowering-policy"
+    else
+      "cuestacean-native-pratt-lowering-policy-verification";
+  policyRoutes =
+    if candidate then
+      import ./pratt-verifier-oracle.nix {
+        inherit pkgs;
+        stage = ../pratt-verifier-stage.py;
+      }
+      + ''
+        raw() { candidate_pratt export "''${1:-$selector}" raw "''${owners[@]}"; }
+        complete() { candidate_pratt export "''${2:-$selector}" policy "''${@:1:1}"; }
+      ''
+    else
+      ''
+        raw() { cue export "$schema" "$bridge" "$selector" "''${owners[@]}" "$@"; }
+        complete() { cue export "$schema" "$bridge" "$selector" "$@"; }
+      '';
+in
+pkgs.runCommand name { } ''
   set -euo pipefail
-  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} \
+  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${extraForbidden} \
     ${jsonExports} ${jsonExports.drvPath} \
     ${executor} ${executor.drvPath} \
     ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -36,7 +61,7 @@ pkgs.runCommand "cuestacean-native-pratt-lowering-policy-verification" { } ''
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export
-  oracle=${pkgs.cue}/bin/cue
+  oracle=${goCue}/bin/cue
   codegen=${executor}/bin/bootstrap-pratt-codegen
   jq=${pkgs.jq}/bin/jq
   rustfmt=${pkgs.rustfmt}/bin/rustfmt
@@ -56,8 +81,7 @@ pkgs.runCommand "cuestacean-native-pratt-lowering-policy-verification" { } ''
   cp ${nativePolicy.sources}/*.cue .
   cp ${tableSources}/pratt-lowering-tables.cue .
   owners=(pratt-lowering-body.cue pratt-add-policy.cue pratt-lowering-tables.cue)
-  raw() { cue export "$schema" "$bridge" "$selector" "''${owners[@]}" "$@"; }
-  complete() { cue export "$schema" "$bridge" "$selector" "$@"; }
+  ${pkgs.lib.removeSuffix "\n" policyRoutes}
   native pratt-lowering-body.cue > body.json
   native pratt-add-policy.cue > add.json
   cp ${prattTables}/pratt-lowering-tables.json tables.json
@@ -82,7 +106,12 @@ pkgs.runCommand "cuestacean-native-pratt-lowering-policy-verification" { } ''
   no_export() {
     if complete "$@" > failed.json 2> failed.err; then exit 1; fi
     test ! -s failed.json; grep -F 'incomplete value' failed.err
-    cue eval "$schema" "$bridge" "$selector" "$@" > /dev/null
+    ${
+      if candidate then
+        ''candidate_pratt eval "$selector" policy "$@"''
+      else
+        ''cue eval "$schema" "$bridge" "$selector" "$@"''
+    } > /dev/null
   }
   no_export
   env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -c \
@@ -112,7 +141,12 @@ pkgs.runCommand "cuestacean-native-pratt-lowering-policy-verification" { } ''
     assemble "$b" "$a" "$t" variant-policy.json
     cp variant-policy.json "$out/owner-$variant-policy.json"
     if cmp -s variant-policy.json policy.json; then exit 1; fi
-    cue export "$schema" "$bridge" "$selector" "''${changed[@]}" | json > variant-raw.json
+    ${
+      if candidate then
+        ''candidate_pratt export "$selector" raw "''${changed[@]}"''
+      else
+        ''cue export "$schema" "$bridge" "$selector" "''${changed[@]}"''
+    } | json > variant-raw.json
     cmp variant-policy.json variant-raw.json
     generate tiny.json variant-policy.json > "$variant.rs"
     format > "$variant-expected.rs" <<RUST
@@ -143,7 +177,7 @@ pkgs.runCommand "cuestacean-native-pratt-lowering-policy-verification" { } ''
     if test "$invalid" = unbound; then complete malformed.json > schema-valid.json
     else
       if complete malformed.json > invalid-schema.json 2> invalid-schema.err; then exit 1; fi
-      test ! -s invalid-schema.json && test -s invalid-schema.err
+      test ! -s invalid-schema.json && test -s invalid-schema.err${pkgs.lib.optionalString candidate "\n    grep -q '^cases\\.minimum[:.]' invalid-schema.err"}
       cp invalid-schema.err "$out/$invalid-schema.err"
     fi
     if env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" tiny.json malformed.json > invalid.rs 2> invalid.err; then exit 1; fi

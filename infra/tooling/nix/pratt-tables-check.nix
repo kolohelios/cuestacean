@@ -13,10 +13,26 @@
   defaultObserver,
   nativeInstructionCodegen,
   defaultTrace,
+  candidateCue ? null,
 }:
-pkgs.runCommand "cuestacean-native-pratt-tables-verification" { } ''
+let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  candidate = candidateCue != null;
+  name =
+    if candidate then
+      "cue-v018-candidate-pratt-tables"
+    else
+      "cuestacean-native-pratt-tables-verification";
+  candidateAdapter = pkgs.lib.optionalString candidate (
+    import ./pratt-verifier-oracle.nix {
+      inherit pkgs;
+      stage = ../pratt-verifier-stage.py;
+    }
+  );
+in
+pkgs.runCommand name { } ''
   set -euo pipefail
-  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} \
+  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${extraForbidden} \
     ${jsonExports} ${jsonExports.drvPath} \
     ${executor} ${executor.drvPath} \
     ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -33,7 +49,7 @@ pkgs.runCommand "cuestacean-native-pratt-tables-verification" { } ''
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export
-  oracle=${pkgs.cue}/bin/cue
+  oracle=${goCue}/bin/cue
   codegen=${executor}/bin/bootstrap-pratt-codegen
   jq=${pkgs.jq}/bin/jq
   rustfmt=${pkgs.rustfmt}/bin/rustfmt
@@ -48,11 +64,13 @@ pkgs.runCommand "cuestacean-native-pratt-tables-verification" { } ''
   generate() { env -i HOME="$PWD/home" PATH=/nonexistent "$codegen" "$@" | format; }
   ${pkgs.lib.removeSuffix "\n" (
     import ./pratt-tables-oracle.nix {
+      inherit (pkgs) lib;
       inherit
         prattNames
         bootstrapRoot
         tables
         jsonExports
+        candidateAdapter
         ;
     }
   )}
@@ -62,7 +80,12 @@ pkgs.runCommand "cuestacean-native-pratt-tables-verification" { } ''
   }
   no_export
   grep -F 'incomplete value' failed.err
-  cue eval "$schema" "$bridge" "$selector" "$body" "$add" > /dev/null
+  ${
+    if candidate then
+      ''candidate_pratt eval "$selector" tables "$body" "$add"''
+    else
+      ''cue eval "$schema" "$bridge" "$selector" "$body" "$add"''
+  } > /dev/null
   env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -c \
     '([.aliases | keys[] | ["aliases", .]] + [.cases | keys[] | ["cases", .]])[]' tables.json > slots
   test "$(wc -l < slots)" -eq 9
@@ -70,7 +93,12 @@ pkgs.runCommand "cuestacean-native-pratt-tables-verification" { } ''
     env -i HOME="$PWD/home" PATH=/nonexistent "$jq" --argjson slot "$slot" 'delpaths([$slot])' tables.json > missing.json
     no_export missing.json
     grep -F 'incomplete value' failed.err
-    cue eval "$schema" "$bridge" "$selector" "$body" "$add" missing.json > /dev/null
+    ${
+      if candidate then
+        ''candidate_pratt eval "$selector" tables "$body" "$add" missing.json''
+      else
+        ''cue eval "$schema" "$bridge" "$selector" "$body" "$add" missing.json''
+    } > /dev/null
   done < slots
   printf '%s\n' '{"formatVersion":1,"body":[{"op":"scanSelector"},{"op":"parseGroup","minimum":{"op":"integer","value":0}}]}' > tiny.json
   # Each variant changes raw source, native DATA and the real compiler's
@@ -112,7 +140,7 @@ pkgs.runCommand "cuestacean-native-pratt-tables-verification" { } ''
     esac
     native invalid.cue > invalid.json
     if test "$invalid" = unbound; then complete invalid.json > schema-valid.json
-    else no_export invalid.json; cp failed.err "$out/$invalid-schema.err"; fi
+    else no_export invalid.json${pkgs.lib.optionalString candidate "; grep -q '^cases\\.parseMinimum[:.]' failed.err"}; cp failed.err "$out/$invalid-schema.err"; fi
     # Replace only these cases in a known COMPLETE policy, so absence of
     # formatVersion or other required slots cannot fake typed rejection.
     env -i HOME="$PWD/home" PATH=/nonexistent "$jq" --slurpfile m invalid.json '.cases.selectorAction=$m[0].cases.selectorAction | .cases.parseMinimum=$m[0].cases.parseMinimum' complete.json > malformed.json
