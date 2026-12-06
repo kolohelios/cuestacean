@@ -524,6 +524,22 @@
           nativePrattTables = nativePrattTables pkgs;
         };
       nativePrattProfilePolicy = pkgs: (prattLoweringPolicy pkgs).profile;
+      prattProfileCheck =
+        pkgs: oracle:
+        import ./nix/pratt-profile-check.nix (
+          {
+            inherit pkgs;
+            bootstrapRoot = ../../bootstrap;
+            testScript = ./test-pratt-profile-overlays.sh;
+            loweringPolicy = nativePrattLoweringPolicy pkgs;
+            fileProfile = nativePrattProfilePolicy pkgs "file";
+            vetProfile = nativePrattProfilePolicy pkgs "vet";
+            specExporter = specExporter pkgs;
+            prattCodegen = nativePrattCodegen pkgs;
+            jsonExports = jsonExports pkgs;
+          }
+          // oracle
+        );
       nativePrattLoweringPolicy = pkgs: (prattLoweringPolicy pkgs).artifact;
       nativePrattLoweringPolicyVerification =
         pkgs:
@@ -1285,6 +1301,10 @@
             sourceRoot = ../../bootstrap/source;
             candidateV018 = true;
           };
+          cue-v018-candidate-pratt-profile = prattProfileCheck pkgs {
+            goCue = cue-v018-candidate;
+            candidateV018 = true;
+          };
           cue-v018-candidate-values = import ./nix/bootstrap-values-check.nix {
             inherit pkgs;
             goCue = cue-v018-candidate;
@@ -1448,17 +1468,7 @@
           pratt-minima-runtime-slice = prattMinimaRuntime pkgs "slice";
           native-pratt-tables = nativePrattTablesVerification pkgs;
           native-pratt-lowering-policy = nativePrattLoweringPolicyVerification pkgs;
-          native-pratt-profile-policies = import ./nix/pratt-profile-check.nix {
-            inherit pkgs;
-            bootstrapRoot = ../../bootstrap;
-            testScript = ./test-pratt-profile-overlays.sh;
-            loweringPolicy = nativePrattLoweringPolicy pkgs;
-            fileProfile = nativePrattProfilePolicy pkgs "file";
-            vetProfile = nativePrattProfilePolicy pkgs "vet";
-            specExporter = specExporter pkgs;
-            prattCodegen = nativePrattCodegen pkgs;
-            jsonExports = jsonExports pkgs;
-          };
+          native-pratt-profile-policies = prattProfileCheck pkgs { };
           native-codegen-core = nativeCoreVerification pkgs;
           native-scan-codegen = nativeScannerVerification pkgs;
           native-unify-codegen = nativeUnifierVerification pkgs;
