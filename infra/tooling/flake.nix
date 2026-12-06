@@ -331,7 +331,7 @@
           sources = nativePrattSources pkgs;
           policies = nativePrattPolicies pkgs;
           featureTests = nativePrattTests pkgs;
-          policyVerification = nativePrattLoweringPolicyVerification pkgs;
+          policyVerification = nativePrattLoweringPolicyVerification pkgs null;
           fullExecutor = executor pkgs;
           jsonExports = jsonExports pkgs;
           legacyCodegenSeed = legacyCodegenSeed pkgs;
@@ -553,9 +553,9 @@
         );
       nativePrattLoweringPolicy = pkgs: (prattLoweringPolicy pkgs).artifact;
       nativePrattLoweringPolicyVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/pratt-lowering-policy-check.nix {
-          inherit pkgs prattNames;
+          inherit pkgs prattNames candidateCue;
           bootstrapRoot = ../../bootstrap;
           nativePolicy = prattLoweringPolicy pkgs;
           specExporter = specExporter pkgs;
@@ -1115,9 +1115,9 @@
       prattTableSources = pkgs: (prattTables pkgs).sources;
       nativePrattTables = pkgs: (prattTables pkgs).artifact;
       nativePrattTablesVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/pratt-tables-check.nix {
-          inherit pkgs prattNames;
+          inherit pkgs prattNames candidateCue;
           bootstrapRoot = ../../bootstrap;
           tables = prattTables pkgs;
           specExporter = specExporter pkgs;
@@ -1316,6 +1316,8 @@
           cue-v018-candidate-ast-integer-policy = nativeAstIntegerPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-ast-lowering-policy = nativeAstLoweringPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-meta-lowering-policy = nativeMetaLoweringPolicyVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-pratt-tables = nativePrattTablesVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-pratt-lowering-policy = nativePrattLoweringPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-profile = prattProfileCheck pkgs {
             goCue = cue-v018-candidate;
             candidateV018 = true;
@@ -1475,8 +1477,8 @@
           pratt-minima-runtime-base = prattMinimaRuntime pkgs "base";
           pratt-minima-runtime-index = prattMinimaRuntime pkgs "index";
           pratt-minima-runtime-slice = prattMinimaRuntime pkgs "slice";
-          native-pratt-tables = nativePrattTablesVerification pkgs;
-          native-pratt-lowering-policy = nativePrattLoweringPolicyVerification pkgs;
+          native-pratt-tables = nativePrattTablesVerification pkgs null;
+          native-pratt-lowering-policy = nativePrattLoweringPolicyVerification pkgs null;
           native-pratt-profile-policies = prattProfileCheck pkgs { };
           native-codegen-core = nativeCoreVerification pkgs;
           native-scan-codegen = nativeScannerVerification pkgs;

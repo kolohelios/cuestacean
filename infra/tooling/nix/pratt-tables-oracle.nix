@@ -1,10 +1,32 @@
 # Verifier-only comparison of the original and materialized Pratt table routes.
 {
+  lib,
   bootstrapRoot,
   tables,
   jsonExports,
   prattNames,
+  candidateAdapter,
 }:
+let
+  routes =
+    if candidateAdapter == "" then
+      ''
+        raw() { cue export "$schema" "$bridge" "$selector" "$body" "$add" pratt-lowering-tables.cue "$@"; }
+        complete() { cue export "$schema" "$bridge" "$selector" "$body" "$add" "$@"; }
+      ''
+    else
+      candidateAdapter
+      + ''
+        raw() { candidate_pratt export "''${1:-$selector}" raw "$body" "$add" pratt-lowering-tables.cue; }
+        complete() {
+          if [[ ''${1:-} == *.cue ]]; then
+            candidate_pratt export "''${2:-$selector}" raw "$body" "$add" "$1"
+          else
+            candidate_pratt export "''${2:-$selector}" tables "$body" "$add" "''${@:1:1}"
+          fi
+        }
+      '';
+in
 ''
   schema=${bootstrapRoot + "/schema.cue"}
   bridge=${bootstrapRoot + "/pratt-lowering-fragments.cue"}
@@ -12,8 +34,7 @@
   cp ${tables.sources}/*.cue .
   body=${bootstrapRoot + "/pratt-lowering-body.cue"}
   add=${bootstrapRoot + "/pratt-add-policy.cue"}
-  raw() { cue export "$schema" "$bridge" "$selector" "$body" "$add" pratt-lowering-tables.cue "$@"; }
-  complete() { cue export "$schema" "$bridge" "$selector" "$body" "$add" "$@"; }
+  ${lib.removeSuffix "\n" routes}
   native pratt-lowering-tables.cue > tables.json
   cmp tables.json ${tables.artifact}/pratt-lowering-tables.json
   cue export native-policy-package.cue pratt-lowering-tables.cue | json > oracle-tables.json

@@ -37,7 +37,7 @@ still assert the original categories or rejection stages; the native typed
 stderr is separately compared and is unchanged. None of these are edits to
 the upstream conformance baseline.
 
-## Pratt table and lowering checks: raw route blocked
+## Original Pratt table and lowering recipes: raw route blocked
 
 On `933b99178d92cd6cf9ccf75ef9df6c344c142e0b` (`x86_64-linux`), both original
 required `buildCommand`s ran successfully against v0.16.1. For each candidate
@@ -66,5 +66,40 @@ checks canonical and no-increment selections and its own controls. To move
 these required verifiers, a follow-up would have to preserve their particular
 raw-vs-materialized routes, table mutations and nine-slot checks, complete
 policy and 47-slot checks, and independent Rust expectations. Do not replace
-the failing raw export with captured canonical DATA. Neither Pratt verifier
-was modified; the separate file/vet profile gate is unaffected.
+the failing raw export with captured canonical DATA.
+
+### Opt-in closed-meet replay
+
+`cue-v018-candidate-pratt-tables` and `cue-v018-candidate-pratt-lowering-policy`
+use the same two check bodies with the candidate Go oracle. Their
+[stager](../infra/tooling/pratt-verifier-stage.py) uses the unchanged 40-case,
+seven-alias closed projection and verifies the bridge and selector bytes. The
+schema remains a separate original CUE operand. The three routes are distinct:
+
+- `raw`: projects the live body and meets it with the original add and tables
+  owners (or their specific mutations). The no-increment selector retains its
+  original source refinement of the unresolved add preference.
+- `tables`: retains raw body and add, but meets the *explicit* table JSON
+  operand when present. The table-only check still distinguishes the live and
+  materialized table mutations, and all nine missing slots remain incomplete.
+- `policy`: validates a whole, explicitly selected policy under the same
+  closed schema. All 47 slot deletions fail export but permit eval, and the
+  no-increment context still conflicts with materialized default add.
+
+The original canonical and no-increment Rust goldens and independently
+expected mutation Rust are unchanged. Schema opcode/shape controls are
+anchored to the perturbed field, while the schema-accepted unbound controls
+still fail typed compilation. A Python staging error is not a Go rejection;
+the verifier stops before invoking Go in that case. There is no fallback from
+raw to selected data. Both Go pins are denied from the native construction
+closures. The required v0.16.1 derivations, candidate bundle and separate
+file/vet check do not change.
+
+On Linux x86-64 the strict sandbox plan required only the two opt-in checks.
+The resulting 40 files matched the reviewed checks except for four Go schema
+stderr files (opcode and shape in each check). Repeat the focused paired stager
+controls with pinned Python and the realized inputs named in
+[`test-pratt-verifier-stage.py`](../infra/tooling/test-pratt-verifier-stage.py).
+The tests compare fresh raw bytes against untouched reviewed Go, and exercise
+the materialized routes, slot-by-slot diagnostics, live mutations and staging
+rejections independently of the Nix check bodies.
