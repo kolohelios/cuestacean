@@ -18,21 +18,40 @@
   instructionCoreConsumer,
   instructionModuleConsumer,
   instructionRuntimeConsumerProbe,
+  candidateCue ? null,
 }:
 let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  candidate = candidateCue != null;
+  name =
+    if candidate then
+      "cue-v018-candidate-instruction-binary-runtime"
+    else
+      "cuestacean-native-instruction-binary-runtime-verification";
+  # For the candidate, extraForbidden already includes the reviewed source drv.
+  forbiddenSourceDrvs = if candidate then extraForbidden else " ${pkgs.cue.src.drvPath}";
+  discardStagedBridge = pkgs.lib.optionalString candidate ''
+    # The projected bridge is verifier setup, not part of the evidence tree.
+    rm "$staged_bridge"
+  '';
   materialization = import ./instruction-binary-runtime-materialize.nix {
     inherit bootstrapRoot;
   };
   oracleRoutes = import ./instruction-binary-runtime-oracle.nix {
-    inherit instructionCoreConsumer instructionModuleConsumer;
+    inherit
+      pkgs
+      candidate
+      instructionCoreConsumer
+      instructionModuleConsumer
+      ;
     inherit bootstrapRoot;
     runtimeSources = runtime.sources;
     inherit groupSources operandSources;
   };
 in
-pkgs.runCommand "cuestacean-native-instruction-binary-runtime-verification" { } ''
+pkgs.runCommand name { } ''
   set -euo pipefail
-  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
+  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${forbiddenSourceDrvs} \
     ${bootstrapRoot + "/schema.cue"} ${jsonExports} ${jsonExports.drvPath} \
     ${executor} ${executor.drvPath} \
     ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -49,7 +68,7 @@ pkgs.runCommand "cuestacean-native-instruction-binary-runtime-verification" { } 
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export
-  oracle=${pkgs.cue}/bin/cue
+  oracle=${goCue}/bin/cue
   compiler=${executor}/bin/bootstrap-codegen
   driver=${nativeCodegenCore}/bin/bootstrap-lower-codegen
   jq=${pkgs.jq}/bin/jq
@@ -107,7 +126,7 @@ pkgs.runCommand "cuestacean-native-instruction-binary-runtime-verification" { } 
   consume_core() { policy forward; }
   ${instructionRuntimeConsumerProbe}
   ${pkgs.lib.removeSuffix "\n" (import ./instruction-binary-runtime-rejection-checks.nix)}
-  cp -R . "$out/evidence"
+  ${discardStagedBridge}cp -R . "$out/evidence"
   rm -rf "$out/evidence/home"
   cp ${runtime.buildClosure}/store-paths "$out/native-build-paths"
   cp ${runtime.buildClosure}/registration "$out/native-build-registration"

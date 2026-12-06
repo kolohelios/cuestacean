@@ -1,5 +1,7 @@
 # Verification-only binary-runtime inputs and isolated Go export gates.
 {
+  pkgs,
+  candidate,
   bootstrapRoot,
   runtimeSources,
   groupSources,
@@ -7,11 +9,18 @@
   instructionCoreConsumer,
   instructionModuleConsumer,
 }:
+let
+  stage = pkgs.lib.optionalString candidate (
+    pkgs.lib.removeSuffix "\n" (import ./instruction-verifier-oracle.nix { inherit pkgs; })
+    + "\nstage_instruction_bridge\n"
+  );
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 {
   setup = ''
     schema=${bootstrapRoot + "/schema.cue"}
     bridge=${bootstrapRoot + "/lowering-fragments.cue"}
-    root=${runtimeSources}/instruction-binary-runtime-export.cue
+    ${stage}root=${runtimeSources}/instruction-binary-runtime-export.cue
     groupRoot=${groupSources}/instruction-operand-cases-export.cue
     operandRoot=${operandSources}/instruction-right-operand-export.cue
     rightRoot=${bootstrapRoot + "/instruction-right-field-export.cue"}
@@ -43,7 +52,7 @@
         reversed=(); for input in "''${inputs[@]}"; do reversed=("$input" "''${reversed[@]}"); done
         inputs=("''${reversed[@]}")
       fi
-      cue export "''${inputs[@]}"
+      ${fullInstruction} export "''${inputs[@]}"
     }
   '';
 }

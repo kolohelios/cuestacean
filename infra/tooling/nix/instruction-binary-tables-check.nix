@@ -20,10 +20,23 @@
   instructionRuntimeConsumerProbe,
   instructionOverrideFixtures,
   loweringNames,
+  candidateCue ? null,
 }:
-pkgs.runCommand "cuestacean-native-instruction-binary-tables-verification" { } ''
+let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  candidate = candidateCue != null;
+  name =
+    if candidate then
+      "cue-v018-candidate-instruction-binary-tables"
+    else
+      "cuestacean-native-instruction-binary-tables-verification";
+  # The reviewed denylist already includes the source drv; candidate adds it via the helper.
+  sourceDrvAndCandidate = if candidate then extraForbidden else " ${pkgs.cue.src.drvPath}";
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
+pkgs.runCommand name { } ''
   set -euo pipefail
-  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
+  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${sourceDrvAndCandidate} \
     ${jsonExports} ${jsonExports.drvPath} \
     ${executor} ${executor.drvPath} \
     ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -40,7 +53,7 @@ pkgs.runCommand "cuestacean-native-instruction-binary-tables-verification" { } '
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export
-  oracle=${pkgs.cue}/bin/cue
+  oracle=${goCue}/bin/cue
   codegen=${executor}/bin/bootstrap-codegen
   driver=${nativeCodegenCore}/bin/bootstrap-lower-codegen
   jq=${pkgs.jq}/bin/jq
@@ -89,10 +102,12 @@ pkgs.runCommand "cuestacean-native-instruction-binary-tables-verification" { } '
     right_gate
     runtime_gate placed.cue
     module_gate "$text" "$first" "$step"
-    cue export "$module" "$source" placed.cue "$step" "$first" "$text" "$unary" "$runtime" "$group" "$operand" "$right" "$core" "$bridge" "$schema" | json > reversed.json
+    ${fullInstruction} export "$module" "$source" placed.cue "$step" "$first" "$text" "$unary" "$runtime" "$group" "$operand" "$right" "$core" "$bridge" "$schema" | json > reversed.json
     cmp "$name.json" reversed.json
   done
-  ${pkgs.lib.removeSuffix "\n" (import ./instruction-binary-tables-gates.nix)}
+  ${pkgs.lib.removeSuffix "\n" (
+    import ./instruction-binary-tables-gates.nix { inherit fullInstruction; }
+  )}
   ${pkgs.lib.removeSuffix "\n" (import ./instruction-binary-tables-mutations.nix)}
   for control in lowering lowering-left-twice lowering-reverse; do
     generate ${jsonExports}/evaluation.json "$control.json" > "$control.rs"

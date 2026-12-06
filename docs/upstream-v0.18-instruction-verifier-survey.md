@@ -125,6 +125,30 @@ closure receipts, generated Rust, JSON, and typed errors. Only the two Go
 schema stderr receipts differed: both still reject at `cases.unaryRuntime`,
 with one additional nested closedness diagnostic on v0.18.0.
 
+## Closed-bridge feasibility: Core and Right
+
+On `b7eb8425554cb43209671db985998f015f2355e7`, both original rendered
+recipes completed against v0.16.1. A separate host replay used the same
+realized inputs, held all provider gates on the original bridge, and routed
+only the two whole-policy export branches and the explicit bypass through
+[`full_instruction`](../infra/tooling/nix/instruction-verifier-oracle.nix)
+with the fixed v0.18.0 CLI. The replay ran in separate scratch roots with
+pinned Bash/stdenv, a private environment, and no network. It did not change
+the required recipes or add an opt-in check for either consumer.
+
+- **Core:** exit 0. The complete recipe reached the bypass, rejection/recovery,
+  both-order override, mutation, and Rust controls. Four retained Go JSON
+  exports differ in raw field order but agree after the check's `jq -S`;
+  `opcode.err` and the additional staged bridge are the other output
+  differences.
+- **Right:** the closed bridge clears the first raw composition failure. The
+  recipe reaches the last selected Right DATA plus left-twice assertion.
+  Both Go pins reject with empty export output, but the reviewed pin reports
+  `cases.sum.args.1.value.value.field: conflicting values "right" and "left":`,
+  while the candidate reports `cases.sum.args: field not allowed:`. The
+  existing `conflicting values` assertion therefore fails. The candidate
+  refusal is not evidence of the same leaf conflict; keep this verifier held.
+
 ## Replay receipts
 
 | Check suffix (`native-instruction-…`) | Required `.drv` prefix | Realized reviewed output prefix |
