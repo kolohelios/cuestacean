@@ -8,11 +8,20 @@
   executor,
   defaultObserver,
   defaultTrace,
+  candidateCue ? null,
 }:
-pkgs.runCommand "cuestacean-native-meta-lowering-policy-verification" { } ''
+let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  name =
+    if candidateCue == null then
+      "cuestacean-native-meta-lowering-policy-verification"
+    else
+      "cue-v018-candidate-meta-lowering-policy";
+in
+pkgs.runCommand name { } ''
   set -euo pipefail
   # Schema/oracle/compiler are verifiers, never constructor inputs.
-  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} \
+  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${extraForbidden} \
     ${jsonExports} ${jsonExports.drvPath} \
     ${executor} ${executor.drvPath} \
     ${defaultObserver} ${defaultObserver.drvPath} \
@@ -25,7 +34,7 @@ pkgs.runCommand "cuestacean-native-meta-lowering-policy-verification" { } ''
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export
-  oracle=${pkgs.cue}/bin/cue
+  oracle=${goCue}/bin/cue
   codegen=${executor}/bin/bootstrap-lower-codegen
   jq=${pkgs.jq}/bin/jq
   rustfmt=${pkgs.rustfmt}/bin/rustfmt

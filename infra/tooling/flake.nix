@@ -240,7 +240,7 @@
           sources = nativeScannerSources pkgs;
           policies = nativeScannerPolicies pkgs;
           featureTests = nativeScannerTests pkgs;
-          policyVerification = nativeScanLoweringPolicyVerification pkgs;
+          policyVerification = nativeScanLoweringPolicyVerification pkgs null;
           fullExecutor = executor pkgs;
           jsonExports = jsonExports pkgs;
           legacyCodegenSeed = legacyCodegenSeed pkgs;
@@ -282,7 +282,7 @@
           sources = nativeUnifierSources pkgs;
           policies = nativeUnifierPolicies pkgs;
           featureTests = nativeUnifierTests pkgs;
-          policyVerification = nativeUnifyLoweringPolicyVerification pkgs;
+          policyVerification = nativeUnifyLoweringPolicyVerification pkgs null;
           fullExecutor = executor pkgs;
           jsonExports = jsonExports pkgs;
           legacyCodegenSeed = legacyCodegenSeed pkgs;
@@ -483,9 +483,9 @@
       astIntegerPolicySources = pkgs: (astIntegerPolicy pkgs).sources;
       nativeAstIntegerPolicy = pkgs: (astIntegerPolicy pkgs).artifact;
       nativeAstIntegerPolicyVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/ast-integer-policy-check.nix {
-          inherit pkgs builderNames;
+          inherit pkgs builderNames candidateCue;
           bootstrapRoot = ../../bootstrap;
           astIntegerPolicy = astIntegerPolicy pkgs;
           specExporter = specExporter pkgs;
@@ -511,9 +511,9 @@
           nativePolicy = unifyLoweringPolicy pkgs;
         };
       nativeUnifyLoweringPolicyVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/unify-lowering-policy-check.nix {
-          inherit pkgs;
+          inherit pkgs candidateCue;
           nativePolicy = unifyLoweringPolicy pkgs;
           oracle = unifyPolicyOracle pkgs;
           specExporter = specExporter pkgs;
@@ -1139,9 +1139,9 @@
         };
       nativeScanLoweringPolicy = pkgs: (scanLoweringPolicy pkgs).artifact;
       nativeScanLoweringPolicyVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/scan-lowering-policy-check.nix {
-          inherit pkgs scannerNames;
+          inherit pkgs scannerNames candidateCue;
           bootstrapRoot = ../../bootstrap;
           nativePolicy = scanLoweringPolicy pkgs;
           specExporter = specExporter pkgs;
@@ -1162,9 +1162,9 @@
         };
       nativeMetaLoweringPolicy = pkgs: (metaLoweringPolicy pkgs).artifact;
       nativeMetaLoweringPolicyVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/meta-lowering-policy-check.nix {
-          inherit pkgs;
+          inherit pkgs candidateCue;
           bootstrapRoot = ../../bootstrap;
           nativePolicy = metaLoweringPolicy pkgs;
           specExporter = specExporter pkgs;
@@ -1183,9 +1183,9 @@
         };
       nativeAstLoweringPolicy = pkgs: (astLoweringPolicy pkgs).artifact;
       nativeAstLoweringPolicyVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/ast-lowering-policy-check.nix {
-          inherit pkgs builderNames;
+          inherit pkgs builderNames candidateCue;
           bootstrapRoot = ../../bootstrap;
           nativePolicy = astLoweringPolicy pkgs;
           integerPolicy = astIntegerPolicy pkgs;
@@ -1313,10 +1313,15 @@
             sourceRoot = ../../bootstrap/source;
             candidateV018 = true;
           };
+          cue-v018-candidate-ast-integer-policy = nativeAstIntegerPolicyVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-ast-lowering-policy = nativeAstLoweringPolicyVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-meta-lowering-policy = nativeMetaLoweringPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-profile = prattProfileCheck pkgs {
             goCue = cue-v018-candidate;
             candidateV018 = true;
           };
+          cue-v018-candidate-scan-lowering-policy = nativeScanLoweringPolicyVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-unify-lowering-policy = nativeUnifyLoweringPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-values = import ./nix/bootstrap-values-check.nix {
             inherit pkgs;
             goCue = cue-v018-candidate;
@@ -1445,11 +1450,11 @@
           native-spec-closure = nativeVerification pkgs;
           native-builder-family = nativeBuilderVerification pkgs;
           native-demand-policies = nativeDemandPolicyVerification pkgs;
-          native-ast-integer-policy = nativeAstIntegerPolicyVerification pkgs;
-          native-ast-lowering-policy = nativeAstLoweringPolicyVerification pkgs;
-          native-meta-lowering-policy = nativeMetaLoweringPolicyVerification pkgs;
-          native-unify-lowering-policy = nativeUnifyLoweringPolicyVerification pkgs;
-          native-scan-lowering-policy = nativeScanLoweringPolicyVerification pkgs;
+          native-ast-integer-policy = nativeAstIntegerPolicyVerification pkgs null;
+          native-ast-lowering-policy = nativeAstLoweringPolicyVerification pkgs null;
+          native-meta-lowering-policy = nativeMetaLoweringPolicyVerification pkgs null;
+          native-unify-lowering-policy = nativeUnifyLoweringPolicyVerification pkgs null;
+          native-scan-lowering-policy = nativeScanLoweringPolicyVerification pkgs null;
           native-instruction-core-cases = nativeInstructionCoreCasesVerification pkgs;
           native-instruction-right-field = nativeInstructionRightFieldVerification pkgs;
           native-instruction-right-operand = nativeInstructionRightOperandVerification pkgs;

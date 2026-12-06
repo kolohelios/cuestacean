@@ -11,10 +11,19 @@
   defaultObserver,
   nativeInstructionCodegen,
   defaultTrace,
+  candidateCue ? null,
 }:
-pkgs.runCommand "cuestacean-native-unify-lowering-policy-verification" { } ''
+let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  pname =
+    if candidateCue == null then
+      "cuestacean-native-unify-lowering-policy-verification"
+    else
+      "cue-v018-candidate-unify-lowering-policy";
+in
+pkgs.runCommand pname { } ''
   set -euo pipefail
-  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} \
+  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${extraForbidden} \
     ${jsonExports} ${jsonExports.drvPath} \
     ${executor} ${executor.drvPath} \
     ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -29,7 +38,7 @@ pkgs.runCommand "cuestacean-native-unify-lowering-policy-verification" { } ''
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export
-  oracle=${pkgs.cue}/bin/cue
+  oracle=${goCue}/bin/cue
   codegen=${executor}/bin/bootstrap-unify-codegen
   jq=${pkgs.jq}/bin/jq
   rustfmt=${pkgs.rustfmt}/bin/rustfmt
