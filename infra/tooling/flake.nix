@@ -740,10 +740,11 @@
         };
       nativeInstructionModuleText = pkgs: (instructionModuleInputs pkgs).text.artifact;
       nativeInstructionModuleTextVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/instruction-module-text-check.nix {
           inherit
             pkgs
+            candidateCue
             instructionOperandConsumer
             instructionCoreConsumer
             rightFieldConsumerProbe
@@ -910,10 +911,11 @@
         };
       nativeInstructionModuleControls = pkgs: (instructionModuleInputs pkgs).controls.artifact;
       nativeInstructionModuleControlsVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/instruction-module-controls-check.nix {
           inherit
             pkgs
+            candidateCue
             instructionOperandConsumer
             instructionCoreConsumer
             rightFieldConsumerProbe
@@ -1326,6 +1328,8 @@
           cue-v018-candidate-instruction-binary-tables = nativeInstructionBinaryTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-binary-runtime = nativeInstructionBinaryRuntimeVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-core-cases = nativeInstructionCoreCasesVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-module-controls = nativeInstructionModuleControlsVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-module-text = nativeInstructionModuleTextVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-tables = nativePrattTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-lowering-policy = nativePrattLoweringPolicyVerification pkgs cue-v018-candidate;
@@ -1477,8 +1481,8 @@
           native-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs null;
           native-instruction-module = nativeInstructionModuleVerification pkgs;
           native-instruction-lowering-policy = nativeInstructionLoweringPolicyVerification pkgs;
-          native-instruction-module-text = nativeInstructionModuleTextVerification pkgs;
-          native-instruction-module-controls = nativeInstructionModuleControlsVerification pkgs;
+          native-instruction-module-text = nativeInstructionModuleTextVerification pkgs null;
+          native-instruction-module-controls = nativeInstructionModuleControlsVerification pkgs null;
           native-slice-lower = nativeSliceLowerVerification pkgs;
           native-primary-minima = nativePrimaryMinimaVerification pkgs;
           primary-minima-runtime = primaryMinimaRuntime pkgs;

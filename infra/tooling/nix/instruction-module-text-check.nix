@@ -19,10 +19,22 @@
   instructionCoreConsumerProbe,
   instructionRuntimeConsumerProbe,
   overrideFixtures,
+  candidateCue ? null,
 }:
-pkgs.runCommand "cuestacean-native-instruction-module-text-verification" { } ''
+let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  candidate = candidateCue != null;
+  name =
+    if candidate then
+      "cue-v018-candidate-instruction-module-text"
+    else
+      "cuestacean-native-instruction-module-text-verification";
+  # For the candidate, extraForbidden already includes the reviewed source drv.
+  forbiddenSourceDrvs = if candidate then extraForbidden else " ${pkgs.cue.src.drvPath}";
+in
+pkgs.runCommand name { } ''
   set -euo pipefail
-  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
+  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${forbiddenSourceDrvs} \
     ${jsonExports} ${jsonExports.drvPath} \
     ${executor} ${executor.drvPath} \
     ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -39,7 +51,7 @@ pkgs.runCommand "cuestacean-native-instruction-module-text-verification" { } ''
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export
-  oracle=${pkgs.cue}/bin/cue
+  oracle=${goCue}/bin/cue
   codegen=${executor}/bin/bootstrap-codegen
   jq=${pkgs.jq}/bin/jq
   rustfmt=${pkgs.rustfmt}/bin/rustfmt
@@ -54,7 +66,7 @@ pkgs.runCommand "cuestacean-native-instruction-module-text-verification" { } ''
   ${pkgs.lib.removeSuffix "\n" (
     import ./instruction-module-text-oracle.nix {
       inherit instructionOperandConsumer instructionCoreConsumer;
-      inherit bootstrapRoot;
+      inherit pkgs candidate bootstrapRoot;
       textSources = moduleText.sources;
     }
   )}
@@ -90,7 +102,9 @@ pkgs.runCommand "cuestacean-native-instruction-module-text-verification" { } ''
     generate ${jsonExports}/evaluation.json "lowering-$control.json" > "evaluation-$control.rs"
     cmp "evaluation-$control.rs" ${bootstrapRoot + "/generated"}/evaluation-"$control.rs"
   done
-  ${pkgs.lib.removeSuffix "\n" (import ./instruction-module-text-rejection-checks.nix)}
+  ${pkgs.lib.removeSuffix "\n" (
+    import ./instruction-module-text-rejection-checks.nix { inherit candidate; }
+  )}
   ${pkgs.lib.removeSuffix "\n" (import ./instruction-module-text-mutations.nix)}
   cp text.json lowering*.json evaluation*.rs header*.rs footer*.rs "$out/"
   cp ${moduleText.buildClosure}/store-paths "$out/native-build-paths"

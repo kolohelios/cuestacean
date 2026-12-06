@@ -1,4 +1,8 @@
 # Module-text readiness and rejection controls.
+{ candidate }:
+let
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 ''
   # Missing slots are readiness failures, not schema conflicts. A header
   # operand of + reports non-concreteness rather than 'incomplete value'.
@@ -8,7 +12,7 @@
     binary_gate
     right_gate
     runtime_gate binary-placed.cue || return
-    cue eval "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$unary" "$firstOwner" "$stepOwner" binary-placed.cue "$@" "$selector" > /dev/null
+    ${fullInstruction} eval "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$unary" "$firstOwner" "$stepOwner" binary-placed.cue "$@" "$selector" > /dev/null
     if binary_export "$schema" "$bridge" "$unary" "$firstOwner" "$stepOwner" "$@" "$selector" > failed.json 2> failed.err; then exit 1; fi
     test ! -s failed.json && test -s failed.err
     grep -E 'non-concrete value string in operand to \+|incomplete value string' failed.err
@@ -28,7 +32,7 @@
     binary_gate
     right_gate
     runtime_gate binary-placed.cue
-    if cue eval "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$unary" "$firstOwner" "$stepOwner" binary-placed.cue placed.cue "$selector" > failed.eval 2> failed.err; then exit 1; fi
+    if ${fullInstruction} eval "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$unary" "$firstOwner" "$stepOwner" binary-placed.cue placed.cue "$selector" > failed.eval 2> failed.err; then exit 1; fi
     if complete "$selector" > failed.json 2> failed.err; then exit 1; fi
     test ! -s failed.json && test -s failed.err
     grep -E 'conflicting values|field not allowed' failed.err

@@ -1,4 +1,8 @@
 # Module-control provider completeness and schema rejection.
+{ candidate }:
+let
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 ''
   # Missing providers AND missing op slots stay incomplete, never filled
   # by the literals removed from the bridge.
@@ -18,7 +22,7 @@
     binary_gate
     right_gate
     runtime_gate binary-placed.cue
-    cue eval "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$text" "$unary" binary-placed.cue "''${providers[@]}" "$selector" > /dev/null
+    ${fullInstruction} eval "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$text" "$unary" binary-placed.cue "''${providers[@]}" "$selector" > /dev/null
     controlProviders=("''${providers[@]}")
     if base "''${providers[@]}" "$selector" > failed.json 2> failed.err; then exit 1; fi
     test ! -s failed.json && test -s failed.err

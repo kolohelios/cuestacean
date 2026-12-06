@@ -31,6 +31,32 @@ was updated and no later result is inferred. A future candidate gate must
 retain the independent complete argv expectation, explicitly naming the
 staged operand on the full evaluation call only.
 
+## Opt-in Text and Controls gates
+
+`cue-v018-candidate-instruction-module-text` and
+`cue-v018-candidate-instruction-module-controls` route only full policy export
+and eval through the checked closed bridge. The isolated provider gates keep
+their original operands, and both Go builds and their sources are excluded
+from the native construction closures. No negative or Rust comparison was
+changed. Strict Linux sandbox builds reproduce all 20 Text and 16 Controls
+output files byte-for-byte against their reviewed verifiers.
+
+## Full Module: exact argv follow-up
+
+On `0cb0fd35377c55db2653b61cb4ea3ce685f5ad9a` the required Full Module
+recipe was unchanged. Repeating the staged run with **only** the final
+`expected_call` bridge operand set to the staged path lets the complete
+candidate recipe pass. The independent expected argv still enumerates every
+operand in order. It expects the canonical original bridge in the five
+bridge-backed gates, not the staged bridge. The zero-argument canonical
+consumer still refuses an extra argument before any oracle call or export
+marker. All later omission, backfill, mutation and Rust controls ran.
+
+The reviewed canonical comparison and emitted Rust match byte-for-byte.
+This is host evidence, not byte identity of the retained scratch evidence
+or a sandbox qualification. The later integration must still preserve both
+exact source paths and keep the independent canonical argv expectation.
+
 ## Replay method
 
 Use the [paired survey procedure](upstream-v0.18-instruction-verifier-survey.md#reproduction-with-realized-inputs)
@@ -49,4 +75,4 @@ export and the whole-policy omission export/eval controls. Within
 Each run began in a fresh physical root with a separate home, an empty
 inherited tool environment, Nix daemon access disabled for the recipe, and
 Linux network isolation. The original packages and required verifiers are
-unchanged. No Module sandbox gate was added by this survey.
+unchanged. The survey itself did not run the sandbox gates above.

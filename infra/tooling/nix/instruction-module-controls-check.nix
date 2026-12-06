@@ -20,10 +20,22 @@
   instructionCoreConsumerProbe,
   instructionRuntimeConsumerProbe,
   loweringNames,
+  candidateCue ? null,
 }:
-pkgs.runCommand "cuestacean-native-instruction-module-controls-verification" { } ''
+let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  candidate = candidateCue != null;
+  name =
+    if candidate then
+      "cue-v018-candidate-instruction-module-controls"
+    else
+      "cuestacean-native-instruction-module-controls-verification";
+  # For the candidate, extraForbidden already includes the reviewed source drv.
+  forbiddenSourceDrvs = if candidate then extraForbidden else " ${pkgs.cue.src.drvPath}";
+in
+pkgs.runCommand name { } ''
   set -euo pipefail
-  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
+  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${forbiddenSourceDrvs} \
     ${jsonExports} ${jsonExports.drvPath} \
     ${executor} ${executor.drvPath} \
     ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -40,7 +52,7 @@ pkgs.runCommand "cuestacean-native-instruction-module-controls-verification" { }
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export
-  oracle=${pkgs.cue}/bin/cue
+  oracle=${goCue}/bin/cue
   codegen=${executor}/bin/bootstrap-codegen
   driver=${nativeCodegenCore}/bin/bootstrap-lower-codegen
   jq=${pkgs.jq}/bin/jq
@@ -58,7 +70,7 @@ pkgs.runCommand "cuestacean-native-instruction-module-controls-verification" { }
   ${pkgs.lib.removeSuffix "\n" (
     import ./instruction-module-controls-oracle.nix {
       inherit instructionOperandConsumer instructionCoreConsumer;
-      inherit bootstrapRoot;
+      inherit pkgs candidate bootstrapRoot;
       controlSources = controls.sources;
     }
   )}
@@ -104,7 +116,9 @@ pkgs.runCommand "cuestacean-native-instruction-module-controls-verification" { }
   } > failed.json 2> failed.err; then exit 1; fi
   test ! -s failed.json && test -s failed.err
   grep -F 'conflicting values' failed.err
-  ${pkgs.lib.removeSuffix "\n" (import ./instruction-module-controls-rejection-checks.nix)}
+  ${pkgs.lib.removeSuffix "\n" (
+    import ./instruction-module-controls-rejection-checks.nix { inherit candidate; }
+  )}
   ${pkgs.lib.removeSuffix "\n" (import ./instruction-module-controls-mutations.nix)}
   generate ${jsonExports}/evaluation.json canonical.json > evaluation.rs
   cmp evaluation.rs ${bootstrapRoot + "/generated/evaluation.rs"}
