@@ -19,8 +19,24 @@
   nativePrattCodegen,
   nativeInstructionCodegen,
   primaryMinimaVerificationSources,
+  candidateCue ? null,
 }:
 let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  name =
+    if candidateCue == null then
+      "cuestacean-native-primary-control-minima-verification"
+    else
+      "cue-v018-candidate-primary-control-minima";
+  forbiddenSourceDrvs = if candidateCue == null then " ${pkgs.cue.src.drvPath}" else extraForbidden;
+  harness = toolingRoot + "/test-primary-control-minima.sh";
+  verificationScript = import ./minima-verifier-script.nix {
+    inherit pkgs candidateCue;
+    script = harness;
+  };
+  stagedForbidden = pkgs.lib.optionalString (
+    candidateCue != null
+  ) " ${verificationScript} ${verificationScript.drvPath}";
   sources = pkgs.lib.fileset.toSource {
     root = bootstrapRoot;
     fileset = pkgs.lib.fileset.unions [
@@ -56,7 +72,7 @@ let
       producer=${(primaryMinimum kind).artifact}
       mkdir -p "$out/provenance/${kind}"
       cd "$out/provenance/${kind}"
-      for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
+      for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${forbiddenSourceDrvs} \
         ${jsonExports} ${jsonExports.drvPath} \
         ${executor} ${executor.drvPath} \
         ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -69,9 +85,7 @@ let
         ${nativePrattCodegen} ${nativePrattCodegen.drvPath} \
         ${nativeInstructionCodegen} ${nativeInstructionCodegen.drvPath} \
         ${sliceLower.artifact} ${(sliceLower.artifact).drvPath} ${sliceLower.sources} \
-        ${toolingRoot + "/primary-control-minima-provider.sh"} ${
-          toolingRoot + "/test-primary-control-minima.sh"
-        } \
+        ${toolingRoot + "/primary-control-minima-provider.sh"} ${harness}${stagedForbidden} \
         ${toolingRoot + "/primary-control-minima-runtime.rs"} ${sources} \
         ${toolingRoot + "/primary-minimum-provider.sh"} ${toolingRoot + "/test-primary-minima.sh"} \
         ${toolingRoot + "/primary-minima-runtime.rs"} ${primaryMinimaVerificationSources} \
@@ -138,14 +152,14 @@ let
 in
 {
   inherit sources;
-  verification = pkgs.runCommand "cuestacean-native-primary-control-minima-verification" { } ''
+  verification = pkgs.runCommand name { } ''
     set -euo pipefail
     mkdir -p "$out"
     ${provenance "primary-bound"}
     ${provenance "primary-call"}
     ${provenance "primary-list"}
-    ${pkgs.bash}/bin/bash ${toolingRoot + "/test-primary-control-minima.sh"} \
-      ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq \
+    ${pkgs.bash}/bin/bash ${verificationScript} \
+      ${goCue}/bin/cue ${pkgs.jq}/bin/jq \
       ${specExporter}/bin/cuestacean-spec-export \
       ${nativePrattCodegen}/bin/bootstrap-pratt-codegen \
       ${pkgs.rustfmt}/bin/rustfmt ${jsonExports} \

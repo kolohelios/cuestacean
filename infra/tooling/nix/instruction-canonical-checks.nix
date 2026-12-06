@@ -20,7 +20,12 @@
   rightField,
   rightOperand,
   unaryTables,
+  candidate ? false,
 }:
+let
+  fullInstruction = if candidate then "full_instruction" else "cue";
+  fullBridge = if candidate then ''"$staged_bridge"'' else "${sources}/lowering-fragments.cue";
+in
 ''
   (
     mkdir -p canonical-go "$out/canonical-go"
@@ -60,7 +65,7 @@
         lowering|tests/valid/lowering-left-twice|tests/valid/lowering-reverse) policy_gates || return ;;
       esac
       touch full-export-started
-      cue export "$@"
+      ${fullInstruction} export "$@"
     }
     cue import -p bootstrap -l '#InstructionModule:' \
       -o "$PWD/instruction-module.cue" ${module}/module.json
@@ -137,7 +142,7 @@
       expected_call export ${sources}/schema.cue ${sources}/lowering-fragments.cue "$PWD/instruction-right-field.cue" "$PWD/instruction-right-operand.cue" "$PWD/instruction-operand-cases.cue" -e '#InstructionOperandCases'
       expected_call export ${sources}/schema.cue ${sources}/lowering-fragments.cue "$PWD/instruction-binary-tables.cue" -e '#InstructionBinaryTables'
       expected_call export ${sources}/schema.cue ${sources}/lowering-fragments.cue "$PWD/instruction-right-field.cue" "$PWD/instruction-right-operand.cue" "$PWD/instruction-operand-cases.cue" "$PWD/instruction-binary-tables.cue" "$PWD/instruction-binary-runtime.cue" -e '#InstructionBinaryRuntime'
-      expected_call export ${sources}/schema.cue ${sources}/lowering-fragments.cue ${coreCases}/instruction-core-cases.json "$PWD/instruction-right-field.cue" "$PWD/instruction-right-operand.cue" "$PWD/instruction-operand-cases.cue" "$PWD/instruction-binary-runtime.cue" "$PWD/instruction-binary-tables.cue" ${unaryTables}/instruction-unary-tables.json "$PWD/instruction-module.cue" "$PWD/instruction-module-text.cue" "$PWD/instruction-module-first.cue" "$PWD/instruction-module-step.cue" ${sources}/lowering.cue
+      expected_call export ${sources}/schema.cue ${fullBridge} ${coreCases}/instruction-core-cases.json "$PWD/instruction-right-field.cue" "$PWD/instruction-right-operand.cue" "$PWD/instruction-operand-cases.cue" "$PWD/instruction-binary-runtime.cue" "$PWD/instruction-binary-tables.cue" ${unaryTables}/instruction-unary-tables.json "$PWD/instruction-module.cue" "$PWD/instruction-module-text.cue" "$PWD/instruction-module-first.cue" "$PWD/instruction-module-step.cue" ${sources}/lowering.cue
     done
     cmp expected-arguments canonical-actual-arguments
     cp expected-arguments canonical-actual-arguments canonical-recovery.json "$out/"

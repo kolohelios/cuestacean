@@ -8,6 +8,7 @@
   jsonExports,
   indexMinimum,
   sliceMinimum,
+  candidateCue ? null,
 }:
 let
   fixtures = [
@@ -38,19 +39,38 @@ let
       ++ baselines
     );
   };
+  lane =
+    candidateCue:
+    let
+      inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue;
+      verifierScript = import ./minima-verifier-script.nix {
+        inherit pkgs candidateCue;
+        script = toolingRoot + "/test-pratt-minima.sh";
+      };
+      name =
+        if candidateCue == null then
+          "cuestacean-pratt-minima-evidence"
+        else
+          "cue-v018-candidate-pratt-minima-evidence";
+    in
+    {
+      inherit verifierScript;
+      evidence = pkgs.runCommand name { } ''
+        set -euo pipefail
+        mkdir -p "$out"
+        ${pkgs.bash}/bin/bash ${verifierScript} \
+          ${goCue}/bin/cue ${pkgs.jq}/bin/jq \
+          ${specExporter}/bin/cuestacean-spec-export \
+          ${nativePrattCodegen}/bin/bootstrap-pratt-codegen \
+          ${pkgs.rustfmt}/bin/rustfmt ${jsonExports} \
+          ${sources} ${toolingRoot + "/pratt-minima-provider.sh"} \
+          ${indexMinimum}/pratt-index-minimum.json \
+          ${sliceMinimum}/pratt-slice-minimum.json "$out"
+      '';
+    };
 in
 {
   inherit sources baselines;
-  evidence = pkgs.runCommand "cuestacean-pratt-minima-evidence" { } ''
-    set -euo pipefail
-    mkdir -p "$out"
-    ${pkgs.bash}/bin/bash ${toolingRoot + "/test-pratt-minima.sh"} \
-      ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq \
-      ${specExporter}/bin/cuestacean-spec-export \
-      ${nativePrattCodegen}/bin/bootstrap-pratt-codegen \
-      ${pkgs.rustfmt}/bin/rustfmt ${jsonExports} \
-      ${sources} ${toolingRoot + "/pratt-minima-provider.sh"} \
-      ${indexMinimum}/pratt-index-minimum.json \
-      ${sliceMinimum}/pratt-slice-minimum.json "$out"
-  '';
+  inherit (lane candidateCue) evidence verifierScript;
+  reviewedEvidence = (lane null).evidence;
 }

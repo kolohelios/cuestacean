@@ -21,9 +21,22 @@
   prattMinima,
   primaryControlMinimaSources,
   primaryMinimaVerificationSources,
+  candidateCue ? null,
 }:
 let
-  inherit (prattMinima) evidence;
+  inherit (prattMinima) evidence reviewedEvidence verifierScript;
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) extraForbidden;
+  candidate = candidateCue != null;
+  name =
+    if candidate then
+      "cue-v018-candidate-pratt-minima"
+    else
+      "cuestacean-native-pratt-minima-verification";
+  forbiddenSourceDrvs = if candidate then extraForbidden else " ${pkgs.cue.src.drvPath}";
+  forbiddenCandidateEvidence = pkgs.lib.optionalString candidate (
+    " ${evidence} ${evidence.drvPath} ${verifierScript}"
+    + pkgs.lib.optionalString (pkgs.lib.isDerivation verifierScript) " ${verifierScript.drvPath}"
+  );
   provenance =
     kind:
     let
@@ -38,7 +51,7 @@ let
         producer=${artifact}
         mkdir -p "$out/provenance/${kind}"
         cd "$out/provenance/${kind}"
-        for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
+        for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${forbiddenSourceDrvs} \
           ${jsonExports} ${jsonExports.drvPath} \
           ${executor} ${executor.drvPath} \
           ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -53,7 +66,7 @@ let
           ${sliceLower.artifact} ${sliceLower.artifact.drvPath} ${sliceLower.sources} \
           ${toolingRoot + "/pratt-minima-provider.sh"} ${toolingRoot + "/test-pratt-minima.sh"} \
           ${toolingRoot + "/pratt-minima-runtime.rs"} ${prattMinima.sources} \
-          ${evidence} ${evidence.drvPath} \
+          ${reviewedEvidence} ${reviewedEvidence.drvPath}${forbiddenCandidateEvidence} \
           ${toolingRoot + "/primary-control-minima-provider.sh"} ${
             toolingRoot + "/test-primary-control-minima.sh"
           } \
@@ -128,7 +141,7 @@ let
       )
     '';
 in
-pkgs.runCommand "cuestacean-native-pratt-minima-verification" { } ''
+pkgs.runCommand name { } ''
   set -euo pipefail
   mkdir -p "$out"
   ${provenance "pratt-index"}

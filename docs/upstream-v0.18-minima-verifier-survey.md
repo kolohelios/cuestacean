@@ -7,9 +7,36 @@ three at their **language-version guard**, not at a CUE export or an
 expected rejection. The only change in each scratch recipe was the first
 argument to the existing shell harness: the live Go CUE executable.
 
-## First mismatch
+## Opt-in candidate verifiers
 
-The [flake's check set](../infra/tooling/flake.nix#L1492-L1496) exposes
+The historical first mismatch below was a harness assertion, not a failure of
+Go CUE to export a PROGRAM. The opt-in `packages.x86_64-linux` variants are:
+
+- `cue-v018-candidate-primary-minima`
+- `cue-v018-candidate-primary-control-minima`
+- `cue-v018-candidate-slice-lower`
+
+They use the fixed v0.18.0 candidate for the live oracle calls. The
+[script staging helper](../infra/tooling/nix/minima-verifier-script.nix)
+requires exactly one reviewed language-version assertion and changes only that
+line in a separate candidate script. It does not modify the version receipt,
+providers, fixtures, or expectations. The reviewed branch uses the original
+script path. The candidate audits retain the same producer closure roots,
+inventories and receipts and additionally reject the candidate package, source
+and vendor outputs and derivations from each producer closure.
+
+In the [staged host replay](https://github.com/kolohelios/cuestacean/issues/401#issuecomment-7452876824),
+all three candidate harnesses passed. A host replay of the opt-in recipes
+also passed, with all 866 retained JSON and Rust files and the producer
+closure and derivation receipts matching the reviewed artifacts. This is
+not sandbox evidence, a repin, or evidence that native code now constructs
+the full PROGRAMs. The reviewed `checks`, export bundle, producers and
+separate runtime checks are unchanged. In particular, `native-slice-lower`
+under `packages` remains the native DATA producer.
+
+## First mismatch (historical)
+
+The [flake's check set](../infra/tooling/flake.nix) exposes
 these attributes under `checks.x86_64-linux`. In particular,
 `packages.x86_64-linux.native-slice-lower` is the producer, not the verifier.
 
@@ -47,8 +74,8 @@ producer provenance checks. The two primary recipes also copied their
 provenance trees before the version guard; slice lower copies its final
 provenance receipts after the harness, so those are absent on candidate
 failure. The existing denylist still names the reviewed Go executable
-package, derivation and source; this survey does not extend it or certify
-a new construction closure.
+package, derivation and source; the historical replay did not extend it or
+certify a new construction closure.
 
 The reviewed lane completed the following controls. They remain in the
 candidate recipes but are **unreached** behind the intact guard:
@@ -110,7 +137,7 @@ reviewed outputs; all differing files were path-bearing argv/route receipts
 or expected failure `.err` files. The generated Rust and the terminating
 `receipts/result` files matched byte-for-byte.
 
-## Replay without builds
+## Replay the first mismatch without builds
 
 Run from the base workspace root in Bash with Nix, jq, Python 3 and Linux
 user/network namespaces. This renders `buildCommand` from the existing

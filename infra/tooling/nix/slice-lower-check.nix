@@ -17,8 +17,16 @@
   nativeUnifyCodegen,
   nativePrattCodegen,
   nativeInstructionCodegen,
+  candidateCue ? null,
 }:
 let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  name =
+    if candidateCue == null then
+      "cuestacean-native-slice-lower-verification"
+    else
+      "cue-v018-candidate-slice-lower";
+  forbiddenSourceDrvs = if candidateCue == null then " ${pkgs.cue.src.drvPath}" else extraForbidden;
   inherit (sliceLower) artifact;
   verificationSources = pkgs.lib.fileset.toSource {
     root = bootstrapRoot;
@@ -39,13 +47,20 @@ let
   };
   provider = toolingRoot + "/slice-lower-provider.sh";
   harness = toolingRoot + "/test-slice-lower.sh";
+  verificationScript = import ./minima-verifier-script.nix {
+    inherit pkgs candidateCue;
+    script = harness;
+  };
+  stagedForbidden = pkgs.lib.optionalString (
+    candidateCue != null
+  ) " ${verificationScript} ${verificationScript.drvPath}";
 in
-pkgs.runCommand "cuestacean-native-slice-lower-verification" { } ''
+pkgs.runCommand name { } ''
   set -euo pipefail
   closure=${sliceLower.buildClosure}
   sources=${sliceLower.sources}
   exporterSources=${exporterSources}
-  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
+  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${forbiddenSourceDrvs} \
     ${jsonExports} ${jsonExports.drvPath} \
     ${executor} ${executor.drvPath} \
     ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -60,7 +75,7 @@ pkgs.runCommand "cuestacean-native-slice-lower-verification" { } ''
     ${bootstrapRoot + "/generated/slice-control.rs"} \
     ${bootstrapRoot + "/generated/slice-control-lower-one.rs"} \
     ${bootstrapRoot + "/generated/slice-control-tail.rs"} \
-    ${provider} ${harness} \
+    ${provider} ${harness}${stagedForbidden} \
     ${verificationSources}; do
     if grep -Fx "$forbidden" "$closure/store-paths"; then
       echo "forbidden slice lower construction dependency: $forbidden" >&2
@@ -88,8 +103,8 @@ pkgs.runCommand "cuestacean-native-slice-lower-verification" { } ''
   cmp exporter-inventory expected-exporter-inventory
   test "$(find ${artifact} -type f | wc -l)" -eq 1
   mkdir -p "$out"
-  ${pkgs.bash}/bin/bash ${harness} \
-    ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq \
+  ${pkgs.bash}/bin/bash ${verificationScript} \
+    ${goCue}/bin/cue ${pkgs.jq}/bin/jq \
     ${specExporter}/bin/cuestacean-spec-export \
     ${nativePrattCodegen}/bin/bootstrap-pratt-codegen \
     ${pkgs.rustfmt}/bin/rustfmt ${artifact}/slice-lower.json \
