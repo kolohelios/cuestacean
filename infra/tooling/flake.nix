@@ -616,9 +616,9 @@
         };
       nativeInstructionUnaryTables = pkgs: (instructionTables pkgs).unary.artifact;
       nativeInstructionUnaryTablesVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/instruction-unary-tables-check.nix {
-          inherit pkgs loweringNames;
+          inherit pkgs loweringNames candidateCue;
           bootstrapRoot = ../../bootstrap;
           tables = (instructionTables pkgs).unary;
           jsonExports = jsonExports pkgs;
@@ -633,6 +633,8 @@
           nativeCodegenCore = nativeCodegenCore pkgs;
           oracleComparisons = import ./nix/instruction-unary-tables-oracle.nix {
             inherit instructionOperandConsumer instructionCoreConsumer rightFieldConsumerProbe;
+            inherit pkgs;
+            candidate = candidateCue != null;
             inherit instructionOperandConsumerProbe instructionRuntimeConsumerProbe;
             bootstrapRoot = ../../bootstrap;
             tables = (instructionTables pkgs).unary;
@@ -1316,6 +1318,7 @@
           cue-v018-candidate-ast-integer-policy = nativeAstIntegerPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-ast-lowering-policy = nativeAstLoweringPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-meta-lowering-policy = nativeMetaLoweringPolicyVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-tables = nativePrattTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-lowering-policy = nativePrattLoweringPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-profile = prattProfileCheck pkgs {
@@ -1463,7 +1466,7 @@
           native-instruction-operand-cases = nativeInstructionOperandCasesVerification pkgs;
           native-instruction-binary-runtime = nativeInstructionBinaryRuntimeVerification pkgs;
           native-instruction-binary-tables = nativeInstructionBinaryTablesVerification pkgs;
-          native-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs;
+          native-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs null;
           native-instruction-module = nativeInstructionModuleVerification pkgs;
           native-instruction-lowering-policy = nativeInstructionLoweringPolicyVerification pkgs;
           native-instruction-module-text = nativeInstructionModuleTextVerification pkgs;

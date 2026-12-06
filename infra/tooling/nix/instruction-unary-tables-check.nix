@@ -15,10 +15,21 @@
   nativeCodegenCore,
   oracleComparisons,
   loweringNames,
+  candidateCue ? null,
 }:
-pkgs.runCommand "cuestacean-native-instruction-unary-tables-verification" { } ''
+let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  candidate = candidateCue != null;
+  name =
+    if candidate then
+      "cue-v018-candidate-instruction-unary-tables"
+    else
+      "cuestacean-native-instruction-unary-tables-verification";
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
+pkgs.runCommand name { } ''
   set -euo pipefail
-  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} \
+  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${extraForbidden} \
     ${jsonExports} ${jsonExports.drvPath} \
     ${executor} ${executor.drvPath} \
     ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -35,7 +46,7 @@ pkgs.runCommand "cuestacean-native-instruction-unary-tables-verification" { } ''
   mkdir -p "$out" "$PWD/probe/home"
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export
-  oracle=${pkgs.cue}/bin/cue
+  oracle=${goCue}/bin/cue
   codegen=${executor}/bin/bootstrap-codegen
   driver=${nativeCodegenCore}/bin/bootstrap-lower-codegen
   jq=${pkgs.jq}/bin/jq
@@ -81,7 +92,7 @@ pkgs.runCommand "cuestacean-native-instruction-unary-tables-verification" { } ''
     binary_gate
     right_gate
     runtime_gate binary-placed.cue || return
-    cue eval "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$moduleText" "$firstOwner" "$stepOwner" binary-placed.cue "$@" > /dev/null
+    ${fullInstruction} eval "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$moduleText" "$firstOwner" "$stepOwner" binary-placed.cue "$@" > /dev/null
   }
   no_export "$selector"
   env -i HOME="$PWD/home" PATH=/nonexistent "$jq" -c \
