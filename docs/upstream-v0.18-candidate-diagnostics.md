@@ -115,6 +115,53 @@ also verify control gating and timeout process-group cleanup.
 
 The ordinary JSON success and golden remain separate evidence in the fixed
 pilot. The JSONL/import and other vet blocks remain harness-only. Absolute
-operands, Windows behavior, and resolve/023 are out of scope. No builds,
-fetches, fresh sandbox validation or full preflight were run; no pin, runner,
-required check, baseline, or coverage disposition changes here.
+operands, Windows behavior, and resolve/023 are out of scope. The host replay
+was not a build, sandbox run, or full preflight. No pin, runner, required check,
+baseline, or coverage disposition changes here.
+
+## Standalone strict-sandbox verifier
+
+[`cue-v018-diagnostics-sandbox.nix`](../infra/tooling/nix/cue-v018-diagnostics-sandbox.nix)
+is a separate opt-in derivation for the #543 receipt on `x86_64-linux`. It
+uses the same eight exact #532 `.drv`/`out` dependencies as
+[#542](upstream-v0.18-sandbox-pilot.md#standalone-540541-adapter-receipt-verifier):
+locked Python and Nix, both source trees, both Go CLIs, the historical native
+CLI, and the realized #532 receipt directory. Only the diagnostic helper,
+its verifier and imports, and the reviewed manifest are staged. No #532
+replay, upstream script, or #542 build is needed. Neither verifier is wired
+into the flake or required checks.
+
+The [verifier](../infra/tooling/conformance/diagnostics_sandbox.py) checks the
+explicit input paths and physical receipt directory, and hashes the fixed v10
+reconciliation. The unmodified #543 helper checks the three receipts in the
+table above, authenticates the executable bytes, and recomputes the inventory
+with both source NAR checks before launching any fixture. The reused #532
+launcher runs the helper twice with separate physical working directories,
+homes and temporary parents, closed stdin, no search path or registry, and
+no Nix daemon, store database, or ambient Nix configuration. Nonzero exit,
+stderr, timeout, or receipt drift fails the verifier. Both streams of report
+stdout must match the expected SHA-256 above and each other byte for byte.
+Only then does the verifier write `candidate-diagnostics.json` as its sole
+output file. The report's `validation: "host-only"` field stays unchanged:
+the verifier checks the historical bytes, not a rewritten report.
+
+Use the [offline planning commands](upstream-v0.18-sandbox-pilot.md#offline-planning-and-coordinator-only-realization)
+with `expr=./infra/tooling/nix/cue-v018-diagnostics-sandbox.nix`. Use strict
+local sandboxing (`sandbox=true`, `sandbox-fallback=false`, empty
+`sandbox-paths` and `extra-sandbox-paths`), no remote builders, no substitutes,
+and no IFD. Stop if the dry run lists any other derivation to build or any
+fetches. Only the coordinator removes `--dry-run` for the serialized build
+and checks the sole output file against the table above. A reused output is not evidence of a
+fresh sandbox run.
+
+Offline no-IFD evaluation and dry-run listed only
+`/nix/store/mml1ymdj17yvnayrhzmq4g9d73lgjybh-cue-v018-diagnostics-sandbox.drv`,
+with output
+`/nix/store/rz05977pg9xslhdmijpvxi7lqnnqay2d-cue-v018-diagnostics-sandbox`.
+The direct derivation/output dependency map matched #542's, and #542 retained
+its recorded derivation, output path and both JSON hashes. A host invocation
+from the staged fileset matched the #543 receipt in both roots. Wrong Nixpkgs,
+wrong receipt directory, and swapped source paths were rejected. A strict
+offline Linux sandbox build at one local job and two cores built only the
+verifier. Its sole JSON file matched the fixed #543 receipt byte for byte;
+the reviewed baseline and pin remain unchanged.
