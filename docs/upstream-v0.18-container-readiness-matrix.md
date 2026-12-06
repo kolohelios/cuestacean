@@ -7,6 +7,8 @@ failed Go assertion in each affected test. It covers every Go-backed input in
 including the direct `Files::run` calls outside the shared `check` helper. It is
 a **host CLI replay**, not a Cargo suite run or Nix sandbox check. No builds,
 required checks, fixture edits, or pin changes were needed for this replay.
+The [standalone sandbox replay](upstream-v0.18-exporter-semantic-drift.md)
+subsequently reproduced this table without changing the recipes.
 
 **Ten two-disjunct rows change category:** six reviewed/native successes turn
 into candidate incompleteness, and four reviewed/native incomplete cases turn
