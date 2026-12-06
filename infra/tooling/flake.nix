@@ -1336,6 +1336,12 @@
             observerSource = ../../bootstrap/oracles/default-observer;
           };
           # Diagnostic bundles: never dependencies of the production executor or seeds.
+          cue-v018-candidate-exporter-semantic-drift = import ./nix/exporter-semantic-drift.nix {
+            inherit pkgs;
+            candidateCue = cue-v018-candidate;
+            nativeExporter = specExporter pkgs;
+            bootstrapRoot = ../../bootstrap;
+          };
           cue-v018-candidate-exports = makeJsonExports pkgs cue-v018-candidate { };
           cue-v018-candidate-exports-pratt-meet = makeJsonExports pkgs cue-v018-candidate {
             prattMeetReference = jsonExports pkgs;

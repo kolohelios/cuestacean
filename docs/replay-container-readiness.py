@@ -1,5 +1,6 @@
-"""Host-only replay for upstream-v0.18-container-readiness-matrix.md."""
+"""Fixed readiness recipes for the historical host and standalone sandbox replays."""
 
+import functools
 import hashlib
 import itertools
 import json
@@ -38,15 +39,15 @@ def noninteger(number):
     raise ValueError(f"not an exact integer: {number}")
 
 
-def check(case, definitions, expression, want, value=None, *, second=None, candidate=None):
+def check_case(pins, case, definitions, expression, want, value=None, *, second=None, candidate=None):
     # Tuple expressions are the test's alternatives() calls (including identical twins).
     # Raw second files are its two lexical scope controls. Candidate defaults to reviewed.
     expressions = [expression] if isinstance(expression, str) else [
         f"({a})|({b})" for a, b in (expression, expression[::-1])
     ]
     wanted_json = canonical({"value": value})
-    findings = {lane: [] for lane, *_ in PINS}
-    with tempfile.TemporaryDirectory(prefix="cuestacean-readiness-", dir="/tmp") as tmp:
+    findings = {lane: [] for lane, _ in pins}
+    with tempfile.TemporaryDirectory(prefix="cuestacean-readiness-") as tmp:
         work = Path(tmp)
         home = work / "home"
         home.mkdir()
@@ -58,15 +59,14 @@ def check(case, definitions, expression, want, value=None, *, second=None, candi
             (pair / names[0]).write_bytes(first.encode())
             for operand, expr in enumerate(expressions):
                 (pair / names[1]).write_bytes((second or f"package p\n{{value:{expr}}}\n").encode())
-                for reverse, lane_info in itertools.product(range(2), PINS):
-                    lane, executable, _ = lane_info
+                for reverse, (lane, executable) in itertools.product(range(2), pins):
                     native_env = {"PATH": "/nonexistent"}
                     go_env = native_env | {"HOME": str(home), "TMPDIR": str(work / "tmp"), "CUE_REGISTRY": "none"}
                     result = subprocess.run(
-                        ["/nix/store/" + executable, *([] if lane == "native" else ["export"]),
+                        [executable, *([] if lane == "native" else ["export"]),
                          *(names[::-1] if reverse else names)],
                         cwd=pair, env=native_env if lane == "native" else go_env,
-                        capture_output=True, timeout=10, check=False,
+                        input=b"", capture_output=True, timeout=10, check=False,
                     )
                     context = (case, lane, operand, layout, reverse, result.returncode, result.stderr)
                     if result.returncode == 0:
@@ -101,7 +101,7 @@ def check(case, definitions, expression, want, value=None, *, second=None, candi
     # Report byte variation too, separately for operand order, spelling, and argv order.
     variants = list(itertools.product(range(2), range(len(expressions)), range(2)))
     fields = [case, str(len(expressions) * 4)]
-    for lane, *unused in PINS:
+    for lane, _ in pins:
         results = findings[lane]
         code = results[0][0]
         change = ''.join(label for axis, label in enumerate("nov") if any(
@@ -114,13 +114,14 @@ def check(case, definitions, expression, want, value=None, *, second=None, candi
     print("\t".join(fields))
 
 
-def main():
-    interfaces = Path("/proc/net/dev").read_text().splitlines()[2:]
-    assert [line.split(":")[0].strip() for line in interfaces] == ["lo"], "use unshare -Urn"
-    test = Path(__file__).resolve().parent.parent / "bootstrap/spec-export/tests/container_readiness.rs"
+def replay(pins, test):
+    if not __debug__:
+        raise RuntimeError("replay requires assertions")
     assert hashlib.sha256(test.read_bytes()).hexdigest() == "58ada850f5a96c40949f0f8b0817a5119beaa1344b7a284142336ab37b2d6fcb"
-    for _, path, digest in PINS:
-        assert hashlib.sha256(Path("/nix/store", path).read_bytes()).hexdigest() == digest, path
+    assert tuple(role for role, _ in pins) == ("reviewed", "candidate", "native")
+    assert len({tool.resolve() for _, tool in pins}) == 3
+    assert all(tool.is_absolute() and tool.is_file() for _, tool in pins)
+    check = functools.partial(check_case, pins)
     print("case\tcalls/lane\treviewed\tcandidate\tnative (suffix: n=names,o=operands,v=argv byte drift)")
 
     for i, (left, right, want, value) in enumerate([
@@ -192,6 +193,20 @@ def main():
     check('D04', '', '{a:[1]}', 'S', {"a": [1]})
     check('O01', '', '{a?:1}', 'U', {})
     check('O02', '#Unused:{a?:1}', '{a:1}', 'U', {"a": 1})
+
+
+def main():
+    if not __debug__:
+        raise RuntimeError("replay requires assertions")
+    interfaces = Path("/proc/net/dev").read_text().splitlines()[2:]
+    assert [line.split(":")[0].strip() for line in interfaces] == ["lo"], "use unshare -Urn"
+    test = Path(__file__).resolve().parent.parent / "bootstrap/spec-export/tests/container_readiness.rs"
+    pins = []
+    for role, path, digest in PINS:
+        tool = Path("/nix/store", path)
+        assert hashlib.sha256(tool.read_bytes()).hexdigest() == digest, path
+        pins.append((role, tool))
+    replay(pins, test)
 
 
 if __name__ == "__main__":
