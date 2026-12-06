@@ -158,7 +158,7 @@ asserts Go success at `decoded:55`.
 | --- | --- | --- |
 | `complete_independent_native_wrapper_two_stages_and_both_raw_source_effects` | **Export**, L566: raw Right/R natural route after matching native and standalone Go wrapper checks and Go placement setup. The placed R route and source variants are later. | 6542 / 14389 |
 | `raw_nine_site_contexts_both_priorities_orders_old_policies_and_selected_conflicts` | **Legacy**, L592: first natural baseline with raw Right and inline R (alias at L36 in `bridge.cue`), not a selected R rejection. Current and historical per-site comparisons are later. | 6265 / 14112 |
-| `isolated_four_leaf_omissions_types_real_backfill_and_consumer_fail_stop` | **Bypass**, L643: live Right retained and gated, R omitted, full all-left context, `MissingOperand` mode skips dependent R/Group/Runtime gates. Before the reciprocal missing-Right, isolated leaf omissions and fail-stop assertions. | 6341 / 14188 |
+| `isolated_four_leaf_omissions_types_real_backfill_and_consumer_fail_stop` | **Bypass**, L643: live Right retained and gated, R omitted, full all-left context, `MissingOperand` mode skips dependent R/Group/Runtime gates. Before the reciprocal missing-Right, isolated leaf omissions and fail-stop assertions. The [current-route replay](upstream-v0.18-r-backfill.md) checks both omissions without adapting the retained gates. | 6341 / 14188 |
 
 ### Complete Policy and Unary
 
