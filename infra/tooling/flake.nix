@@ -1417,6 +1417,14 @@
               };
           cue-v018-candidate-instruction-lowering-policy = nativeInstructionLoweringPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-module = nativeInstructionModuleVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-module-backfill-replay =
+            import ./nix/instruction-module-backfill-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                nativeExporter = specExporter pkgs;
+                bootstrapRoot = ../../bootstrap;
+              };
           cue-v018-candidate-instruction-module-controls = nativeInstructionModuleControlsVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-cursor-phase-replay =
             import ./nix/instruction-cursor-phase-replay.nix

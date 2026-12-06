@@ -107,7 +107,7 @@ asserts Go exit 0 at `decoded:72`.
 | --- | --- | --- |
 | `complete_independent_tree_payloads_chain_orders_repeats_names_and_original_bridge` | **Export**, L460: live Module cohort with natural selector after standalone native and Go tree checks in the first order. Fails before the placed cohort comparison and original-bridge inverse checks. | 4158 / 11997 |
 | `whole_source_effects_rebuild_entire_cohort_raw_contexts_and_all_unaffected_siblings` | **Export**, L488: live unmodified Module cohort baseline before the mutation loop, not the later canonical DATA comparisons. | 4150 / 12005 |
-| `exhaustive_shape_provider_phases_quad_gate_fail_stop_and_direct_hybrid_negative_control` | **Bypass**, L768: full-schema backfill with `module[0].op` absent. The isolated shape/provider checks have run; only the quad Module gate is bypassed here. The direct hybrid and shell recovery checks are later. | 4165 / 12012 |
+| `exhaustive_shape_provider_phases_quad_gate_fail_stop_and_direct_hybrid_negative_control` | **Bypass**, L768: full-schema backfill with `module[0].op` absent. The isolated shape/provider checks have run; only the quad Module gate is bypassed here. The [Module backfill replay](upstream-v0.18-module-backfill.md) preserves native Binary setup and the ordinary Module refusal. The direct hybrid and shell recovery checks are later. | 4165 / 12012 |
 
 [`instruction_module_controls.rs`](../bootstrap/spec-export/tests/instruction_module_controls.rs)
 asserts Go success at `decoded:307` or directly at L505.
