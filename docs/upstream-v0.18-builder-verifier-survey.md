@@ -25,3 +25,15 @@ construction denylist and all other inputs as rendered. Execute with pinned
 Bash/stdenv, a fresh directory and private home, no inherited tool environment,
 and network isolation. This uses no upstream harness. It is not a sandbox
 gate, a full Rust test-suite replay, or a baseline or pin change.
+
+## Opt-in sandbox verifiers
+
+The Linux sandbox packages `cue-v018-candidate-spec-closure`,
+`cue-v018-candidate-builder-family`, and `cue-v018-candidate-demand-policies`
+use the fixed candidate only for verification. They keep the same native
+producers, independent expectations, paired Go export/eval phases and Rust
+artifacts. The construction exclusion checks also deny the candidate
+executable, source, vendor and derivation paths. The required v0.16.1 recipes
+stay unchanged. Compare their retained trees and NAR hashes to the respective
+reviewed verifiers; these three roots do not exercise the full exporter suite.
+See the separate [container-readiness stop](upstream-v0.18-container-readiness.md).
