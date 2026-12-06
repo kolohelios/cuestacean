@@ -1,5 +1,7 @@
 # Verifier-only native and Go route comparisons and provider probes.
 {
+  pkgs,
+  candidate,
   bootstrapRoot,
   tables,
   jsonExports,
@@ -10,10 +12,17 @@
   instructionCoreConsumerProbe,
   instructionRuntimeConsumerProbe,
 }:
+let
+  stage = pkgs.lib.optionalString candidate (
+    pkgs.lib.removeSuffix "\n" (import ./instruction-verifier-oracle.nix { inherit pkgs; })
+    + "\nstage_instruction_bridge\n"
+  );
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 ''
   schema=${bootstrapRoot + "/schema.cue"}
   bridge=${bootstrapRoot + "/lowering-fragments.cue"}
-  selector=${bootstrapRoot + "/lowering.cue"}
+  ${stage}selector=${bootstrapRoot + "/lowering.cue"}
   cp ${tables.sources}/*.cue .
   # Raw text remains an oracle input, not a unary-constructor dependency.
   moduleText=${bootstrapRoot + "/instruction-module-text.cue"}
@@ -28,7 +37,7 @@
   right=${bootstrapRoot + "/instruction-right-field.cue"}
   ${instructionOperandConsumer}
   ${instructionCoreConsumer}
-  binary_export() { core_gate || return; right_gate || return; binary_gate || return; runtime_gate binary-placed.cue || return; module_gate "$moduleText" "$firstOwner" "$stepOwner" || return; touch full-export-started; cue export "$module" "$core" "$right" "$operand" "$group" "$runtime" "$@" binary-placed.cue; }
+  binary_export() { core_gate || return; right_gate || return; binary_gate || return; runtime_gate binary-placed.cue || return; module_gate "$moduleText" "$firstOwner" "$stepOwner" || return; touch full-export-started; ${fullInstruction} export "$module" "$core" "$right" "$operand" "$group" "$runtime" "$@" binary-placed.cue; }
   raw() { binary_export "$schema" "$bridge" "$moduleText" "$firstOwner" "$stepOwner" instruction-unary-tables.cue "$@"; }
   complete() { binary_export "$schema" "$bridge" "$moduleText" "$firstOwner" "$stepOwner" "$@"; }
   native instruction-unary-tables.cue > tables.json

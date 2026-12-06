@@ -6,7 +6,8 @@ candidate passes the isolated provider gates but fails the first full-policy
 export in each. This is a host replay of `checks.x86_64-linux`, not the
 similarly named `packages` that produce native DATA. It is separate
 from the [opt-in instruction-meet bundle](upstream-v0.18-instruction-cases.md)
-and does not qualify that bundle or change the required Go pin.
+and does not qualify that bundle or change the required Go pin. See the
+[opt-in unary follow-up](#opt-in-unary-verifier) for the closed-bridge route.
 
 ## Go roles and fixed inputs
 
@@ -98,6 +99,31 @@ All three also complete their committed Rust golden comparisons on the
 reviewed pin. The output files match the realized reviewed check outputs
 below, except for 2/15/18 Go `.err` files respectively, whose differences
 are confined to relative source location prefixes and location ordering.
+
+## Opt-in unary verifier
+
+`cue-v018-candidate-instruction-unary-tables` keeps the ten provider gates on
+unchanged operands. For full export and eval only, it replaces the original
+bridge in place with the [reviewed closed projection](upstream-v0.18-instruction-cases.md).
+That preserves raw and selected Unary as distinct inputs, the original
+operand order (including the explicit reversal), and the live Right → R →
+Group chain. No provider is synthesized from captured output. Staging checks
+the original bridge digest; the projected bytes have SHA-256
+`74b92d1534f11ef8ca97e887e01001b204b6451b0770de3ac5525985df8e0a27`.
+Setup errors stop the verifier and cannot satisfy a Go rejection check.
+
+The paired replay completed canonical, left-twice and reverse-selector
+comparisons, bypass and provider controls, all twelve incomplete export/eval
+pairs, and the three independently predicted Rust mutations. Malformed
+opcode and shape still reject in CUE; the unbound case still reaches typed
+validation. The candidate also excludes both Go pins from native Unary
+construction. The required v0.16.1 verifier and bundle are unchanged.
+
+The strict offline Linux build plan contained only the opt-in verifier. Of
+its 18 output files, 16 matched the reviewed bytes, including the native
+closure receipts, generated Rust, JSON, and typed errors. Only the two Go
+schema stderr receipts differed: both still reject at `cases.unaryRuntime`,
+with one additional nested closedness diagnostic on v0.18.0.
 
 ## Replay receipts
 
