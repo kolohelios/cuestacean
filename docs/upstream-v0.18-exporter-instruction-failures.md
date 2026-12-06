@@ -115,7 +115,7 @@ asserts Go success at `decoded:307` or directly at L505.
 | Failing test | First failed stage and route | Log D/R |
 | --- | --- | --- |
 | `four_independent_raw_cursor_states_and_materialized_canonical_are_not_late_refinement_inputs` | **Export**, L435: live First/Step under the explicit `firstRule` / `nextRule` context. Native materialization of cursor DATA already ran; the comparison with selected DATA and its later reverse-context conflict did not. | 4391 / 12238 |
-| `both_helpers_and_op_slots_are_required_and_schema_negatives_publish_no_json` | **Eval**, L504–505: first `(None, None)`, natural selector, whole-policy inspection must succeed with incomplete First/Step. The alias error is broken setup for this assertion, not proof of missing cursor slots. The corresponding export and wrong-type/extra/opcode cases are later. | 4190 / 12037 |
+| `both_helpers_and_op_slots_are_required_and_schema_negatives_publish_no_json` | **Eval**, L504–505: first `(None, None)`, natural selector, whole-policy inspection must succeed with incomplete First/Step. The alias error is broken setup for this assertion, not proof of missing cursor slots. The corresponding export and wrong-type/extra/opcode cases are later. The [cursor phase replay](upstream-v0.18-cursor-phases.md) preserves the distinction between whole `eval` and the isolated export gate. | 4190 / 12037 |
 
 [`instruction_module_text.rs`](../bootstrap/spec-export/tests/instruction_module_text.rs)
 asserts success of **both** invocations at L422.

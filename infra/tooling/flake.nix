@@ -1403,6 +1403,13 @@
           cue-v018-candidate-instruction-lowering-policy = nativeInstructionLoweringPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-module = nativeInstructionModuleVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-module-controls = nativeInstructionModuleControlsVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-cursor-phase-replay =
+            import ./nix/instruction-cursor-phase-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                bootstrapRoot = ../../bootstrap;
+              };
           cue-v018-candidate-instruction-module-text = nativeInstructionModuleTextVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-operand-cases = nativeInstructionOperandCasesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-right-field = nativeInstructionRightFieldVerification pkgs cue-v018-candidate;
