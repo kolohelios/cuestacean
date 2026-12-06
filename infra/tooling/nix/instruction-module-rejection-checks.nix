@@ -1,5 +1,12 @@
 # Module provider completeness, phase-specific rejection, and recovery.
-{ bootstrapRoot, unaryTables }:
+{
+  bootstrapRoot,
+  candidate,
+  unaryTables,
+}:
+let
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 ''
   # Missing upstream members cannot hide behind an already selected Module.
   for slot in Text:header Text:footer First:op Step:op; do
@@ -51,7 +58,7 @@
   place '#InstructionModule' missing-op.json missing-op.cue
   module=missing-op.cue
   if module_gate "$text" "$first" "$step" > failed.json 2> failed.err; then exit 1; fi
-  cue export "$schema" "$bridge" "$core" instruction-right-field.cue instruction-right-operand.cue instruction-operand-cases.cue instruction-binary-runtime.cue instruction-binary-tables.cue ${unaryTables}/instruction-unary-tables.json "$module" "$text" "$first" "$step" "$context" > backfilled.json
+  ${fullInstruction} export "$schema" "$bridge" "$core" instruction-right-field.cue instruction-right-operand.cue instruction-operand-cases.cue instruction-binary-runtime.cue instruction-binary-tables.cue ${unaryTables}/instruction-unary-tables.json "$module" "$text" "$first" "$step" "$context" > backfilled.json
   query -e '.module[0].op=="text"' backfilled.json
   # A direct-Go hybrid still passes type shape: never call this coherence.
   module=canonical/placed-module.cue
@@ -85,8 +92,8 @@
   for missing in Text First Step; do
     providers=("$text" "$first" "$step")
     case "$missing" in Text) providers=("$first" "$step") ;; First) providers=("$text" "$step") ;; Step) providers=("$text" "$first") ;; esac
-    cue eval "$schema" "$bridge" "$core" instruction-right-field.cue instruction-right-operand.cue instruction-operand-cases.cue instruction-binary-runtime.cue instruction-binary-tables.cue ${unaryTables}/instruction-unary-tables.json "$module" "''${providers[@]}" "$context" > /dev/null
-    if cue export "$schema" "$bridge" "$core" instruction-right-field.cue instruction-right-operand.cue instruction-operand-cases.cue instruction-binary-runtime.cue instruction-binary-tables.cue ${unaryTables}/instruction-unary-tables.json "$module" "''${providers[@]}" "$context" > failed.json 2> failed.err; then exit 1; fi
+    ${fullInstruction} eval "$schema" "$bridge" "$core" instruction-right-field.cue instruction-right-operand.cue instruction-operand-cases.cue instruction-binary-runtime.cue instruction-binary-tables.cue ${unaryTables}/instruction-unary-tables.json "$module" "''${providers[@]}" "$context" > /dev/null
+    if ${fullInstruction} export "$schema" "$bridge" "$core" instruction-right-field.cue instruction-right-operand.cue instruction-operand-cases.cue instruction-binary-runtime.cue instruction-binary-tables.cue ${unaryTables}/instruction-unary-tables.json "$module" "''${providers[@]}" "$context" > failed.json 2> failed.err; then exit 1; fi
     test ! -s failed.json && test -s failed.err
   done
   # Shape accepts strings, full schema rejects unknown opcodes.

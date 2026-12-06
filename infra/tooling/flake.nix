@@ -697,10 +697,11 @@
         };
       nativeInstructionModule = pkgs: (instructionModule pkgs).artifact;
       nativeInstructionModuleVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/instruction-module-check.nix {
           inherit
             pkgs
+            candidateCue
             instructionCoreConsumer
             instructionModuleConsumer
             instructionModuleInverse
@@ -1328,6 +1329,7 @@
           cue-v018-candidate-instruction-binary-tables = nativeInstructionBinaryTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-binary-runtime = nativeInstructionBinaryRuntimeVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-core-cases = nativeInstructionCoreCasesVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-module = nativeInstructionModuleVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-module-controls = nativeInstructionModuleControlsVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-module-text = nativeInstructionModuleTextVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs cue-v018-candidate;
@@ -1479,7 +1481,7 @@
           native-instruction-binary-runtime = nativeInstructionBinaryRuntimeVerification pkgs null;
           native-instruction-binary-tables = nativeInstructionBinaryTablesVerification pkgs null;
           native-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs null;
-          native-instruction-module = nativeInstructionModuleVerification pkgs;
+          native-instruction-module = nativeInstructionModuleVerification pkgs null;
           native-instruction-lowering-policy = nativeInstructionLoweringPolicyVerification pkgs;
           native-instruction-module-text = nativeInstructionModuleTextVerification pkgs null;
           native-instruction-module-controls = nativeInstructionModuleControlsVerification pkgs null;

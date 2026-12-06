@@ -4,7 +4,21 @@
   sources,
   coreCases,
   unaryTables,
+  candidate ? false,
 }:
+let
+  # Bash's dynamically scoped local is the exact operand this caller uses.
+  # The staged projection was validated against the separate raw bridge path.
+  bindBridge =
+    if candidate then
+      "local bridge=${sources}/lowering-fragments.cue\n"
+      + "  cmp -s \"$bridge\" ${
+          bootstrapRoot + "/lowering-fragments.cue"
+        } || { echo 'instruction verifier canonical bridge differs from the original' >&2; exit 125; }\n  "
+    else
+      "";
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 ''
   policy_gates() {
     module_gate "''${moduleProviders[@]}" || return
@@ -17,7 +31,7 @@
   }
   export_instruction() {
     test "$#" -eq 0 || return 2
-    local module="$PWD/instruction-module.cue"
+    ${bindBridge}local module="$PWD/instruction-module.cue"
     local core=${coreCases}/instruction-core-cases.json
     local coreShape=${bootstrapRoot + "/instruction-core-cases-schema.cue"}
     local rightProvider="$PWD/instruction-right-field.cue"
@@ -31,6 +45,6 @@
       "$module" "''${moduleProviders[@]}" ${sources}/lowering.cue)
     policy_gates || return
     touch full-export-started
-    cue export "''${inputs[@]}"
+    ${fullInstruction} export "''${inputs[@]}"
   }
 ''
