@@ -9,7 +9,8 @@ not the similarly named native DATA producers. It follows the
 [opt-in instruction-meet bundle](upstream-v0.18-instruction-cases.md).
 Both full replays pass on reviewed v0.16.1. The fixed v0.18.0 candidate passes
 both sets of isolated provider gates but fails the first full-policy export
-in each recipe. Neither verifier qualifies on the candidate.
+in each original recipe. The [opt-in closed-bridge replay](#opt-in-closed-bridge-verifiers)
+qualifies those same checks with a narrowly staged bridge.
 
 ## What stayed fixed
 
@@ -79,6 +80,30 @@ the separate schema and typed negatives (including the long R selector).
 Tables' output tree matches its realized reviewed output byte-for-byte.
 Runtime's output tree matches except for six Go `.err` files, where only
 relative store path prefixes and source location ordering differ.
+
+## Opt-in closed-bridge verifiers
+
+`cue-v018-candidate-instruction-binary-tables` and
+`cue-v018-candidate-instruction-binary-runtime` use the same
+[closed bridge as Unary](upstream-v0.18-instruction-verifier-survey.md#opt-in-unary-verifier).
+Only full instruction policy exports substitute that operand. The isolated
+provider gates, fail-stop markers, argument order and native inputs do not
+change. The Tables reverse export and explicit bypass retain their original
+operand tuples. Runtime retains separate live-source and placed-DATA routes
+for the canonical and six mutated variants, in both orders.
+
+Both keep byte-for-byte Rust comparisons and the original provider, schema
+and typed rejection controls. The candidate denylists additionally exclude
+both Go builds and their source inputs from the native construction closures.
+The strict offline Linux plan required only the two opt-in checks. All 33
+Binary Tables outputs match the reviewed bytes. The staged Runtime bridge is
+verifier setup, not part of its retained evidence inventory. Raw Runtime
+evidence is not claimed byte-identical: 24 placed CUE
+imports have different formatting but equal independently re-exported values,
+two JSON exports agree after disregarding object member order, and two Go
+stderr files differ in source locations with the same diagnostic headings.
+The other 342 of 370 files match byte-for-byte, including Rust and closure
+receipts. These opt-in results do not alter the production pin or baseline.
 
 ## Replay receipts
 

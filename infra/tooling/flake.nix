@@ -585,10 +585,11 @@
           validRoot = ../../bootstrap/tests/valid;
         };
       nativeInstructionBinaryTablesVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/instruction-binary-tables-check.nix {
           inherit
             pkgs
+            candidateCue
             loweringNames
             rightFieldConsumerProbe
             instructionOperandConsumerProbe
@@ -609,7 +610,8 @@
           instructionCoreConsumerProbe = instructionCoreConsumerProbe pkgs;
           instructionOverrideFixtures = instructionOverrideFixtures pkgs;
           oracleComparisons = import ./nix/instruction-binary-tables-oracle.nix {
-            inherit instructionCoreConsumer instructionOperandConsumer;
+            inherit pkgs instructionCoreConsumer instructionOperandConsumer;
+            candidate = candidateCue != null;
             bootstrapRoot = ../../bootstrap;
             tableSources = (instructionTables pkgs).binary.sources;
           };
@@ -1084,8 +1086,9 @@
         };
       nativeInstructionBinaryRuntime = pkgs: (instructionBinaryRuntime pkgs).artifact;
       nativeInstructionBinaryRuntimeVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/instruction-binary-runtime-check.nix {
+          inherit candidateCue;
           inherit
             pkgs
             instructionCoreConsumer
@@ -1318,6 +1321,8 @@
           cue-v018-candidate-ast-integer-policy = nativeAstIntegerPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-ast-lowering-policy = nativeAstLoweringPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-meta-lowering-policy = nativeMetaLoweringPolicyVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-binary-tables = nativeInstructionBinaryTablesVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-binary-runtime = nativeInstructionBinaryRuntimeVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-tables = nativePrattTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-lowering-policy = nativePrattLoweringPolicyVerification pkgs cue-v018-candidate;
@@ -1464,8 +1469,8 @@
           native-instruction-right-field = nativeInstructionRightFieldVerification pkgs;
           native-instruction-right-operand = nativeInstructionRightOperandVerification pkgs;
           native-instruction-operand-cases = nativeInstructionOperandCasesVerification pkgs;
-          native-instruction-binary-runtime = nativeInstructionBinaryRuntimeVerification pkgs;
-          native-instruction-binary-tables = nativeInstructionBinaryTablesVerification pkgs;
+          native-instruction-binary-runtime = nativeInstructionBinaryRuntimeVerification pkgs null;
+          native-instruction-binary-tables = nativeInstructionBinaryTablesVerification pkgs null;
           native-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs null;
           native-instruction-module = nativeInstructionModuleVerification pkgs;
           native-instruction-lowering-policy = nativeInstructionLoweringPolicyVerification pkgs;

@@ -1,15 +1,24 @@
 # Verifier-only routes: gate each placed table before the full policy export.
 {
+  pkgs,
+  candidate,
   bootstrapRoot,
   tableSources,
   instructionCoreConsumer,
   instructionOperandConsumer,
 }:
+let
+  stage = pkgs.lib.optionalString candidate (
+    pkgs.lib.removeSuffix "\n" (import ./instruction-verifier-oracle.nix { inherit pkgs; })
+    + "\nstage_instruction_bridge\n"
+  );
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 ''
   cp ${tableSources}/*.cue .
   schema=${bootstrapRoot + "/schema.cue"}
   bridge=${bootstrapRoot + "/lowering-fragments.cue"}
-  unary=${bootstrapRoot + "/instruction-unary-tables.cue"}
+  ${stage}unary=${bootstrapRoot + "/instruction-unary-tables.cue"}
   text=${bootstrapRoot + "/instruction-module-text.cue"}
   first=${bootstrapRoot + "/instruction-module-first.cue"}
   step=${bootstrapRoot + "/instruction-module-step.cue"}
@@ -27,7 +36,7 @@
     runtime_gate "$provider" || return
     module_gate "$text" "$first" "$step" || return
     touch full-export-started
-    cue export "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$unary" "$text" "$first" "$step" "$provider" "$@"
+    ${fullInstruction} export "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$unary" "$text" "$first" "$step" "$provider" "$@"
   }
   # Every raw oracle exports the SAME original default-free table source
   # independently, then imports and gates it; no old inline owner assists.

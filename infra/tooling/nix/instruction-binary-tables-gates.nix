@@ -1,4 +1,5 @@
 # Verifier-only context, provider gate and typed rejection checks.
+{ fullInstruction }:
 ''
   # The reused R occurrences remain independently right; only sum refines.
   query -e '.cases.sum.args[1].value.value.field == "left" and
@@ -55,7 +56,7 @@
   core_gate
   right_gate
   module_gate "$text" "$first" "$step"
-  cue export "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$unary" "$text" "$first" "$step" missing.cue "$selector" > bypass.json
+  ${fullInstruction} export "$module" "$schema" "$bridge" "$core" "$right" "$operand" "$group" "$runtime" "$unary" "$text" "$first" "$step" missing.cue "$selector" > bypass.json
   query -e '.cases.binaryRuntime.parts[0].op=="select"' bypass.json > /dev/null
   no_policy missing.cue
   printf '%s\n' '{"formatVersion":1,"rules":{"a":{"result":{"op":"index","left":{"op":"field","field":"left"},"right":{"op":"field","field":"right"}}},"b":{"result":{"op":"difference","left":{"op":"field","field":"left"},"right":{"op":"field","field":"right"}}}}}' > tiny.json
