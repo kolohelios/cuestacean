@@ -3,8 +3,9 @@
 [Issue #401](https://github.com/kolohelios/cuestacean/issues/401) is open.
 Cuestacean still requires the v0.16.1 oracle and baseline. The opt-in v0.18.0
 paths demonstrate construction and selected verification, not a pin change,
-full CUE parity, or Go-free construction. This receipt index is tied to
-`0e3a25df660f4aaeaf6e812918acbef183a8f747` on `main`.
+full CUE parity, or Go-free construction. The original nine-package receipt
+comparison below is tied to `0e3a25df660f4aaeaf6e812918acbef183a8f747` on `main`;
+later evidence is linked separately.
 
 | Gate | Evidence | What remains |
 | --- | --- | --- |
@@ -12,8 +13,10 @@ full CUE parity, or Go-free construction. This receipt index is tied to
 | Mixed construction | [Instruction-meet route](upstream-v0.18-candidate-build.md#opt-in-instruction-meet-follow-up): strict sandbox build and rebuild, final invalid-fixture loop, all 266 files byte-identical. The route retains live Pratt, decimal, string and instruction owners. | The direct and earlier partial routes still fail as documented. This is proof for the opt-in route, not authorization to replace existing inputs. |
 | Executor, goldens and runtime | [Candidate executor](upstream-v0.18-candidate-executor.md): shared six-binary seed, independent Rust drift replay, byte-identical installed CLI and matching runtime dependencies. | Keep build and installed runtime closure checks separate. The reviewed Go oracle is still used for the executor's tests. |
 | CLI, source and values | [Paired CLI](upstream-v0.18-candidate-cli-parity.md) and [source/value gates](upstream-v0.18-candidate-source-values.md) built and rebuilt in strict Linux sandbox. Six Go arithmetic diagnostics, the Go-only `[1][0,]` syntax admission, and the distinct module language ceilings are explicit. | Do not raise the native ceiling, accept syntax implicitly, or reinterpret a refused case as parity. |
+| Delimiter scanner and Pratt file/vet overlays | [Delimiter round trip](upstream-v0.18-delimiter-scanner.md) and [file/vet profile verifier](upstream-v0.18-candidate-pratt-profile.md) passed with v0.18.0. | Neither gate changes construction or qualifies another raw schema route. |
+| Native policy verifiers | [Paired policy verifier evidence](upstream-v0.18-policy-verifiers.md) distinguishes the live oracle from native DATA and records first failures. | The required Pratt table/lowering raw route still rejects on the candidate; the file/vet results do not cover that route. |
 | Public observer | [Both paired Go and Rust consumer suites](upstream-v0.18-candidate-observer.md) passed, with v1/v2 expectations unchanged. | This does not qualify the full research suite or any trace consumer. |
-| Candidate corpus | [Paired sandbox pilot](upstream-v0.18-sandbox-pilot.md) reproduced four fixed reports; [coverage](upstream-v0.18-candidate-coverage.md) accounts for 3,446 inventory paths, ten with selected CLI evidence. | [Diagnostic guard review](upstream-v0.18-diagnostic-guard-review.md) and [adapter proposal](upstream-v0.18-baseline-plan.md) are inputs to a future decision, not a candidate baseline. |
+| Candidate corpus | [Paired sandbox pilot](upstream-v0.18-sandbox-pilot.md) reproduced four fixed reports; [coverage](upstream-v0.18-candidate-coverage.md) accounts for 3,446 inventory paths, ten with selected CLI evidence. | [Dispositions](upstream-v0.18-candidate-dispositions.md) bind every explicit required case to the relevant receipts; held cases still need decisions. This is not a candidate baseline. |
 | Instrumented trace | [Ten-hook replay and private ADT witness](upstream-v0.18-candidate-trace.md) establish the replacement gap; v4 stays fail-closed. Two [design reviews](upstream-v0.18-trace-replacement-design.md) identify checked receipt, teardown, budget and legacy controls for a possible private probe. | A scoped decision is required before implementing the private probe. Admitted-source replacement reachability and any wire, reader, provider or pin routing remain separate decisions. |
 
 At the indexed revision, offline no-IFD evaluation of the nine candidate

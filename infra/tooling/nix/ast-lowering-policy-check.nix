@@ -10,8 +10,17 @@
   defaultObserver,
   defaultTrace,
   builderNames,
+  candidateCue ? null,
 }:
-pkgs.runCommand "cuestacean-native-ast-lowering-policy-verification"
+let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  name =
+    if candidateCue == null then
+      "cuestacean-native-ast-lowering-policy-verification"
+    else
+      "cue-v018-candidate-ast-lowering-policy";
+in
+pkgs.runCommand name
   {
     nativeBuildInputs = [
       pkgs.jq
@@ -22,7 +31,7 @@ pkgs.runCommand "cuestacean-native-ast-lowering-policy-verification"
     set -euo pipefail
     # Independent validation is allowed Go/schema/compiler dependencies;
     # none may feed the native construction graph.
-    for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} \
+    for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${extraForbidden} \
       ${jsonExports} ${jsonExports.drvPath} \
       ${executor} ${executor.drvPath} \
       ${defaultObserver} ${defaultObserver.drvPath} \
@@ -35,7 +44,7 @@ pkgs.runCommand "cuestacean-native-ast-lowering-policy-verification"
     mkdir -p "$out" "$PWD/probe/home"
     cd probe
     exporter=${specExporter}/bin/cuestacean-spec-export
-    oracle=${pkgs.cue}/bin/cue
+    oracle=${goCue}/bin/cue
     codegen=${executor}/bin/bootstrap-ast-codegen
     jq=${pkgs.jq}/bin/jq
     for binary in "$exporter" "$oracle" "$codegen" "$jq"; do
