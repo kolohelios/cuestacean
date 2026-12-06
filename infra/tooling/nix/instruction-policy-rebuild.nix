@@ -1,4 +1,10 @@
 # Verifier-only rebuild of native and raw Go policy routes from staged sources.
+{
+  candidate ? false,
+}:
+let
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 ''
   rebuild() {
     native_pair raw/instruction-unary-tables.cue raw/native-policy-package.cue unary
@@ -40,7 +46,7 @@
     module=raw/instruction-module.cue
     moduleProviders=(raw/instruction-module-text.cue raw/instruction-module-first.cue raw/instruction-module-step.cue)
     policy_gates || return
-    cue export "$sources/schema.cue" "$sources/lowering-fragments.cue" "$core" \
+    ${fullInstruction} export "$sources/schema.cue" "$sources/lowering-fragments.cue" "$core" \
       "$rightProvider" "$operand" "$group" "$runtime" instruction-binary-tables.cue \
       raw/instruction-unary-tables.cue "$module" "''${moduleProviders[@]}" "$sources/lowering.cue"
   }

@@ -24,8 +24,21 @@
   nativeInstructionCoreCases,
   nativeInstructionUnaryTables,
   nativeInstructionModule,
+  candidateCue ? null,
 }:
 let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  candidate = candidateCue != null;
+  name =
+    if candidate then
+      "cue-v018-candidate-instruction-lowering-policy"
+    else
+      "cuestacean-native-instruction-lowering-policy-verification";
+  stage = pkgs.lib.optionalString candidate ''
+    bridge=${canonicalSources}/lowering-fragments.cue
+    ${pkgs.lib.removeSuffix "\n" (import ./instruction-verifier-oracle.nix { inherit pkgs; })}
+    stage_instruction_bridge
+  '';
   fragment = path: pkgs.lib.removeSuffix "\n" (import path);
   evidence = ''
     ${fragment ./instruction-policy-expectations.nix}
@@ -33,7 +46,7 @@ let
     ${coreConsumer}
     ${moduleConsumer}
     ${proofConsumer}
-    ${fragment ./instruction-policy-rebuild.nix}
+    ${pkgs.lib.removeSuffix "\n" (import ./instruction-policy-rebuild.nix { inherit candidate; })}
     ${pkgs.lib.removeSuffix "\n" (
       import ./instruction-policy-mutations.nix {
         inherit (nativePolicy) artifact;
@@ -43,6 +56,7 @@ let
     ${pkgs.lib.removeSuffix "\n" (
       import ./instruction-policy-context-checks.nix {
         inherit (nativePolicy) artifact;
+        inherit candidate;
       }
     )}
     ${pkgs.lib.removeSuffix "\n" (
@@ -56,9 +70,9 @@ let
     cp -r negative-* "$out/"
   '';
 in
-pkgs.runCommand "cuestacean-native-instruction-lowering-policy-verification" { } ''
+pkgs.runCommand name { } ''
   set -euo pipefail
-  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
+  for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath}${extraForbidden} \
     ${schema} ${jsonExports} ${jsonExports.drvPath} \
     ${executor} ${executor.drvPath} \
     ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -88,7 +102,7 @@ pkgs.runCommand "cuestacean-native-instruction-lowering-policy-verification" { }
   mkdir -p "$out" probe/home
   cd probe
   exporter=${specExporter}/bin/cuestacean-spec-export
-  oracle=${pkgs.cue}/bin/cue
+  oracle=${goCue}/bin/cue
   compiler=${executor}/bin/bootstrap-codegen
   driver=${nativeCodegenCore}/bin/bootstrap-lower-codegen
   jq=${pkgs.jq}/bin/jq
@@ -100,7 +114,7 @@ pkgs.runCommand "cuestacean-native-instruction-lowering-policy-verification" { }
   ${nativePolicy.tools}
   query() { env -i HOME="$PWD/home" PATH=/nonexistent "$jq" "$@"; }
   cue() { env -i HOME="$PWD/home" PATH=/nonexistent "$oracle" "$@"; }
-  ${canonicalConsumer}
+  ${stage}${canonicalConsumer}
   printf '%s\n' '${builtins.hashString "sha256" canonicalConsumer}' > "$out/executed-canonical-consumer-sha256"
   printf '%s\n' ${canonicalSources} > "$out/executed-canonical-source"
   # The following independent proof never enters the policy constructor.

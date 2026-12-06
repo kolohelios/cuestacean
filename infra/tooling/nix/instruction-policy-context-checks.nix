@@ -1,8 +1,14 @@
 # Verifier-only refinement, completeness, and compiler protocol checks.
-{ artifact }:
+{
+  artifact,
+  candidate ? false,
+}:
+let
+  fullInstruction = if candidate then "full_instruction" else "cue";
+in
 ''
   # Original raw refinement remains live and unequal selected DATA conflicts.
-  cue export "$sources/schema.cue" "$sources/lowering-fragments.cue" \
+  ${fullInstruction} export "$sources/schema.cue" "$sources/lowering-fragments.cue" \
     canonical/raw/instruction-{unary-tables,core-cases,right-field,right-operand,operand-cases,binary-runtime,module-text,module-first,module-step,module}.cue \
     canonical/instruction-binary-tables.cue "$sources/tests/valid/lowering-left-twice.cue" | query -S . > twice.json
   query '.cases.sum.args[1].value.value.field="left"' canonical/expected-policy.json > twice-expected.json

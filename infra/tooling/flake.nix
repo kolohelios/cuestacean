@@ -77,19 +77,21 @@
           inherit (pkgs) jq;
           coreCases = nativeInstructionCoreCases pkgs;
         };
-      instructionCanonicalConsumer =
-        pkgs: sources:
+      instructionCanonicalConsumer = pkgs: sources: instructionCanonicalConsumerFor pkgs sources false;
+      instructionCanonicalConsumerFor =
+        pkgs: sources: candidate:
         import ./nix/instruction-canonical-consumer.nix {
-          inherit sources;
+          inherit sources candidate;
           bootstrapRoot = ../../bootstrap;
           coreCases = nativeInstructionCoreCases pkgs;
           unaryTables = nativeInstructionUnaryTables pkgs;
         };
       instructionCanonicalVerification =
-        pkgs: sources:
+        pkgs: sources: candidate:
         import ./nix/instruction-canonical-checks.nix {
           inherit
             sources
+            candidate
             instructionCoreConsumer
             instructionModuleConsumer
             rightFieldConsumerProbe
@@ -97,7 +99,7 @@
             instructionRuntimeConsumerProbe
             ;
           bootstrapRoot = ../../bootstrap;
-          canonicalConsumer = instructionCanonicalConsumer pkgs sources;
+          canonicalConsumer = instructionCanonicalConsumerFor pkgs sources candidate;
           instructionCoreConsumerProbe = instructionCoreConsumerProbe pkgs;
           jsonExports = jsonExports pkgs;
           binaryRuntime = nativeInstructionBinaryRuntime pkgs;
@@ -376,7 +378,7 @@
           sources = nativeInstructionSources pkgs;
           policies = nativeInstructionPolicies pkgs;
           featureTests = nativeInstructionTests pkgs;
-          policyVerification = nativeInstructionLoweringPolicyVerification pkgs;
+          policyVerification = nativeInstructionLoweringPolicyVerification pkgs null;
           instructionLoweringPolicy = nativeInstructionLoweringPolicy pkgs;
           metaLoweringPolicy = nativeMetaLoweringPolicy pkgs;
           executor = executor pkgs;
@@ -659,15 +661,17 @@
         };
       nativeInstructionLoweringPolicy = pkgs: (instructionLoweringPolicy pkgs).artifact;
       nativeInstructionLoweringPolicyVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/instruction-lowering-policy-check.nix {
-          inherit pkgs;
+          inherit pkgs candidateCue;
           schema = ../../bootstrap/schema.cue;
           nativePolicy = instructionLoweringPolicy pkgs;
-          canonicalConsumer = instructionCanonicalVerification pkgs (specSources pkgs true);
+          canonicalConsumer = instructionCanonicalVerification pkgs (specSources pkgs true) (
+            candidateCue != null
+          );
           coreConsumer = instructionCoreConsumer;
           moduleConsumer = instructionModuleConsumer;
-          proofConsumer = instructionCanonicalConsumer pkgs (specSources pkgs true);
+          proofConsumer = instructionCanonicalConsumerFor pkgs (specSources pkgs true) (candidateCue != null);
           exporterSources = specSources pkgs false;
           canonicalSources = specSources pkgs true;
           specExporter = specExporter pkgs;
@@ -714,7 +718,7 @@
           exporterSources = specSources pkgs false;
           moduleText = nativeInstructionModuleText pkgs;
           moduleControls = nativeInstructionModuleControls pkgs;
-          loweringVerification = nativeInstructionLoweringPolicyVerification pkgs;
+          loweringVerification = nativeInstructionLoweringPolicyVerification pkgs null;
           unaryTables = nativeInstructionUnaryTables pkgs;
           rightField = nativeInstructionRightField pkgs;
           rightOperand = nativeInstructionRightOperand pkgs;
@@ -776,9 +780,9 @@
       sliceLowerSources = pkgs: (sliceLower pkgs).sources;
       nativeSliceLower = pkgs: (sliceLower pkgs).artifact;
       nativeSliceLowerVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/slice-lower-check.nix {
-          inherit pkgs;
+          inherit pkgs candidateCue;
           bootstrapRoot = ../../bootstrap;
           toolingRoot = ./.;
           sliceLower = sliceLower pkgs;
@@ -807,9 +811,9 @@
       nativePrimaryMinimum = pkgs: kind: (primaryMinimum pkgs kind).artifact;
       primaryMinimumBuildClosure = pkgs: kind: (primaryMinimum pkgs kind).buildClosure;
       primaryMinimaCheck =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/primary-minima-check.nix {
-          inherit pkgs;
+          inherit pkgs candidateCue;
           bootstrapRoot = ../../bootstrap;
           toolingRoot = ./.;
           primaryMinimum = primaryMinimum pkgs;
@@ -827,8 +831,9 @@
           nativePrattCodegen = nativePrattCodegen pkgs;
           nativeInstructionCodegen = nativeInstructionCodegen pkgs;
         };
-      primaryMinimaVerificationSources = pkgs: (primaryMinimaCheck pkgs).sources;
-      nativePrimaryMinimaVerification = pkgs: (primaryMinimaCheck pkgs).verification;
+      primaryMinimaVerificationSources = pkgs: (primaryMinimaCheck pkgs null).sources;
+      nativePrimaryMinimaVerification =
+        pkgs: candidateCue: (primaryMinimaCheck pkgs candidateCue).verification;
       primaryRuntimeChecks =
         pkgs:
         import ./nix/primary-minima-runtime.nix {
@@ -836,11 +841,11 @@
           toolingRoot = ./.;
         };
       primaryMinimaRuntime =
-        pkgs: (primaryRuntimeChecks pkgs).primary (nativePrimaryMinimaVerification pkgs);
+        pkgs: (primaryRuntimeChecks pkgs).primary (nativePrimaryMinimaVerification pkgs null);
       primaryControlMinimaCheck =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/primary-control-minima-check.nix {
-          inherit pkgs;
+          inherit pkgs candidateCue;
           bootstrapRoot = ../../bootstrap;
           toolingRoot = ./.;
           primaryMinimum = primaryMinimum pkgs;
@@ -860,14 +865,15 @@
           nativeInstructionCodegen = nativeInstructionCodegen pkgs;
           primaryMinimaVerificationSources = primaryMinimaVerificationSources pkgs;
         };
-      primaryControlMinimaSources = pkgs: (primaryControlMinimaCheck pkgs).sources;
-      nativePrimaryControlMinimaVerification = pkgs: (primaryControlMinimaCheck pkgs).verification;
+      primaryControlMinimaSources = pkgs: (primaryControlMinimaCheck pkgs null).sources;
+      nativePrimaryControlMinimaVerification =
+        pkgs: candidateCue: (primaryControlMinimaCheck pkgs candidateCue).verification;
       primaryControlMinimaRuntime =
-        pkgs: (primaryRuntimeChecks pkgs).control (nativePrimaryControlMinimaVerification pkgs);
+        pkgs: (primaryRuntimeChecks pkgs).control (nativePrimaryControlMinimaVerification pkgs null);
       prattMinima =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/pratt-minima-evidence.nix {
-          inherit pkgs;
+          inherit pkgs candidateCue;
           bootstrapRoot = ../../bootstrap;
           toolingRoot = ./.;
           specExporter = specExporter pkgs;
@@ -876,11 +882,11 @@
           indexMinimum = nativePrimaryMinimum pkgs "pratt-index";
           sliceMinimum = nativePrimaryMinimum pkgs "pratt-slice";
         };
-      prattMinimaEvidence = pkgs: (prattMinima pkgs).evidence;
+      prattMinimaEvidence = pkgs: (prattMinima pkgs null).evidence;
       nativePrattMinimaVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/pratt-minima-check.nix {
-          inherit pkgs;
+          inherit pkgs candidateCue;
           bootstrapRoot = ../../bootstrap;
           toolingRoot = ./.;
           primaryMinimum = primaryMinimum pkgs;
@@ -898,7 +904,7 @@
           nativePrattCodegen = nativePrattCodegen pkgs;
           nativeInstructionCodegen = nativeInstructionCodegen pkgs;
           sliceLower = sliceLower pkgs;
-          prattMinima = prattMinima pkgs;
+          prattMinima = prattMinima pkgs candidateCue;
           primaryControlMinimaSources = primaryControlMinimaSources pkgs;
           primaryMinimaVerificationSources = primaryMinimaVerificationSources pkgs;
         };
@@ -1332,6 +1338,7 @@
           cue-v018-candidate-instruction-binary-tables = nativeInstructionBinaryTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-binary-runtime = nativeInstructionBinaryRuntimeVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-core-cases = nativeInstructionCoreCasesVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-lowering-policy = nativeInstructionLoweringPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-module = nativeInstructionModuleVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-module-controls = nativeInstructionModuleControlsVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-module-text = nativeInstructionModuleTextVerification pkgs cue-v018-candidate;
@@ -1341,6 +1348,10 @@
           cue-v018-candidate-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-tables = nativePrattTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-lowering-policy = nativePrattLoweringPolicyVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-pratt-minima = nativePrattMinimaVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-primary-minima = nativePrimaryMinimaVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-primary-control-minima = nativePrimaryControlMinimaVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-slice-lower = nativeSliceLowerVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-profile = prattProfileCheck pkgs {
             goCue = cue-v018-candidate;
             candidateV018 = true;
@@ -1488,15 +1499,15 @@
           native-instruction-binary-tables = nativeInstructionBinaryTablesVerification pkgs null;
           native-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs null;
           native-instruction-module = nativeInstructionModuleVerification pkgs null;
-          native-instruction-lowering-policy = nativeInstructionLoweringPolicyVerification pkgs;
+          native-instruction-lowering-policy = nativeInstructionLoweringPolicyVerification pkgs null;
           native-instruction-module-text = nativeInstructionModuleTextVerification pkgs null;
           native-instruction-module-controls = nativeInstructionModuleControlsVerification pkgs null;
-          native-slice-lower = nativeSliceLowerVerification pkgs;
-          native-primary-minima = nativePrimaryMinimaVerification pkgs;
+          native-slice-lower = nativeSliceLowerVerification pkgs null;
+          native-primary-minima = nativePrimaryMinimaVerification pkgs null;
           primary-minima-runtime = primaryMinimaRuntime pkgs;
-          native-primary-control-minima = nativePrimaryControlMinimaVerification pkgs;
+          native-primary-control-minima = nativePrimaryControlMinimaVerification pkgs null;
           primary-control-minima-runtime = primaryControlMinimaRuntime pkgs;
-          native-pratt-minima = nativePrattMinimaVerification pkgs;
+          native-pratt-minima = nativePrattMinimaVerification pkgs null;
           pratt-minima-runtime-base = prattMinimaRuntime pkgs "base";
           pratt-minima-runtime-index = prattMinimaRuntime pkgs "index";
           pratt-minima-runtime-slice = prattMinimaRuntime pkgs "slice";

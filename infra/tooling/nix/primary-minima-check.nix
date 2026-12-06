@@ -17,8 +17,16 @@
   nativeUnifyCodegen,
   nativePrattCodegen,
   nativeInstructionCodegen,
+  candidateCue ? null,
 }:
 let
+  inherit (import ./verifier-cue.nix { inherit pkgs candidateCue; }) goCue extraForbidden;
+  name =
+    if candidateCue == null then
+      "cuestacean-native-primary-minima-verification"
+    else
+      "cue-v018-candidate-primary-minima";
+  forbiddenSourceDrvs = if candidateCue == null then " ${pkgs.cue.src.drvPath}" else extraForbidden;
   baselines = map (name: bootstrapRoot + "/generated/${name}.rs") [
     "record-primary"
     "record-primary-high-minimum"
@@ -46,6 +54,13 @@ let
   };
   provider = toolingRoot + "/primary-minimum-provider.sh";
   harness = toolingRoot + "/test-primary-minima.sh";
+  verificationScript = import ./minima-verifier-script.nix {
+    inherit pkgs candidateCue;
+    script = harness;
+  };
+  stagedForbidden = pkgs.lib.optionalString (
+    candidateCue != null
+  ) " ${verificationScript} ${verificationScript.drvPath}";
   provenance =
     kind: sibling:
     let
@@ -61,7 +76,7 @@ let
         producer=${producer.artifact}
         mkdir -p "$out/provenance/${kind}"
         cd "$out/provenance/${kind}"
-        for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src} ${pkgs.cue.src.drvPath} \
+        for forbidden in ${pkgs.cue} ${pkgs.cue.drvPath} ${pkgs.cue.src}${forbiddenSourceDrvs} \
           ${jsonExports} ${jsonExports.drvPath} \
           ${executor} ${executor.drvPath} \
           ${legacyCodegenSeed} ${legacyCodegenSeed.drvPath} \
@@ -75,7 +90,7 @@ let
           ${nativeInstructionCodegen} ${nativeInstructionCodegen.drvPath} \
           ${other.sources} \
           ${other.artifact} ${other.artifact.drvPath} \
-          ${provider} ${harness} \
+          ${provider} ${harness}${stagedForbidden} \
           ${toolingRoot + "/primary-minima-runtime.rs"} ${sources} \
           ${bootstrapRoot + "/generated/record-primary.rs"} \
           ${bootstrapRoot + "/generated/record-primary-high-minimum.rs"} \
@@ -120,13 +135,13 @@ let
 in
 {
   inherit sources;
-  verification = pkgs.runCommand "cuestacean-native-primary-minima-verification" { } ''
+  verification = pkgs.runCommand name { } ''
     set -euo pipefail
     mkdir -p "$out"
     ${provenance "record" "conjunction"}
     ${provenance "conjunction" "record"}
-    ${pkgs.bash}/bin/bash ${harness} \
-      ${pkgs.cue}/bin/cue ${pkgs.jq}/bin/jq \
+    ${pkgs.bash}/bin/bash ${verificationScript} \
+      ${goCue}/bin/cue ${pkgs.jq}/bin/jq \
       ${specExporter}/bin/cuestacean-spec-export \
       ${nativePrattCodegen}/bin/bootstrap-pratt-codegen \
       ${pkgs.rustfmt}/bin/rustfmt ${jsonExports} \
