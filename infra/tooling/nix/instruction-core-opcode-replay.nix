@@ -3,6 +3,7 @@
   pkgs,
   candidateCue,
   bootstrapRoot,
+  backfill ? false,
 }:
 let
   inherit (pkgs.lib.fileset) toSource unions;
@@ -31,9 +32,18 @@ let
     );
   };
 in
-pkgs.runCommand "cue-v018-candidate-instruction-core-opcode-replay" { } ''
-  mkdir "$out"
-  ${pkgs.python3}/bin/python3 -I -B ${../replay-instruction-core-opcodes.py} \
-    ${sources} ${../instruction-closedness-probe.py} \
-    ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue "$out/phases.json"
-''
+if backfill then
+  pkgs.runCommand "cue-v018-candidate-instruction-core-backfill-replay" { } ''
+    mkdir "$out"
+    ${pkgs.python3}/bin/python3 -I -B ${../replay-instruction-core-backfill.py} \
+      ${sources} ${../instruction-closedness-probe.py} ${../replay-instruction-core-opcodes.py} \
+      ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue ${pkgs.jq}/bin/jq \
+      ${pkgs.bash}/bin/sh "$out/phases.json"
+  ''
+else
+  pkgs.runCommand "cue-v018-candidate-instruction-core-opcode-replay" { } ''
+    mkdir "$out"
+    ${pkgs.python3}/bin/python3 -I -B ${../replay-instruction-core-opcodes.py} \
+      ${sources} ${../instruction-closedness-probe.py} \
+      ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue "$out/phases.json"
+  ''
