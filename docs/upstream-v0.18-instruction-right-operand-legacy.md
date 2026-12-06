@@ -126,7 +126,27 @@ later typed assertion. The recipe exited 0 with empty stderr; 101 of the 114
 reviewed output files are byte-identical (including all Rust), two more JSON
 exports match after sorting, and 11 CUE diagnostic receipts differ. The staged
 current bridge is the one additional evidence file. No Nix build, upstream
-script, pin change, sandbox qualification or publication was performed.
+script, pin change, sandbox qualification or publication was performed in that survey.
+
+## Opt-in sandbox verifier
+
+`packages.x86_64-linux.cue-v018-candidate-instruction-right-operand` locks
+both the fresh historical reconstruction and its projection. The original
+provider gates still see the original bridge. Only full exports use the
+checked projections, with separate staging for the current and historical
+routes. The natural, left-twice, and reverse selectors give the same complete
+policy in both orders, including against the three reviewed policy digests.
+The original verifier is unchanged.
+
+The gate also exercises the admission difference in both orders: reviewed
+Go with the original historical bridge accepts `cases.unknown`, while the
+candidate's closed bridge rejects that exact field at full export, with
+exit 1 and empty stdout. An unqualified selector in ordinary legacy mode
+fails setup (125), not evaluation. Neither staging file is retained in the
+output. Of the 114 reviewed files, 112 match byte-for-byte, including all
+Rust and native closure receipts. The other two differ only in JSON member
+order; 15 additional files record the bounded comparisons and controls.
+This is not an admission-equivalent replacement for the historical bridge.
 
 | Receipt | SHA-256 |
 | --- | --- |

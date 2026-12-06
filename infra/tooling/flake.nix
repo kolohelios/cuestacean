@@ -1022,10 +1022,11 @@
       instructionOperandSources = pkgs: (instructionRightOperand pkgs).sources;
       nativeInstructionRightOperand = pkgs: (instructionRightOperand pkgs).artifact;
       nativeInstructionRightOperandVerification =
-        pkgs:
+        pkgs: candidateCue:
         import ./nix/instruction-right-operand-check.nix {
           inherit
             pkgs
+            candidateCue
             instructionCoreConsumer
             instructionRuntimeConsumer
             instructionGroupInverse
@@ -1336,6 +1337,7 @@
           cue-v018-candidate-instruction-module-text = nativeInstructionModuleTextVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-operand-cases = nativeInstructionOperandCasesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-right-field = nativeInstructionRightFieldVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-right-operand = nativeInstructionRightOperandVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-tables = nativePrattTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-lowering-policy = nativePrattLoweringPolicyVerification pkgs cue-v018-candidate;
@@ -1480,7 +1482,7 @@
           native-scan-lowering-policy = nativeScanLoweringPolicyVerification pkgs null;
           native-instruction-core-cases = nativeInstructionCoreCasesVerification pkgs null;
           native-instruction-right-field = nativeInstructionRightFieldVerification pkgs null;
-          native-instruction-right-operand = nativeInstructionRightOperandVerification pkgs;
+          native-instruction-right-operand = nativeInstructionRightOperandVerification pkgs null;
           native-instruction-operand-cases = nativeInstructionOperandCasesVerification pkgs null;
           native-instruction-binary-runtime = nativeInstructionBinaryRuntimeVerification pkgs null;
           native-instruction-binary-tables = nativeInstructionBinaryTablesVerification pkgs null;

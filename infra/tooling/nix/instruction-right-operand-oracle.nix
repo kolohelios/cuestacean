@@ -3,7 +3,18 @@
   bootstrapRoot,
   instructionCoreConsumer,
   instructionRuntimeConsumer,
+  candidate,
 }:
+let
+  legacyModes =
+    "legacy" + (if candidate then "|legacy-extra-case|legacy-reviewed-extra-case" else "");
+  fullExport = if candidate then "full_right_operand" else "cue";
+  moduleInputs =
+    if candidate then
+      ''case "$mode" in ${legacyModes}) moduleInputs=();; esac''
+    else
+      ''if test "$mode" = legacy; then moduleInputs=(); fi'';
+in
 ''
   schema=${bootstrapRoot + "/schema.cue"}
   bridge=${bootstrapRoot + "/lowering-fragments.cue"}
@@ -37,17 +48,17 @@
       accepted) right_gate || return; operand_gate || return; group_gate || return; runtime_gate binary-placed.cue || return; providers=("$right" "$operand" "$group" "$runtime") ;;
       backfill) right_gate || return; providers=("$right" "$group" "$runtime") ;;
       missing-right) providers=("$operand" "$group" "$runtime") ;;
-      legacy) ;;
+      ${legacyModes}) ;;
       *) return 1 ;;
     esac
     module_gate "$text" "$first" "$step" || return
     moduleInputs=("$module")
-    if test "$mode" = legacy; then moduleInputs=(); fi
+    ${moduleInputs}
     touch full-export-started
     if test "$order" = reverse; then
-      cue export "''${moduleInputs[@]}" "$context" "$step" "$first" "$text" "$unary" binary-placed.cue "''${providers[@]}" "$core" "$bridge" "$schema"
+      ${fullExport} export "''${moduleInputs[@]}" "$context" "$step" "$first" "$text" "$unary" binary-placed.cue "''${providers[@]}" "$core" "$bridge" "$schema"
     else
-      cue export "''${moduleInputs[@]}" "$schema" "$bridge" "$core" "''${providers[@]}" binary-placed.cue "$unary" "$text" "$first" "$step" "$context"
+      ${fullExport} export "''${moduleInputs[@]}" "$schema" "$bridge" "$core" "''${providers[@]}" binary-placed.cue "$unary" "$text" "$first" "$step" "$context"
     fi
   }
 ''
