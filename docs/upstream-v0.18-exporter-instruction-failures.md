@@ -85,7 +85,7 @@ asserts Go success at `decoded:56`.
 | --- | --- | --- |
 | `arbitrary_keys_methods_affixes_and_actual_source_swaps_predict_complete_data` | **Export**, L407: after standalone native/Go tree comparisons, first actual source key swap, placed native Binary Tables, natural policy. The arbitrary standalone table is not the failing input. | 1434 / 9481 |
 | `raw_default_free_go_import_and_native_import_preserve_scoped_r_and_cursor_contexts` | **Export**, L449: natural full export with the placed native Binary Tables first; full export of placed Go Tables and the Right/cursor override comparisons are later. Both source artifacts here are default-free. | 1634 / 9281 |
-| `bypass_counterfactual_backfills_select_op_but_real_consumer_stops_first` | **Bypass**, L563: missing Binary `select.op`; isolated gate refusal and zero full exports were checked first. The explicit counterfactual skips Binary and dependent Runtime checks, not Core/Right/R/Group/Module. | 1233 / 9080 |
+| `bypass_counterfactual_backfills_select_op_but_real_consumer_stops_first` | **Bypass**, L563: missing Binary `select.op`; isolated gate refusal and zero full exports were checked first. The explicit counterfactual skips Binary and dependent Runtime checks, not Core/Right/R/Group/Module. The [backfill replay](upstream-v0.18-binary-backfill.md) checks both paths independently. | 1233 / 9080 |
 | `go_schema_negatives_are_distinct_from_go_accepted_typed_boundary_controls` | **Go accept**, L640: first positive full export with `aliases.index = "noSuchCase"`, after the earlier schema-negative probes. The 129-byte selector control is later; the real typed compiler checks belong to Nix. | 1834 / 9681 |
 
 [`instruction_core_cases.rs`](../bootstrap/spec-export/tests/instruction_core_cases.rs)
