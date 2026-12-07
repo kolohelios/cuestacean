@@ -1398,6 +1398,14 @@
                 candidateCue = cue-v018-candidate;
                 bootstrapRoot = ../../bootstrap;
               };
+          cue-v018-candidate-instruction-binary-typed-replay =
+            import ./nix/instruction-binary-backfill-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                bootstrapRoot = ../../bootstrap;
+                compiler = nativeInstructionCodegen pkgs;
+              };
           cue-v018-candidate-instruction-binary-runtime = nativeInstructionBinaryRuntimeVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-core-cases = nativeInstructionCoreCasesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-core-opcode-replay =
