@@ -1458,6 +1458,14 @@
                 bootstrapRoot = ../../bootstrap;
               };
           cue-v018-candidate-instruction-right-operand = nativeInstructionRightOperandVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-r-legacy-mask-replay =
+            import ./nix/instruction-r-backfill-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                bootstrapRoot = ../../bootstrap;
+                legacyMasks = true;
+              };
           cue-v018-candidate-instruction-r-backfill-replay = import ./nix/instruction-r-backfill-replay.nix {
             inherit pkgs;
             candidateCue = cue-v018-candidate;
