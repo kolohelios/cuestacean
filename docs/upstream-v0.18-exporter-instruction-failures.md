@@ -148,7 +148,7 @@ asserts Go success at `decoded:53`.
 | Failing test | First failed stage and route | Log D/R |
 | --- | --- | --- |
 | `raw_scoped_nine_sites_both_priorities_orders_masks_and_complete_original_policy` | **Legacy**, L565: first natural baseline with the original preference inline (alias at L35 in `bridge.cue`), no separate Right operand. All masks and alternate priority/contexts follow. | 5770 / 13617 |
-| `isolated_missing_owner_field_fail_stop_despite_actual_all_left_backfill` | **Bypass**, L614: current bridge, no Right, all-left context and `BypassRightAndOperand` mode; no Right/R/Group/Runtime gate in this route. Stops before the legacy counterpart and the ordinary isolated omission/recovery assertions. | 5846 / 13693 |
+| `isolated_missing_owner_field_fail_stop_despite_actual_all_left_backfill` | **Bypass**, L614: current bridge, no Right, all-left context and `BypassRightAndOperand` mode; no Right/R/Group/Runtime gate in this route. Stops before the legacy counterpart and the ordinary isolated omission/recovery assertions. The [Right Field replay](upstream-v0.18-right-field-backfill.md) covers the bounded current and historical comparison. | 5846 / 13693 |
 | `raw_gate_discards_selection_selected_data_conflicts_and_go_typed_phase_inputs` | **Export**, L671: **selected native Right DATA** placed by Go, then natural selector; raw natural is the second operand of `assert_eq!` and is not reached. This is *not* the later selected-DATA left-twice conflict, nor any typed-phase test. | 6047 / 13894 |
 
 [`instruction_right_operand.rs`](../bootstrap/spec-export/tests/instruction_right_operand.rs)
