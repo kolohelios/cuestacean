@@ -1423,6 +1423,12 @@
                 bootstrapRoot = ../../bootstrap;
                 backfill = true;
               };
+          cue-v018-candidate-instruction-core-typed-replay = import ./nix/instruction-core-opcode-replay.nix {
+            inherit pkgs;
+            candidateCue = cue-v018-candidate;
+            bootstrapRoot = ../../bootstrap;
+            compiler = nativeInstructionCodegen pkgs;
+          };
           cue-v018-candidate-instruction-lowering-policy = nativeInstructionLoweringPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-module = nativeInstructionModuleVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-module-backfill-replay =

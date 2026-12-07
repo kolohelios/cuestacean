@@ -34,6 +34,7 @@ It does not change the Core body, provider gates, selector, or operand order.
 The three successful staged outputs compare as complete JSON values; their
 stdout bytes are not identical to reviewed. The 129-byte case still tests
 **Go acceptance**, not the independently owned typed compiler length limit.
+The companion replay below checks that second phase.
 
 The isolated lane loads the original `schema.cue` and the same Core JSON,
 with only this projection and selector `-e 'cases.text.args[0]'`:
@@ -81,3 +82,41 @@ calls, including the original 38 calls per pin. The report SHA-256 is
 `sha256-+osT0KDpc1Pq1TM0Ve+Frsm15ci6cMA7YyFm5+cJZv8=`. This does not run
 Cargo, native compilers, the research suite, or the private trace. No pin,
 baseline, required assertion, or general compatibility claim changes.
+
+## Native selector byte limit
+
+The separate `cue-v018-candidate-instruction-core-typed-replay` package
+reuses the exact forward Core tuple and all ten gates. It changes only
+`cases.text.args[1].field` in the independent Core body. The reviewed raw and
+candidate staged full exports both preserve all five test strings. Each
+complete stdout goes unchanged to the existing native `bootstrap-codegen`
+with the three-rule PROGRAM from the [Core verifier](../infra/tooling/nix/instruction-core-cases-controls.nix).
+The original candidate full route still refuses at alias closedness and
+never supplies compiler input.
+
+| Selector | UTF-8 bytes | Unicode scalars | Native result, both lanes |
+| --- | ---: | ---: | --- |
+| `field` (restored) | 5 | 5 | Emits identical Rust including `runtime::text(node, "value")` |
+| 128 ASCII `x` | 128 | 128 | Passes length validation; fails later field lookup |
+| 129 ASCII `x` (original Go acceptance fixture) | 129 | 129 | Refuses at `selector must contain 1..=128 bytes` |
+| 64 `é` | 128 | 64 | Passes length validation; fails later field lookup |
+| 64 `é` followed by `x` | 129 | 65 | Refuses at `selector must contain 1..=128 bytes` |
+
+The same PROGRAM is used for every row. It supplies only the original text
+instruction field, so the 128-byte cases are not successful code generation:
+they reach the distinct `field … must be a string` error. Every rejection
+exits 2 with empty stdout. The UTF-8 pair distinguishes bytes from scalar
+count. Compiler statuses and streams match across both lanes. In a separate
+comparison, undoing the tested selector change after successful Go export
+recovers the independently recorded canonical full-policy digest.
+
+```sh
+nix build --offline --no-link --no-substitute --option sandbox true \
+  --option sandbox-fallback false ./infra/tooling#cue-v018-candidate-instruction-core-typed-replay
+```
+
+The [driver](../infra/tooling/replay-instruction-core-typed.py) records 57
+reviewed and 62 candidate calls plus ten compiler invocations. The strict
+Linux sandbox and forced rebuild match the isolated host report, SHA-256
+`afb1be7d47c2fd78d349fcb214421c5046cc094d3215ec4abd6b799827b95dad`.
+No required assertions or compiler, oracle, baseline, or trace routing change.

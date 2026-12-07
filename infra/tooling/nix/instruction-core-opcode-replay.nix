@@ -4,6 +4,7 @@
   candidateCue,
   bootstrapRoot,
   backfill ? false,
+  compiler ? null,
 }:
 let
   inherit (pkgs.lib.fileset) toSource unions;
@@ -32,7 +33,15 @@ let
     );
   };
 in
-if backfill then
+if compiler != null then
+  pkgs.runCommand "cue-v018-candidate-instruction-core-typed-replay" { } ''
+    mkdir "$out"
+    ${pkgs.python3}/bin/python3 -I -B ${../replay-instruction-core-typed.py} \
+      ${sources} ${../replay-instruction-core-opcodes.py} ${../instruction-closedness-probe.py} \
+      ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue ${compiler}/bin/bootstrap-codegen \
+      ${pkgs.jq}/bin/jq "$out/phases.json"
+  ''
+else if backfill then
   pkgs.runCommand "cue-v018-candidate-instruction-core-backfill-replay" { } ''
     mkdir "$out"
     ${pkgs.python3}/bin/python3 -I -B ${../replay-instruction-core-backfill.py} \
