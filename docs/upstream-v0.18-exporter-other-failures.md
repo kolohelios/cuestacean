@@ -101,7 +101,10 @@ test also checks `jq -S` Go output against native bytes. **No failure here is
 merely byte drift.** The [opt-in Pratt verifier meet](upstream-v0.18-policy-verifiers.md#opt-in-closed-meet-replay)
 is separate evidence and was not used to stage the inventoried tests.
 The [whole-owner phase replay](upstream-v0.18-pratt-owner-phases.md) checks
-all three omissions on the original and separately staged routes.
+all three omissions on the original and separately staged routes. The
+[positive consumer replay](upstream-v0.18-pratt-consumers.md) compares the
+renamed, contextual, and native-placed routes without substituting a fully
+materialized policy for a live owner.
 
 ### Scalar defaults: opposite result at lexical admission
 
