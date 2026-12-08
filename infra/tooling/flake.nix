@@ -1449,6 +1449,13 @@
               };
           cue-v018-candidate-instruction-module-text = nativeInstructionModuleTextVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-operand-cases = nativeInstructionOperandCasesVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-group-legacy-replay =
+            import ./nix/instruction-group-legacy-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                bootstrapRoot = ../../bootstrap;
+              };
           cue-v018-candidate-instruction-right-field = nativeInstructionRightFieldVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-right-field-backfill-replay =
             import ./nix/instruction-right-field-backfill-replay.nix

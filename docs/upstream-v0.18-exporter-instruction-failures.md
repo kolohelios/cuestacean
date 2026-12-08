@@ -132,7 +132,7 @@ asserts Go success at `decoded:87`.
 | Failing test | First failed stage and route | Log D/R |
 | --- | --- | --- |
 | `complete_handwritten_tree_raw_orders_repeats_names_and_source_effects` | **Export**, L571: live Group after its first source effect (L field `left` → `right`); standalone Group checks including the mutated tree reached success. The full unmodified comparison would be next. | 5296 / 13143 |
-| `nine_sites_both_priorities_orders_complete_old_policies_and_selected_conflicts` | **Legacy**, L691: reconstructed bridge (alias at L37 in `bridge.cue`), raw Right/R and inline Group under the natural selector. No current-vs-legacy or selected Group conflict proved. | 5020 / 12867 |
+| `nine_sites_both_priorities_orders_complete_old_policies_and_selected_conflicts` | **Legacy**, L691: reconstructed bridge (alias at L37 in `bridge.cue`), raw Right/R and inline Group under the natural selector. No current-vs-legacy or selected Group conflict proved by the original run. The [inline Group replay](upstream-v0.18-group-legacy.md) checks the exact live masks and cursor contexts separately. | 5020 / 12867 |
 | `real_backfills_dependency_modes_actual_shell_fail_stop_and_recovery` | **Export**, L770: live Right/R/Group natural baseline before even the missing-sum probe, not an observed bypass or shell failure. | 5096 / 12943 |
 
 [`instruction_operand_cases_native.rs`](../bootstrap/spec-export/tests/instruction_operand_cases_native.rs)
