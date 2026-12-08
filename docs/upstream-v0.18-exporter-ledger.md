@@ -1,0 +1,173 @@
+# #401: Exporter evidence ledger
+
+**Keep v0.16.1 required.** This records follow-up evidence for the 41 failures
+in the [raw exporter census](upstream-v0.18-exporter-suite-survey.md). It is
+not a rerun, an adapter approval, or a decision to change a required
+assertion. The [instruction inventory](upstream-v0.18-exporter-instruction-failures.md)
+and [other failures](upstream-v0.18-exporter-other-failures.md) retain the exact
+first failed assertions in both candidate profiles.
+
+The ledger uses three evidence levels, not pass/fail outcomes:
+
+- **Focused (17):** a separate replay reaches the originally blocked phase
+  with the bounded operand route or recovers the intended phase after staging.
+  Later assertions, native API paths, or diagnostic identity can still be open.
+- **Related (19):** evidence exists for a related verifier, fixture or provider;
+  it does not qualify the exact Cargo assertion sequence.
+- **Drift (5):** the two Go pins disagree. Keep the authored native contract
+  and review a separate candidate expectation for the upstream role. The four
+  readiness rows are first stops; six further readiness inputs change behavior.
+
+All 41 remain failures of the original candidate run. None is counted as a
+passed Cargo test based on these standalone results.
+
+## Exact test keys
+
+The target links point to the Rust source. IDs are ledger references, not
+execution order or severity.
+
+### [container_readiness](../bootstrap/spec-export/tests/container_readiness.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 01 `structural_closedness_is_not_definition_identity` | Drift | [Readiness](upstream-v0.18-exporter-semantic-drift.md): S01 incomplete → concrete. | Review a split Go expectation; retain native incompleteness. |
+| 02 `productive_recursive_definitions_keep_inherited_closures` | Drift | [Readiness](upstream-v0.18-exporter-semantic-drift.md): R01 concrete → incomplete. | Review a split Go expectation; retain complete native output. |
+| 03 `list_bounds_not_projected_json_determine_readiness` | Drift | [Readiness](upstream-v0.18-exporter-semantic-drift.md): L04 concrete → incomplete. | Review a split Go expectation; retain complete native output. |
+| 04 `witnesses_preserve_positions_not_just_number_of_open_containers` | Drift | [Readiness](upstream-v0.18-exporter-semantic-drift.md): W04 incomplete → concrete. | Review a split Go expectation; retain native incompleteness. |
+
+### [instruction_binary_runtime](../bootstrap/spec-export/tests/instruction_binary_runtime.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 05 `true_backfills_explicit_dependency_modes_and_actual_shell_fail_stop_recovery` | Related | [Binary verifier](upstream-v0.18-instruction-binary-verifier-survey.md) exercises bounded provider and backfill routes. | Replay the Cargo `Probe::full` baseline, explicit omissions and actual shell fail-stop/recovery independently. |
+| 06 `labelled_unique_masks_full_old_policies_all_cursors_and_raw_selection_conflicts` | Focused | [Historical matrices](upstream-v0.18-runtime-legacy.md) and [selected Runtime](upstream-v0.18-runtime-selection.md) cover the named positive and conflict paths. | Retain the gates, 16 unique masks with both answer labels, all cursor states and the conflict leaf; staged conflict heading differs. |
+| 07 `whole_handwritten_tree_orders_repeats_names_and_source_effects` | Related | [Runtime selection](upstream-v0.18-runtime-selection.md) covers the same natural shape, not the source-effect test sequence. | Replay renames, repeats, method/Left/Right effects and the full independent Runtime policy. |
+
+### [instruction_binary_runtime_native](../bootstrap/spec-export/tests/instruction_binary_runtime_native.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 08 `all_six_source_effects_rebuild_native_chain_and_complete_raw_native_policies` | Related | [Binary verifier](upstream-v0.18-instruction-binary-verifier-survey.md) has source effects in its own recipe. | Check the native chain's exact six Cargo mutations and raw/placed full policies; retain produced DATA bytes. |
+| 09 `independent_preparation_ledger_source_provider_adapter_bounds_and_pipeline_isolation` | Related | [Binary verifier](upstream-v0.18-instruction-binary-verifier-survey.md) has raw/placed comparisons. | Replay raw vs all-placed following the independent native preparation ledger, bounds and recovery. |
+
+### [instruction_binary_tables](../bootstrap/spec-export/tests/instruction_binary_tables.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 10 `bypass_counterfactual_backfills_select_op_but_real_consumer_stops_first` | Focused | [Binary backfill](upstream-v0.18-binary-backfill.md) separates the missing selector-op gate from the explicit full bypass. | Retain exact checked and bypass argv and refuse a gate failure as backfill evidence. |
+| 11 `arbitrary_keys_methods_affixes_and_actual_source_swaps_predict_complete_data` | Related | [Binary verifier](upstream-v0.18-instruction-binary-verifier-survey.md) has independently composed native controls. | Qualify full policies after the original key/method/affix mutations, not just standalone DATA. |
+| 12 `raw_default_free_go_import_and_native_import_preserve_scoped_r_and_cursor_contexts` | Related | [Binary verifier](upstream-v0.18-instruction-binary-verifier-survey.md) has placed inputs and live refinements in a separate recipe. | Compare the two actual default-free imports under the original Right and cursor contexts. |
+| 13 `go_schema_negatives_are_distinct_from_go_accepted_typed_boundary_controls` | Focused | [Binary typed](upstream-v0.18-binary-typed.md) separates provider/schema failures from Go acceptance and compiler rejection. | The full schema heading is not a leaf witness; retain exact compiler exit/empty stdout and valid Rust control. |
+
+### [instruction_core_cases](../bootstrap/spec-export/tests/instruction_core_cases.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 14 `whole_policy_raw_native_both_orders_and_unresolved_contexts` | Related | [Core typed](upstream-v0.18-core-opcode-phases.md) covers fixed shape and typed controls. | Replay natural and unresolved full comparisons with actual native Core `body.json` and original raw Core. |
+| 15 `real_backfill_and_fail_stop_shell_conditionals_without_shape_composition` | Focused | [Core backfill](upstream-v0.18-core-backfill.md) proves the bounded shape-only bypass and exact unadapted shell statuses. | Retain the repaired full-export marker and separate the unadapted candidate's later alias refusal. |
+| 16 `four_helper_source_effects_reach_complete_native_and_raw_policies` | Related | [Core verifier](upstream-v0.18-instruction-verifier-survey.md#opt-in-core-verifier) has source effects under its own recipe. | Replay the four Cargo helper mutations with both raw and native whole policies. |
+| 17 `go_opcode_shape_rejections_are_separate_from_typed_selector_limit` | Focused | [Core phases](upstream-v0.18-core-opcode-phases.md) qualify the Go acceptance/typed boundary and isolate the nested opcode leaf. | The staged full nested negative still stops at closedness; the separate schema witness is not full diagnostic parity. |
+
+### [instruction_module](../bootstrap/spec-export/tests/instruction_module.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 18 `whole_source_effects_rebuild_entire_cohort_raw_contexts_and_all_unaffected_siblings` | Related | [Full Module verifier](upstream-v0.18-instruction-module-verifier-survey.md#full-module-exact-argv-follow-up) has exact argv for its own recipe. | Replay actual placed vs raw Module cohorts and the test's historical inverse/repeats. |
+| 19 `complete_independent_tree_payloads_chain_orders_repeats_names_and_original_bridge` | Related | [Module verifier](upstream-v0.18-instruction-module-verifier-survey.md) exercises its own source mutations. | Qualify the whole Cargo cohort and independently expected unaffected siblings after each source effect. |
+| 20 `exhaustive_shape_provider_phases_quad_gate_fail_stop_and_direct_hybrid_negative_control` | Focused | [Module backfill](upstream-v0.18-module-backfill.md) proves missing `module[0].op` fails its gate but backfills in the named bypass. | Direct hybrid, malformed-provider and shell recovery are separate work. |
+
+### [instruction_module_controls](../bootstrap/spec-export/tests/instruction_module_controls.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 21 `both_helpers_and_op_slots_are_required_and_schema_negatives_publish_no_json` | Focused | [Cursor phases](upstream-v0.18-cursor-phases.md) restores inspectable whole `eval` but keeps ordinary export gated. | Replay the later wrong-type, extra-field and opcode negatives. |
+| 22 `four_independent_raw_cursor_states_and_materialized_canonical_are_not_late_refinement_inputs` | Related | [Module Controls verifier](upstream-v0.18-instruction-module-verifier-survey.md#opt-in-text-and-controls-gates) compares controls under its own recipe. | Replay all four live cursor states and the selected DATA natural and refinement conflict in the Cargo tuple. |
+
+### [instruction_module_text](../bootstrap/spec-export/tests/instruction_module_text.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 23 `standard_go_import_keeps_actual_overrides_live_and_requires_both_text_slots` | Related | [Module Text verifier](upstream-v0.18-instruction-module-verifier-survey.md#opt-in-text-and-controls-gates) uses a bounded verifier recipe. | Replay the raw/imported Text contexts and incomplete/invalid slots with the test's actual DATA import. |
+
+### [instruction_operand_cases](../bootstrap/spec-export/tests/instruction_operand_cases.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 24 `nine_sites_both_priorities_orders_complete_old_policies_and_selected_conflicts` | Focused | [Inline Group](upstream-v0.18-group-legacy.md) and [owner selection](upstream-v0.18-owner-selection.md) cover live masks/cursors and selected Group. | Retain distinct gate/argv rules and the staged selected conflict leaf; no legacy extra-case claim. |
+| 25 `real_backfills_dependency_modes_actual_shell_fail_stop_and_recovery` | Related | [Operand Cases verifier](upstream-v0.18-instruction-operand-verifier-survey.md) has phase/backfill controls. | Replay the Cargo missing-sum baseline, explicit dependent-gate bypass modes and shell recovery. |
+| 26 `complete_handwritten_tree_raw_orders_repeats_names_and_source_effects` | Related | [Inline Group](upstream-v0.18-group-legacy.md) preserves the mask matrix, not source-effect assertions. | Replay changed L and Group method, exact standalone repeats and complete unaffected policy. |
+
+### [instruction_operand_cases_native](../bootstrap/spec-export/tests/instruction_operand_cases_native.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 27 `both_source_owners_reach_whole_native_and_same_source_full_go_policies` | Related | [Operand Cases verifier](upstream-v0.18-instruction-operand-verifier-survey.md) checks native and placed output independently. | Replay the exact Cargo native construction chain and both owner mutations against raw and placed policies. |
+
+### [instruction_policy](../bootstrap/spec-export/tests/instruction_policy.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 28 `every_original_owner_rebuilds_whole_affected_native_chain_with_independent_siblings` | Related | [Complete Policy verifier](upstream-v0.18-instruction-policy-verifier-survey.md) qualifies its own canonical recipe. | Replay the complete native chain and raw comparison for each Cargo source mutation, including untouched siblings. |
+| 29 `whole_independent_policy_native_stages_cli_orders_repeats_go_and_renames` | Related | [Complete Policy verifier](upstream-v0.18-instruction-policy-verifier-survey.md) has checked natural and contextual outputs. | Replay Cargo's actual renamed/placed providers, independent whole policy and Go contexts. |
+
+### [instruction_right_field](../bootstrap/spec-export/tests/instruction_right_field.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 30 `raw_scoped_nine_sites_both_priorities_orders_masks_and_complete_original_policy` | Focused | [Inline Right Field](upstream-v0.18-right-field-legacy.md) covers both exact bridge tuples across masks and cursor contexts. | Keep the separately live and inline priorities and the original per-tuple Binary import; no extra-case claim. |
+| 31 `isolated_missing_owner_field_fail_stop_despite_actual_all_left_backfill` | Focused | [Right Field backfill](upstream-v0.18-right-field-backfill.md) proves the all-left bypass for both inverses and ordinary fail-stop phases. | Keep isolated `eval` distinct from incomplete export and preserve retained inputs. |
+| 32 `raw_gate_discards_selection_selected_data_conflicts_and_go_typed_phase_inputs` | Focused | [Right Field selection](upstream-v0.18-right-field-selection.md) checks selected/live positives, source effects, local-list conflict and empty/129-byte Go phases. | No Cargo library/CLI byte-equality rerun or new typed compiler claim; keep the existing typed verifier independent. |
+
+### [instruction_right_operand](../bootstrap/spec-export/tests/instruction_right_operand.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 33 `raw_nine_site_contexts_both_priorities_orders_old_policies_and_selected_conflicts` | Focused | [Inline R](upstream-v0.18-r-legacy-masks.md) and [owner selection](upstream-v0.18-owner-selection.md) cover the live masks and selected conflict. | Preserve exact native → Go placement and the historical extra-case difference in the separate verifier. |
+| 34 `isolated_four_leaf_omissions_types_real_backfill_and_consumer_fail_stop` | Focused | [R backfill](upstream-v0.18-r-backfill.md) proves both current bypass routes while retaining the proper isolated gate. | Replay the later four-leaf deletions, wrong opcode and remaining types/phase assertions. |
+| 35 `complete_independent_native_wrapper_two_stages_and_both_raw_source_effects` | Related | [Selected R](upstream-v0.18-owner-selection.md) covers the original native materialization, not the changed-owner cases. | Replay both preference/opcode effects and native/live/placed whole policies. |
+
+### [instruction_unary_tables](../bootstrap/spec-export/tests/instruction_unary_tables.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 36 `replacement_bridge_retains_live_go_policy_contexts_and_requires_all_eleven_slots` | Related | [Unary verifier](upstream-v0.18-instruction-verifier-survey.md#opt-in-unary-verifier) covers its own raw/placed policy and negatives. | Replay the Cargo replacement bridge with exact raw/placed owners, override contexts and eleven missing slots. |
+
+### [pratt_policy](../bootstrap/spec-export/tests/pratt_policy.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 37 `profiles_work_guard_setup_errors_and_recovery_do_not_fallback` | Focused | [Pratt consumers](upstream-v0.18-pratt-consumers.md) recovers the exact unrenamed positive. | Retain native work/unsupported/setup guards and prove the later fresh recovery in the same profile. |
+| 38 `complete_independent_trees_native_cli_oracle_and_closed_helpers` | Focused | [Pratt consumers](upstream-v0.18-pratt-consumers.md) recovers renamed, unrenamed, forced and materialized positives. | Preserve the individual owner/CLI assertions and avoid claiming provider internal reversal from the staged argv reversal. |
+| 39 `all_47_required_slots_are_incomplete_without_raw_provider_filling` | Focused | [Pratt omissions](upstream-v0.18-pratt-owner-phases.md) recovers staged eval/export phases for all three omitted owners. | Retain the independent 47 slot assertions and unknown-helper control; raw omitted Add/Tables still refuse at closedness. |
+
+### [pratt_tables](../bootstrap/spec-export/tests/pratt_tables.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 40 `complete_go_policy_keeps_raw_defaults_and_requires_every_provider_slot` | Focused | [Pratt consumers](upstream-v0.18-pratt-consumers.md) covers exact raw and native Tables with live Body/Add. | Replay the later missing-Table-slot loop separately; native Tables alone are not a raw-Body fix. |
+
+### [scalar_defaults](../bootstrap/spec-export/tests/scalar_defaults.rs)
+
+| ID / test | Level | Separate evidence | Retain or resolve |
+| --- | --- | --- | --- |
+| 41 `adjacent_bottom_like_spelling_is_not_an_unmarked_top_alternative` | Drift | [Lexical sandbox replay](upstream-v0.18-exporter-semantic-drift.md) verifies adjacent `_\|` is admitted only by the candidate. | Review a split Go expectation, preserving native refusal and the spaced control. |
+
+## Next exact routes
+
+1. **Module Controls (22, then 21):** keep live First/Step separate from
+   selected cursor DATA. Check all four cursor combinations, natural equality,
+   and the late-refinement conflict; follow with the malformed and wrong-opcode
+   cases without counting an earlier gate refusal as a full-schema witness.
+2. **Operand Cases bypass (25):** replay the explicit missing-Group/backfill
+   modes and the unadapted fail-stop shell before moving to its native chain
+   (27). Compare complete policies and preserve the retained Right/R gates.
+3. **Source effects and materialized tuples:** prioritize the actual Cargo
+   provider/consumer chain over adding cases to the already bounded masks.
+   Keep fresh native outputs and default-free imports distinct from selected
+   DATA, and retain whole-value predictions and unaffected siblings.
+
+Before promotion, review all differing admissions and a concrete wiring
+proposal. Then run the whole exporter suite in both profiles with that wiring
+and independent reviewed controls. Do not skip, soften, or reclassify an
+assertion because a standalone replay advances it. The [promotion review](upstream-v0.18-promotion-review.md)
+keeps explicit isolation, conformance holds and private trace approval separate.
