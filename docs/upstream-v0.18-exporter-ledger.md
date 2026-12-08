@@ -9,10 +9,10 @@ first failed assertions in both candidate profiles.
 
 The ledger uses three evidence levels, not pass/fail outcomes:
 
-- **Focused (19):** a separate replay reaches the originally blocked phase
+- **Focused (20):** a separate replay reaches the originally blocked phase
   with the bounded operand route or recovers the intended phase after staging.
   Later assertions, native API paths, or diagnostic identity can still be open.
-- **Related (17):** evidence exists for a related verifier, fixture or provider;
+- **Related (16):** evidence exists for a related verifier, fixture or provider;
   it does not qualify the exact Cargo assertion sequence.
 - **Drift (5):** the two Go pins disagree. Keep the authored native contract
   and review a separate candidate expectation for the upstream role. The four
@@ -101,7 +101,7 @@ execution order or severity.
 
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
-| 27 `both_source_owners_reach_whole_native_and_same_source_full_go_policies` | Related | [Operand Cases verifier](upstream-v0.18-instruction-operand-verifier-survey.md) checks native and placed output independently. | Replay the exact Cargo native construction chain and both owner mutations against raw and placed policies. |
+| 27 `both_source_owners_reach_whole_native_and_same_source_full_go_policies` | Focused | [Native Group chain](upstream-v0.18-group-native-chain.md) checks both source effects with same-source raw and placed policies. | Keep live R in both Go routes and distinguish the native CLI replay from the original library API check. |
 
 ### [instruction_policy](../bootstrap/spec-export/tests/instruction_policy.rs)
 
@@ -154,9 +154,9 @@ execution order or severity.
 
 ## Next exact routes
 
-1. **Operand Cases native chain (27):** preserve the actual native preparation
-   and both owner mutations, then compare the whole raw and placed policies.
-   The separate Group bypass and shell evidence in 25 cannot replace this.
+1. **Live Operand Cases source effects (26):** retain the renamed provider
+   controls and both mutations in the original raw comparison. The native
+   placement and chain evidence in 27 cannot replace this route.
 2. **Source effects and materialized tuples:** prioritize the actual Cargo
    provider/consumer chain over adding cases to the already bounded masks.
    Keep fresh native outputs and default-free imports distinct from selected

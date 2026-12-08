@@ -1487,6 +1487,14 @@
                 nativeExporter = specExporter pkgs;
                 bootstrapRoot = ../../bootstrap;
               };
+          cue-v018-candidate-instruction-group-native-replay =
+            import ./nix/instruction-group-native-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                nativeExporter = specExporter pkgs;
+                bootstrapRoot = ../../bootstrap;
+              };
           cue-v018-candidate-instruction-group-backfill-replay =
             import ./nix/instruction-group-backfill-replay.nix
               {
