@@ -132,7 +132,7 @@ asserts Go success at `decoded:87`.
 | Failing test | First failed stage and route | Log D/R |
 | --- | --- | --- |
 | `complete_handwritten_tree_raw_orders_repeats_names_and_source_effects` | **Export**, L571: live Group after its first source effect (L field `left` → `right`); standalone Group checks including the mutated tree reached success. The full unmodified comparison would be next. | 5296 / 13143 |
-| `nine_sites_both_priorities_orders_complete_old_policies_and_selected_conflicts` | **Legacy**, L691: reconstructed bridge (alias at L37 in `bridge.cue`), raw Right/R and inline Group under the natural selector. No current-vs-legacy or selected Group conflict proved by the original run. The [inline Group replay](upstream-v0.18-group-legacy.md) checks the exact live masks and cursor contexts separately. | 5020 / 12867 |
+| `nine_sites_both_priorities_orders_complete_old_policies_and_selected_conflicts` | **Legacy**, L691: reconstructed bridge (alias at L37 in `bridge.cue`), raw Right/R and inline Group under the natural selector. No current-vs-legacy or selected Group conflict proved by the original run. The [inline Group replay](upstream-v0.18-group-legacy.md) checks the exact live masks and cursor contexts; the [selected-owner replay](upstream-v0.18-owner-selection.md) covers the later conflict. | 5020 / 12867 |
 | `real_backfills_dependency_modes_actual_shell_fail_stop_and_recovery` | **Export**, L770: live Right/R/Group natural baseline before even the missing-sum probe, not an observed bypass or shell failure. | 5096 / 12943 |
 
 [`instruction_operand_cases_native.rs`](../bootstrap/spec-export/tests/instruction_operand_cases_native.rs)
@@ -157,7 +157,7 @@ asserts Go success at `decoded:55`.
 | Failing test | First failed stage and route | Log D/R |
 | --- | --- | --- |
 | `complete_independent_native_wrapper_two_stages_and_both_raw_source_effects` | **Export**, L566: raw Right/R natural route after matching native and standalone Go wrapper checks and Go placement setup. The placed R route and source variants are later. | 6542 / 14389 |
-| `raw_nine_site_contexts_both_priorities_orders_old_policies_and_selected_conflicts` | **Legacy**, L592: first natural baseline with raw Right and inline R (alias at L36 in `bridge.cue`), not a selected R rejection. Current and historical per-site comparisons are later. The [historical mask replay](upstream-v0.18-r-legacy-masks.md) covers the exact mask family. | 6265 / 14112 |
+| `raw_nine_site_contexts_both_priorities_orders_old_policies_and_selected_conflicts` | **Legacy**, L592: first natural baseline with raw Right and inline R (alias at L36 in `bridge.cue`), not a selected R rejection. Current and historical per-site comparisons are later. The [historical mask replay](upstream-v0.18-r-legacy-masks.md) covers the exact mask family; the [selected-owner replay](upstream-v0.18-owner-selection.md) covers the later selected-R tail. | 6265 / 14112 |
 | `isolated_four_leaf_omissions_types_real_backfill_and_consumer_fail_stop` | **Bypass**, L643: live Right retained and gated, R omitted, full all-left context, `MissingOperand` mode skips dependent R/Group/Runtime gates. Before the reciprocal missing-Right, isolated leaf omissions and fail-stop assertions. The [current-route replay](upstream-v0.18-r-backfill.md) checks both omissions without adapting the retained gates. | 6341 / 14188 |
 
 ### Complete Policy and Unary
