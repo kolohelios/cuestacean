@@ -1479,6 +1479,14 @@
                 bootstrapRoot = ../../bootstrap;
               };
           cue-v018-candidate-instruction-right-field = nativeInstructionRightFieldVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-right-field-selection-replay =
+            import ./nix/instruction-right-field-selection-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                nativeExporter = specExporter pkgs;
+                bootstrapRoot = ../../bootstrap;
+              };
           cue-v018-candidate-instruction-right-field-backfill-replay =
             import ./nix/instruction-right-field-backfill-replay.nix
               {
