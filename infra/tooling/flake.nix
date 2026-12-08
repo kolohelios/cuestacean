@@ -1462,6 +1462,14 @@
                 nativeExporter = specExporter pkgs;
                 bootstrapRoot = ../../bootstrap;
               };
+          cue-v018-candidate-instruction-cursor-negatives-replay =
+            import ./nix/instruction-cursor-negatives-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                nativeExporter = specExporter pkgs;
+                bootstrapRoot = ../../bootstrap;
+              };
           cue-v018-candidate-instruction-cursor-phase-replay =
             import ./nix/instruction-cursor-phase-replay.nix
               {

@@ -80,7 +80,7 @@ execution order or severity.
 
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
-| 21 `both_helpers_and_op_slots_are_required_and_schema_negatives_publish_no_json` | Focused | [Cursor phases](upstream-v0.18-cursor-phases.md) restores inspectable whole `eval` but keeps ordinary export gated. | Replay the later wrong-type, extra-field and opcode negatives. |
+| 21 `both_helpers_and_op_slots_are_required_and_schema_negatives_publish_no_json` | Focused | [Cursor phases](upstream-v0.18-cursor-phases.md) restores inspectable whole `eval`; [malformed imports](upstream-v0.18-cursor-negatives.md) check the later negatives and recovery. | Preserve the early export gates and document the enclosing `unknownStep` refusal, not a leaf witness. |
 | 22 `four_independent_raw_cursor_states_and_materialized_canonical_are_not_late_refinement_inputs` | Focused | [Cursor selection](upstream-v0.18-cursor-selection.md) covers all four live/selected states and both conflict phases in the Cargo tuple. | Retain export-only Module gates and both leaf witnesses; this is not a new compiler or library API check. |
 
 ### [instruction_module_text](../bootstrap/spec-export/tests/instruction_module_text.rs)
@@ -154,13 +154,10 @@ execution order or severity.
 
 ## Next exact routes
 
-1. **Module Controls (21):** after the live/selected checks in 22, replay the
-   malformed and wrong-opcode cases without counting an earlier gate refusal
-   as a full-schema witness.
-2. **Operand Cases bypass (25):** replay the explicit missing-Group/backfill
+1. **Operand Cases bypass (25):** replay the explicit missing-Group/backfill
    modes and the unadapted fail-stop shell before moving to its native chain
    (27). Compare complete policies and preserve the retained Right/R gates.
-3. **Source effects and materialized tuples:** prioritize the actual Cargo
+2. **Source effects and materialized tuples:** prioritize the actual Cargo
    provider/consumer chain over adding cases to the already bounded masks.
    Keep fresh native outputs and default-free imports distinct from selected
    DATA, and retain whole-value predictions and unaffected siblings.
