@@ -1454,6 +1454,14 @@
                 bootstrapRoot = ../../bootstrap;
               };
           cue-v018-candidate-instruction-module-controls = nativeInstructionModuleControlsVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-cursor-selection-replay =
+            import ./nix/instruction-cursor-selection-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                nativeExporter = specExporter pkgs;
+                bootstrapRoot = ../../bootstrap;
+              };
           cue-v018-candidate-instruction-cursor-phase-replay =
             import ./nix/instruction-cursor-phase-replay.nix
               {

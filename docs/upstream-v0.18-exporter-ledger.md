@@ -9,10 +9,10 @@ first failed assertions in both candidate profiles.
 
 The ledger uses three evidence levels, not pass/fail outcomes:
 
-- **Focused (17):** a separate replay reaches the originally blocked phase
+- **Focused (18):** a separate replay reaches the originally blocked phase
   with the bounded operand route or recovers the intended phase after staging.
   Later assertions, native API paths, or diagnostic identity can still be open.
-- **Related (19):** evidence exists for a related verifier, fixture or provider;
+- **Related (18):** evidence exists for a related verifier, fixture or provider;
   it does not qualify the exact Cargo assertion sequence.
 - **Drift (5):** the two Go pins disagree. Keep the authored native contract
   and review a separate candidate expectation for the upstream role. The four
@@ -81,7 +81,7 @@ execution order or severity.
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
 | 21 `both_helpers_and_op_slots_are_required_and_schema_negatives_publish_no_json` | Focused | [Cursor phases](upstream-v0.18-cursor-phases.md) restores inspectable whole `eval` but keeps ordinary export gated. | Replay the later wrong-type, extra-field and opcode negatives. |
-| 22 `four_independent_raw_cursor_states_and_materialized_canonical_are_not_late_refinement_inputs` | Related | [Module Controls verifier](upstream-v0.18-instruction-module-verifier-survey.md#opt-in-text-and-controls-gates) compares controls under its own recipe. | Replay all four live cursor states and the selected DATA natural and refinement conflict in the Cargo tuple. |
+| 22 `four_independent_raw_cursor_states_and_materialized_canonical_are_not_late_refinement_inputs` | Focused | [Cursor selection](upstream-v0.18-cursor-selection.md) covers all four live/selected states and both conflict phases in the Cargo tuple. | Retain export-only Module gates and both leaf witnesses; this is not a new compiler or library API check. |
 
 ### [instruction_module_text](../bootstrap/spec-export/tests/instruction_module_text.rs)
 
@@ -154,10 +154,9 @@ execution order or severity.
 
 ## Next exact routes
 
-1. **Module Controls (22, then 21):** keep live First/Step separate from
-   selected cursor DATA. Check all four cursor combinations, natural equality,
-   and the late-refinement conflict; follow with the malformed and wrong-opcode
-   cases without counting an earlier gate refusal as a full-schema witness.
+1. **Module Controls (21):** after the live/selected checks in 22, replay the
+   malformed and wrong-opcode cases without counting an earlier gate refusal
+   as a full-schema witness.
 2. **Operand Cases bypass (25):** replay the explicit missing-Group/backfill
    modes and the unadapted fail-stop shell before moving to its native chain
    (27). Compare complete policies and preserve the retained Right/R gates.
