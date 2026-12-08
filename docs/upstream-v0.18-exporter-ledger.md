@@ -9,10 +9,10 @@ first failed assertions in both candidate profiles.
 
 The ledger uses three evidence levels, not pass/fail outcomes:
 
-- **Focused (21):** a separate replay reaches the originally blocked phase
+- **Focused (22):** a separate replay reaches the originally blocked phase
   with the bounded operand route or recovers the intended phase after staging.
   Later assertions, native API paths, or diagnostic identity can still be open.
-- **Related (15):** evidence exists for a related verifier, fixture or provider;
+- **Related (14):** evidence exists for a related verifier, fixture or provider;
   it does not qualify the exact Cargo assertion sequence.
 - **Drift (5):** the two Go pins disagree. Keep the authored native contract
   and review a separate candidate expectation for the upstream role. The four
@@ -124,7 +124,7 @@ execution order or severity.
 | --- | --- | --- | --- |
 | 33 `raw_nine_site_contexts_both_priorities_orders_old_policies_and_selected_conflicts` | Focused | [Inline R](upstream-v0.18-r-legacy-masks.md) and [owner selection](upstream-v0.18-owner-selection.md) cover the live masks and selected conflict. | Preserve exact native → Go placement and the historical extra-case difference in the separate verifier. |
 | 34 `isolated_four_leaf_omissions_types_real_backfill_and_consumer_fail_stop` | Focused | [R backfill](upstream-v0.18-r-backfill.md) proves both current bypass routes while retaining the proper isolated gate. | Replay the later four-leaf deletions, wrong opcode and remaining types/phase assertions. |
-| 35 `complete_independent_native_wrapper_two_stages_and_both_raw_source_effects` | Related | [Selected R](upstream-v0.18-owner-selection.md) covers the original native materialization, not the changed-owner cases. | Replay both preference/opcode effects and native/live/placed whole policies. |
+| 35 `complete_independent_native_wrapper_two_stages_and_both_raw_source_effects` | Focused | [Native R source effects](upstream-v0.18-r-native.md) checks the canonical and both mutated source pairs through the raw and placed policies. | Keep both native stages and all nine wrappers; the CLI replay does not replace the library API assertion. |
 
 ### [instruction_unary_tables](../bootstrap/spec-export/tests/instruction_unary_tables.rs)
 
@@ -154,9 +154,9 @@ execution order or severity.
 
 ## Next exact routes
 
-1. **Right Operand source effects (35):** replay both source mutations and
-   the whole policies with raw and native-placed R. The selected-R conflict
-   and live mask replays in 33 cannot replace these source-effect checks.
+1. **Module Text (23):** compare live and native-placed Text under the
+   original contexts and measure the incomplete and malformed slots at
+   their actual gates. The related Nix verifier is a separate route.
 2. **Source effects and materialized tuples:** prioritize the actual Cargo
    provider/consumer chain over adding cases to the already bounded masks.
    Keep fresh native outputs and default-free imports distinct from selected
