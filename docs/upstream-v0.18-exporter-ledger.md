@@ -9,10 +9,10 @@ first failed assertions in both candidate profiles.
 
 The ledger uses three evidence levels, not pass/fail outcomes:
 
-- **Focused (18):** a separate replay reaches the originally blocked phase
+- **Focused (19):** a separate replay reaches the originally blocked phase
   with the bounded operand route or recovers the intended phase after staging.
   Later assertions, native API paths, or diagnostic identity can still be open.
-- **Related (18):** evidence exists for a related verifier, fixture or provider;
+- **Related (17):** evidence exists for a related verifier, fixture or provider;
   it does not qualify the exact Cargo assertion sequence.
 - **Drift (5):** the two Go pins disagree. Keep the authored native contract
   and review a separate candidate expectation for the upstream role. The four
@@ -94,7 +94,7 @@ execution order or severity.
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
 | 24 `nine_sites_both_priorities_orders_complete_old_policies_and_selected_conflicts` | Focused | [Inline Group](upstream-v0.18-group-legacy.md) and [owner selection](upstream-v0.18-owner-selection.md) cover live masks/cursors and selected Group. | Retain distinct gate/argv rules and the staged selected conflict leaf; no legacy extra-case claim. |
-| 25 `real_backfills_dependency_modes_actual_shell_fail_stop_and_recovery` | Related | [Operand Cases verifier](upstream-v0.18-instruction-operand-verifier-survey.md) has phase/backfill controls. | Replay the Cargo missing-sum baseline, explicit dependent-gate bypass modes and shell recovery. |
+| 25 `real_backfills_dependency_modes_actual_shell_fail_stop_and_recovery` | Focused | [Group backfill](upstream-v0.18-group-backfill.md) checks each explicit bypass, ordinary gate, opcode witness and shell mode. | Keep the raw candidate shell refusal after the recovery marker distinct from the separately staged direct control. |
 | 26 `complete_handwritten_tree_raw_orders_repeats_names_and_source_effects` | Related | [Inline Group](upstream-v0.18-group-legacy.md) preserves the mask matrix, not source-effect assertions. | Replay changed L and Group method, exact standalone repeats and complete unaffected policy. |
 
 ### [instruction_operand_cases_native](../bootstrap/spec-export/tests/instruction_operand_cases_native.rs)
@@ -154,9 +154,9 @@ execution order or severity.
 
 ## Next exact routes
 
-1. **Operand Cases bypass (25):** replay the explicit missing-Group/backfill
-   modes and the unadapted fail-stop shell before moving to its native chain
-   (27). Compare complete policies and preserve the retained Right/R gates.
+1. **Operand Cases native chain (27):** preserve the actual native preparation
+   and both owner mutations, then compare the whole raw and placed policies.
+   The separate Group bypass and shell evidence in 25 cannot replace this.
 2. **Source effects and materialized tuples:** prioritize the actual Cargo
    provider/consumer chain over adding cases to the already bounded masks.
    Keep fresh native outputs and default-free imports distinct from selected
