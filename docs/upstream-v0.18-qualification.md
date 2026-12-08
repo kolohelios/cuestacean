@@ -34,9 +34,11 @@ matched. The committed required baseline SHA-256 remained
 These receipt checks did not execute the candidate builders again;
 build and rebuild evidence is in the individual notes.
 
-The [promotion review](upstream-v0.18-promotion-review.md) groups the 41
-exporter failures by required follow-up and distinguishes keeping the pin
-from a separately approved transitional isolation. Before promotion, settle
+The [exporter evidence ledger](upstream-v0.18-exporter-ledger.md) tracks all
+41 census failures by exact target and test, including what each follow-up
+proves and what remains open. The [promotion review](upstream-v0.18-promotion-review.md)
+distinguishes keeping the pin from separately approved transitional
+isolation. Before promotion, settle
 the exact candidate adapter and baseline dispositions (including
 `resolve/023`), and qualify or explicitly isolate the trace consumer
 with named provenance and a follow-up. Then validate the final paired source,
