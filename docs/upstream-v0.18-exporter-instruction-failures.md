@@ -64,7 +64,7 @@ asserts Go success at `decoded:73`.
 | Failing test | First failed stage and route | Log D/R |
 | --- | --- | --- |
 | `whole_handwritten_tree_orders_repeats_names_and_source_effects` | **Export**, L485: raw Runtime natural baseline with placed Binary Tables. The later standalone tree/repeat/name/effect assertions are not the failure. | 592 / 8239 |
-| `labelled_unique_masks_full_old_policies_all_cursors_and_raw_selection_conflicts` | **Export**, L690: current `Mode::Accepted` at the first (zero) mask, with raw Runtime and normal Right priority. Stops before the matching `Mode::Legacy` call, other masks/cursors or selected Runtime conflict. | 392 / 8439 |
+| `labelled_unique_masks_full_old_policies_all_cursors_and_raw_selection_conflicts` | **Export**, L690: current `Mode::Accepted` at the first (zero) mask, with raw Runtime and normal Right priority. Stops before the matching `Mode::Legacy` call, other masks/cursors or selected Runtime conflict. The [Runtime selection replay](upstream-v0.18-runtime-selection.md) covers the later live/selected distinction and retains the conflict leaf with staging, not the original diagnostic heading. | 392 / 8439 |
 | `true_backfills_explicit_dependency_modes_and_actual_shell_fail_stop_recovery` | **Export**, L798: complete raw Runtime natural baseline, before the omissions, explicit backfills and shell modes. | 191 / 8038 |
 
 [`instruction_binary_runtime_native.rs`](../bootstrap/spec-export/tests/instruction_binary_runtime_native.rs)
