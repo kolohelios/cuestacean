@@ -9,10 +9,10 @@ first failed assertions in both candidate profiles.
 
 The ledger uses three evidence levels, not pass/fail outcomes:
 
-- **Focused (33):** a separate replay reaches the originally blocked phase
+- **Focused (34):** a separate replay reaches the originally blocked phase
   with the bounded operand route or recovers the intended phase after staging.
   Later assertions, native API paths, or diagnostic identity can still be open.
-- **Related (3):** evidence exists for a related verifier, fixture or provider;
+- **Related (2):** evidence exists for a related verifier, fixture or provider;
   it does not qualify the exact Cargo assertion sequence.
 - **Drift (5):** the two Go pins disagree. Keep the authored native contract
   and review a separate candidate expectation for the upstream role. The four
@@ -39,7 +39,7 @@ execution order or severity.
 
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
-| 05 `true_backfills_explicit_dependency_modes_and_actual_shell_fail_stop_recovery` | Related | [Binary verifier](upstream-v0.18-instruction-binary-verifier-survey.md) exercises bounded provider and backfill routes. | Replay the Cargo `Probe::full` baseline, explicit omissions and actual shell fail-stop/recovery independently. |
+| 05 `true_backfills_explicit_dependency_modes_and_actual_shell_fail_stop_recovery` | Focused | [Runtime dependency modes](upstream-v0.18-runtime-backfill.md) cover the original bypasses, opcode and field controls, and the unadapted shell. | With the same staged bridge, only the candidate fills the missing Core opcode when its gate is bypassed. Both ordinary gates refuse; raw candidate full exports still refuse at alias closedness. |
 | 06 `labelled_unique_masks_full_old_policies_all_cursors_and_raw_selection_conflicts` | Focused | [Historical matrices](upstream-v0.18-runtime-legacy.md) and [selected Runtime](upstream-v0.18-runtime-selection.md) cover the named positive and conflict paths. | Retain the gates, 16 unique masks with both answer labels, all cursor states and the conflict leaf; staged conflict heading differs. |
 | 07 `whole_handwritten_tree_orders_repeats_names_and_source_effects` | Focused | [Live Runtime](upstream-v0.18-runtime-live.md) checks the independent tree, exact rename, repeats, and all four source effects in both orders. | Keep the Go-produced Binary imports and live Runtime distinct from the native chain. Only the candidate full bridge is staged. |
 
@@ -154,9 +154,8 @@ execution order or severity.
 
 ## Next exact routes
 
-Prioritize the remaining **Complete Policy** provider chains (28–29) and
-**Binary Runtime** fail-stop and recovery (5) over adding cases to already
-bounded masks. Keep native
+Prioritize the remaining **Complete Policy** provider chains (28–29)
+over adding cases to already bounded masks. Keep native
 producer bytes, live operands, and selected DATA distinct.
 
 Before promotion, review all differing admissions and a concrete wiring
