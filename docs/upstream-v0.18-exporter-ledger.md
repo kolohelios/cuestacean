@@ -9,10 +9,10 @@ first failed assertions in both candidate profiles.
 
 The ledger uses three evidence levels, not pass/fail outcomes:
 
-- **Focused (23):** a separate replay reaches the originally blocked phase
+- **Focused (24):** a separate replay reaches the originally blocked phase
   with the bounded operand route or recovers the intended phase after staging.
   Later assertions, native API paths, or diagnostic identity can still be open.
-- **Related (13):** evidence exists for a related verifier, fixture or provider;
+- **Related (12):** evidence exists for a related verifier, fixture or provider;
   it does not qualify the exact Cargo assertion sequence.
 - **Drift (5):** the two Go pins disagree. Keep the authored native contract
   and review a separate candidate expectation for the upstream role. The four
@@ -72,8 +72,8 @@ execution order or severity.
 
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
-| 18 `whole_source_effects_rebuild_entire_cohort_raw_contexts_and_all_unaffected_siblings` | Related | [Full Module verifier](upstream-v0.18-instruction-module-verifier-survey.md#full-module-exact-argv-follow-up) has exact argv for its own recipe. | Replay actual placed vs raw Module cohorts and the test's historical inverse/repeats. |
-| 19 `complete_independent_tree_payloads_chain_orders_repeats_names_and_original_bridge` | Related | [Module verifier](upstream-v0.18-instruction-module-verifier-survey.md) exercises its own source mutations. | Qualify the whole Cargo cohort and independently expected unaffected siblings after each source effect. |
+| 18 `whole_source_effects_rebuild_entire_cohort_raw_contexts_and_all_unaffected_siblings` | Related | [Module verifier](upstream-v0.18-instruction-module-verifier-survey.md) exercises its own source mutations. | Qualify the whole Cargo cohort and independently expected unaffected siblings after each source effect. |
+| 19 `complete_independent_tree_payloads_chain_orders_repeats_names_and_original_bridge` | Focused | [Module cohort replay](upstream-v0.18-module-cohort.md) checks the complete native cohort, both full Go routes, and the original-array source reconstruction. | Keep the reconstruction source-only and the CLI replay distinct from the Rust library assertions. |
 | 20 `exhaustive_shape_provider_phases_quad_gate_fail_stop_and_direct_hybrid_negative_control` | Focused | [Module backfill](upstream-v0.18-module-backfill.md) proves missing `module[0].op` fails its gate but backfills in the named bypass. | Direct hybrid, malformed-provider and shell recovery are separate work. |
 
 ### [instruction_module_controls](../bootstrap/spec-export/tests/instruction_module_controls.rs)
@@ -154,9 +154,9 @@ execution order or severity.
 
 ## Next exact routes
 
-1. **Full Module comparison (18):** preserve the live and native-placed
-   cohorts plus the test's original historical inverse. The Text and cursor
-   replays do not cover the whole Module tuple.
+1. **Full Module source effects (18):** rebuild the native cohort for each
+   source mutation and compare it with the original live consumer under its
+   exact contexts. Retain independent predictions for the unaffected siblings.
 2. **Source effects and materialized tuples:** prioritize the actual Cargo
    provider/consumer chain over adding cases to the already bounded masks.
    Keep fresh native outputs and default-free imports distinct from selected
