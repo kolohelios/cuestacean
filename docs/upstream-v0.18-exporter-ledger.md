@@ -9,10 +9,10 @@ first failed assertions in both candidate profiles.
 
 The ledger uses three evidence levels, not pass/fail outcomes:
 
-- **Focused (34):** a separate replay reaches the originally blocked phase
+- **Focused (35):** a separate replay reaches the originally blocked phase
   with the bounded operand route or recovers the intended phase after staging.
   Later assertions, native API paths, or diagnostic identity can still be open.
-- **Related (2):** evidence exists for a related verifier, fixture or provider;
+- **Related (1):** evidence exists for a related verifier, fixture or provider;
   it does not qualify the exact Cargo assertion sequence.
 - **Drift (5):** the two Go pins disagree. Keep the authored native contract
   and review a separate candidate expectation for the upstream role. The four
@@ -108,7 +108,7 @@ execution order or severity.
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
 | 28 `every_original_owner_rebuilds_whole_affected_native_chain_with_independent_siblings` | Related | [Complete Policy verifier](upstream-v0.18-instruction-policy-verifier-survey.md) qualifies its own canonical recipe. | Replay the complete native chain and raw comparison for each Cargo source mutation, including untouched siblings. |
-| 29 `whole_independent_policy_native_stages_cli_orders_repeats_go_and_renames` | Related | [Complete Policy verifier](upstream-v0.18-instruction-policy-verifier-survey.md) has checked natural and contextual outputs. | Replay Cargo's actual renamed/placed providers, independent whole policy and Go contexts. |
+| 29 `whole_independent_policy_native_stages_cli_orders_repeats_go_and_renames` | Focused | [Complete Policy cohort](upstream-v0.18-policy-cohort.md) checks the native chain, composition, renamed views, and all original live Go contexts. | Keep Go-produced Binary placement distinct from native DATA, and preserve the original alias refusal. |
 
 ### [instruction_right_field](../bootstrap/spec-export/tests/instruction_right_field.rs)
 
@@ -154,8 +154,8 @@ execution order or severity.
 
 ## Next exact routes
 
-Prioritize the remaining **Complete Policy** provider chains (28–29)
-over adding cases to already bounded masks. Keep native
+Prioritize the **Complete Policy** source-effect chain (28) over adding
+cases to already bounded masks. Keep native
 producer bytes, live operands, and selected DATA distinct.
 
 Before promotion, review all differing admissions and a concrete wiring
