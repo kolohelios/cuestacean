@@ -1461,6 +1461,14 @@
               };
           cue-v018-candidate-instruction-binary-runtime = nativeInstructionBinaryRuntimeVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-core-cases = nativeInstructionCoreCasesVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-core-import-replay =
+            import ./nix/instruction-core-import-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                nativeApi = cue-v018-candidate-instruction-runtime-preparation-replay.apiProbe;
+                bootstrapRoot = ../../bootstrap;
+              };
           cue-v018-candidate-instruction-core-opcode-replay =
             import ./nix/instruction-core-opcode-replay.nix
               {
