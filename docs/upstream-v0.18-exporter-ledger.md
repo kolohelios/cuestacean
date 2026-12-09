@@ -9,10 +9,10 @@ first failed assertions in both candidate profiles.
 
 The ledger uses three evidence levels, not pass/fail outcomes:
 
-- **Focused (27):** a separate replay reaches the originally blocked phase
+- **Focused (28):** a separate replay reaches the originally blocked phase
   with the bounded operand route or recovers the intended phase after staging.
   Later assertions, native API paths, or diagnostic identity can still be open.
-- **Related (9):** evidence exists for a related verifier, fixture or provider;
+- **Related (8):** evidence exists for a related verifier, fixture or provider;
   it does not qualify the exact Cargo assertion sequence.
 - **Drift (5):** the two Go pins disagree. Keep the authored native contract
   and review a separate candidate expectation for the upstream role. The four
@@ -48,7 +48,7 @@ execution order or severity.
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
 | 08 `all_six_source_effects_rebuild_native_chain_and_complete_raw_native_policies` | Focused | [Native Runtime](upstream-v0.18-runtime-native.md) rebuilds all six source effects and checks both full Cargo policy tuples and operand orders. | Retain the actual native bytes, live vs fully placed providers, and original alias refusal. Library assertions and the preparation ledger are separate. |
-| 09 `independent_preparation_ledger_source_provider_adapter_bounds_and_pipeline_isolation` | Related | [Binary verifier](upstream-v0.18-instruction-binary-verifier-survey.md) has raw/placed comparisons. | Replay raw vs all-placed following the independent native preparation ledger, bounds and recovery. |
+| 09 `independent_preparation_ledger_source_provider_adapter_bounds_and_pipeline_isolation` | Focused | [Runtime preparation](upstream-v0.18-runtime-preparation.md) checks the actual native API ledger, the CLI source bound, recovery, and the forward live/reverse placed policies. | 647 measures preparation, not successful full evaluation. Both raw candidate full exports still refuse. |
 
 ### [instruction_binary_tables](../bootstrap/spec-export/tests/instruction_binary_tables.rs)
 
@@ -154,8 +154,8 @@ execution order or severity.
 
 ## Next exact routes
 
-Prioritize the exact **Binary Runtime and Binary Tables** source effects and
-materialized tuples (9, 11–12) over adding cases to the already bounded
+Prioritize the exact **Binary Tables** source effects and materialized tuples
+(11–12) over adding cases to the already bounded
 masks. Keep fresh native outputs and default-free imports distinct from
 selected DATA, and retain whole-value predictions and unaffected siblings.
 

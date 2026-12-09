@@ -1398,6 +1398,14 @@
                 candidateCue = cue-v018-candidate;
                 bootstrapRoot = ../../bootstrap;
               };
+          cue-v018-candidate-instruction-runtime-preparation-replay =
+            import ./nix/instruction-runtime-preparation-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                nativeExporter = specExporter pkgs;
+                bootstrapRoot = ../../bootstrap;
+              };
           cue-v018-candidate-instruction-runtime-native-replay =
             import ./nix/instruction-runtime-native-replay.nix
               {
