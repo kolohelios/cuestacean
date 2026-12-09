@@ -1428,6 +1428,14 @@
                 candidateCue = cue-v018-candidate;
                 bootstrapRoot = ../../bootstrap;
               };
+          cue-v018-candidate-instruction-binary-import-replay =
+            import ./nix/instruction-binary-import-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                nativeApi = cue-v018-candidate-instruction-runtime-preparation-replay.apiProbe;
+                bootstrapRoot = ../../bootstrap;
+              };
           cue-v018-candidate-instruction-binary-effects-replay =
             import ./nix/instruction-binary-effects-replay.nix
               {
