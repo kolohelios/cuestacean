@@ -9,10 +9,10 @@ first failed assertions in both candidate profiles.
 
 The ledger uses three evidence levels, not pass/fail outcomes:
 
-- **Focused (25):** a separate replay reaches the originally blocked phase
+- **Focused (26):** a separate replay reaches the originally blocked phase
   with the bounded operand route or recovers the intended phase after staging.
   Later assertions, native API paths, or diagnostic identity can still be open.
-- **Related (11):** evidence exists for a related verifier, fixture or provider;
+- **Related (10):** evidence exists for a related verifier, fixture or provider;
   it does not qualify the exact Cargo assertion sequence.
 - **Drift (5):** the two Go pins disagree. Keep the authored native contract
   and review a separate candidate expectation for the upstream role. The four
@@ -41,7 +41,7 @@ execution order or severity.
 | --- | --- | --- | --- |
 | 05 `true_backfills_explicit_dependency_modes_and_actual_shell_fail_stop_recovery` | Related | [Binary verifier](upstream-v0.18-instruction-binary-verifier-survey.md) exercises bounded provider and backfill routes. | Replay the Cargo `Probe::full` baseline, explicit omissions and actual shell fail-stop/recovery independently. |
 | 06 `labelled_unique_masks_full_old_policies_all_cursors_and_raw_selection_conflicts` | Focused | [Historical matrices](upstream-v0.18-runtime-legacy.md) and [selected Runtime](upstream-v0.18-runtime-selection.md) cover the named positive and conflict paths. | Retain the gates, 16 unique masks with both answer labels, all cursor states and the conflict leaf; staged conflict heading differs. |
-| 07 `whole_handwritten_tree_orders_repeats_names_and_source_effects` | Related | [Runtime selection](upstream-v0.18-runtime-selection.md) covers the same natural shape, not the source-effect test sequence. | Replay renames, repeats, method/Left/Right effects and the full independent Runtime policy. |
+| 07 `whole_handwritten_tree_orders_repeats_names_and_source_effects` | Focused | [Live Runtime](upstream-v0.18-runtime-live.md) checks the independent tree, exact rename, repeats, and all four source effects in both orders. | Keep the Go-produced Binary imports and live Runtime distinct from the native chain. Only the candidate full bridge is staged. |
 
 ### [instruction_binary_runtime_native](../bootstrap/spec-export/tests/instruction_binary_runtime_native.rs)
 
@@ -155,7 +155,7 @@ execution order or severity.
 ## Next exact routes
 
 Prioritize the exact **Binary Runtime and Binary Tables** source effects and
-materialized tuples (7–9, 11–12) over adding cases to the already bounded
+materialized tuples (8–9, 11–12) over adding cases to the already bounded
 masks. Keep fresh native outputs and default-free imports distinct from
 selected DATA, and retain whole-value predictions and unaffected siblings.
 
