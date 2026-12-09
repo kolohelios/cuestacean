@@ -9,10 +9,10 @@ first failed assertions in both candidate profiles.
 
 The ledger uses three evidence levels, not pass/fail outcomes:
 
-- **Focused (30):** a separate replay reaches the originally blocked phase
+- **Focused (31):** a separate replay reaches the originally blocked phase
   with the bounded operand route or recovers the intended phase after staging.
   Later assertions, native API paths, or diagnostic identity can still be open.
-- **Related (6):** evidence exists for a related verifier, fixture or provider;
+- **Related (5):** evidence exists for a related verifier, fixture or provider;
   it does not qualify the exact Cargo assertion sequence.
 - **Drift (5):** the two Go pins disagree. Keep the authored native contract
   and review a separate candidate expectation for the upstream role. The four
@@ -63,7 +63,7 @@ execution order or severity.
 
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
-| 14 `whole_policy_raw_native_both_orders_and_unresolved_contexts` | Related | [Core typed](upstream-v0.18-core-opcode-phases.md) covers fixed shape and typed controls. | Replay natural and unresolved full comparisons with actual native Core `body.json` and original raw Core. |
+| 14 `whole_policy_raw_native_both_orders_and_unresolved_contexts` | Focused | [Core body comparison](upstream-v0.18-core-import.md) checks all five original contexts in both orders with native `body.json` and live `body.cue`. | Both routes retain each pin's Go Binary import and the live Right and cursor owners. The raw candidate refusal stays separate. |
 | 15 `real_backfill_and_fail_stop_shell_conditionals_without_shape_composition` | Focused | [Core backfill](upstream-v0.18-core-backfill.md) proves the bounded shape-only bypass and exact unadapted shell statuses. | Retain the repaired full-export marker and separate the unadapted candidate's later alias refusal. |
 | 16 `four_helper_source_effects_reach_complete_native_and_raw_policies` | Related | [Core verifier](upstream-v0.18-instruction-verifier-survey.md#opt-in-core-verifier) has source effects under its own recipe. | Replay the four Cargo helper mutations with both raw and native whole policies. |
 | 17 `go_opcode_shape_rejections_are_separate_from_typed_selector_limit` | Focused | [Core phases](upstream-v0.18-core-opcode-phases.md) qualify the Go acceptance/typed boundary and isolate the nested opcode leaf. | The staged full nested negative still stops at closedness; the separate schema witness is not full diagnostic parity. |
@@ -154,8 +154,8 @@ execution order or severity.
 
 ## Next exact routes
 
-Prioritize the exact **Core Cases** raw/native tuples and source effects
-(14, 16) over adding cases to already bounded masks. Keep fresh native
+Prioritize the exact **Core Cases** source effects (16) over adding cases to
+already bounded masks. Keep fresh native
 outputs distinct from selected DATA, and retain whole-value predictions
 and unaffected siblings.
 
