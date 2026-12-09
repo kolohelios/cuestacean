@@ -1478,6 +1478,14 @@
                 bootstrapRoot = ../../bootstrap;
               };
           cue-v018-candidate-instruction-module-text = nativeInstructionModuleTextVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-module-text-replay =
+            import ./nix/instruction-module-text-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                nativeExporter = specExporter pkgs;
+                bootstrapRoot = ../../bootstrap;
+              };
           cue-v018-candidate-instruction-operand-cases = nativeInstructionOperandCasesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-owner-selection-replay =
             import ./nix/instruction-owner-selection-replay.nix

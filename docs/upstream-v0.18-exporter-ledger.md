@@ -9,10 +9,10 @@ first failed assertions in both candidate profiles.
 
 The ledger uses three evidence levels, not pass/fail outcomes:
 
-- **Focused (22):** a separate replay reaches the originally blocked phase
+- **Focused (23):** a separate replay reaches the originally blocked phase
   with the bounded operand route or recovers the intended phase after staging.
   Later assertions, native API paths, or diagnostic identity can still be open.
-- **Related (14):** evidence exists for a related verifier, fixture or provider;
+- **Related (13):** evidence exists for a related verifier, fixture or provider;
   it does not qualify the exact Cargo assertion sequence.
 - **Drift (5):** the two Go pins disagree. Keep the authored native contract
   and review a separate candidate expectation for the upstream role. The four
@@ -87,7 +87,7 @@ execution order or severity.
 
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
-| 23 `standard_go_import_keeps_actual_overrides_live_and_requires_both_text_slots` | Related | [Module Text verifier](upstream-v0.18-instruction-module-verifier-survey.md#opt-in-text-and-controls-gates) uses a bounded verifier recipe. | Replay the raw/imported Text contexts and incomplete/invalid slots with the test's actual DATA import. |
+| 23 `standard_go_import_keeps_actual_overrides_live_and_requires_both_text_slots` | Focused | [Module Text Cargo replay](upstream-v0.18-module-text-cargo.md) checks live and placed bytes within each lane, exact contexts, and incomplete or malformed providers. | Retain the Text export gate and separate whole `eval`. Across pins the accepted policy values, not raw stdout bytes, match. |
 
 ### [instruction_operand_cases](../bootstrap/spec-export/tests/instruction_operand_cases.rs)
 
@@ -154,9 +154,9 @@ execution order or severity.
 
 ## Next exact routes
 
-1. **Module Text (23):** compare live and native-placed Text under the
-   original contexts and measure the incomplete and malformed slots at
-   their actual gates. The related Nix verifier is a separate route.
+1. **Full Module comparison (18):** preserve the live and native-placed
+   cohorts plus the test's original historical inverse. The Text and cursor
+   replays do not cover the whole Module tuple.
 2. **Source effects and materialized tuples:** prioritize the actual Cargo
    provider/consumer chain over adding cases to the already bounded masks.
    Keep fresh native outputs and default-free imports distinct from selected
