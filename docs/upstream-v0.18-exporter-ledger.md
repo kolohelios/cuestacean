@@ -9,10 +9,10 @@ first failed assertions in both candidate profiles.
 
 The ledger uses three evidence levels, not pass/fail outcomes:
 
-- **Focused (28):** a separate replay reaches the originally blocked phase
+- **Focused (29):** a separate replay reaches the originally blocked phase
   with the bounded operand route or recovers the intended phase after staging.
   Later assertions, native API paths, or diagnostic identity can still be open.
-- **Related (8):** evidence exists for a related verifier, fixture or provider;
+- **Related (7):** evidence exists for a related verifier, fixture or provider;
   it does not qualify the exact Cargo assertion sequence.
 - **Drift (5):** the two Go pins disagree. Keep the authored native contract
   and review a separate candidate expectation for the upstream role. The four
@@ -55,7 +55,7 @@ execution order or severity.
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
 | 10 `bypass_counterfactual_backfills_select_op_but_real_consumer_stops_first` | Focused | [Binary backfill](upstream-v0.18-binary-backfill.md) separates the missing selector-op gate from the explicit full bypass. | Retain exact checked and bypass argv and refuse a gate failure as backfill evidence. |
-| 11 `arbitrary_keys_methods_affixes_and_actual_source_swaps_predict_complete_data` | Related | [Binary verifier](upstream-v0.18-instruction-binary-verifier-survey.md) has independently composed native controls. | Qualify full policies after the original key/method/affix mutations, not just standalone DATA. |
+| 11 `arbitrary_keys_methods_affixes_and_actual_source_swaps_predict_complete_data` | Focused | [Binary source effects](upstream-v0.18-binary-effects.md) checks the four original sources, the three full-policy mutations, and separate native API/CLI refusals. | Keep arbitrary keys standalone and retain the compact native import bytes. The raw candidate still refuses, and compiler controls are separate. |
 | 12 `raw_default_free_go_import_and_native_import_preserve_scoped_r_and_cursor_contexts` | Related | [Binary verifier](upstream-v0.18-instruction-binary-verifier-survey.md) has placed inputs and live refinements in a separate recipe. | Compare the two actual default-free imports under the original Right and cursor contexts. |
 | 13 `go_schema_negatives_are_distinct_from_go_accepted_typed_boundary_controls` | Focused | [Binary typed](upstream-v0.18-binary-typed.md) separates provider/schema failures from Go acceptance and compiler rejection. | The full schema heading is not a leaf witness; retain exact compiler exit/empty stdout and valid Rust control. |
 
@@ -154,8 +154,7 @@ execution order or severity.
 
 ## Next exact routes
 
-Prioritize the exact **Binary Tables** source effects and materialized tuples
-(11–12) over adding cases to the already bounded
+Prioritize the exact **Binary Tables** Go and native import comparison (12) over adding cases to the already bounded
 masks. Keep fresh native outputs and default-free imports distinct from
 selected DATA, and retain whole-value predictions and unaffected siblings.
 
