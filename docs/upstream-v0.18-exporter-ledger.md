@@ -74,7 +74,7 @@ execution order or severity.
 | --- | --- | --- | --- |
 | 18 `whole_source_effects_rebuild_entire_cohort_raw_contexts_and_all_unaffected_siblings` | Focused | [Module source effects](upstream-v0.18-module-effects.md) checks fresh cohorts, all source mutations, four live cursor contexts, and full-policy recovery. | Preserve coherent cohorts and exact contexts; compiled Rust remains a separate verifier obligation. |
 | 19 `complete_independent_tree_payloads_chain_orders_repeats_names_and_original_bridge` | Focused | [Module cohort replay](upstream-v0.18-module-cohort.md) checks the complete native cohort, both full Go routes, and the original-array source reconstruction. | Keep the reconstruction source-only and the CLI replay distinct from the Rust library assertions. |
-| 20 `exhaustive_shape_provider_phases_quad_gate_fail_stop_and_direct_hybrid_negative_control` | Focused | [Module backfill](upstream-v0.18-module-backfill.md) checks the explicit bypass; the [hybrid replay](upstream-v0.18-module-hybrid.md) covers the later malformed cohort and shell fail-stop/recovery. | Keep the direct hybrid separate from the supported cohorts, and the raw shell distinct from staged full export. The earlier shape matrix and unknown opcode are outside these replays. |
+| 20 `exhaustive_shape_provider_phases_quad_gate_fail_stop_and_direct_hybrid_negative_control` | Focused | [Shape matrix](upstream-v0.18-module-shape.md) covers the original mutations and full opcode probe; [backfill](upstream-v0.18-module-backfill.md) and [hybrid](upstream-v0.18-module-hybrid.md) cover the later bypass, malformed cohort and shell. | Keep the type-only gate, full opcode refusal, explicit bypass, unsupported hybrid, and unadapted shell distinct. The raw candidate alias refusal is not an opcode witness. |
 
 ### [instruction_module_controls](../bootstrap/spec-export/tests/instruction_module_controls.rs)
 
@@ -154,13 +154,10 @@ execution order or severity.
 
 ## Next exact routes
 
-1. **Full Module shape matrix (20):** retain the original leaf, object, list,
-   and provider omissions and the unknown-opcode control. The backfill and
-   hybrid replays do not replace those checks.
-2. **Source effects and materialized tuples:** prioritize the actual Cargo
-   provider/consumer chain over adding cases to the already bounded masks.
-   Keep fresh native outputs and default-free imports distinct from selected
-   DATA, and retain whole-value predictions and unaffected siblings.
+Prioritize the exact **Binary Runtime and Binary Tables** source effects and
+materialized tuples (7–9, 11–12) over adding cases to the already bounded
+masks. Keep fresh native outputs and default-free imports distinct from
+selected DATA, and retain whole-value predictions and unaffected siblings.
 
 Before promotion, review all differing admissions and a concrete wiring
 proposal. Then run the whole exporter suite in both profiles with that wiring
