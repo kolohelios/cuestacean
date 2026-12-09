@@ -9,10 +9,10 @@ first failed assertions in both candidate profiles.
 
 The ledger uses three evidence levels, not pass/fail outcomes:
 
-- **Focused (32):** a separate replay reaches the originally blocked phase
+- **Focused (33):** a separate replay reaches the originally blocked phase
   with the bounded operand route or recovers the intended phase after staging.
   Later assertions, native API paths, or diagnostic identity can still be open.
-- **Related (4):** evidence exists for a related verifier, fixture or provider;
+- **Related (3):** evidence exists for a related verifier, fixture or provider;
   it does not qualify the exact Cargo assertion sequence.
 - **Drift (5):** the two Go pins disagree. Keep the authored native contract
   and review a separate candidate expectation for the upstream role. The four
@@ -130,7 +130,7 @@ execution order or severity.
 
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
-| 36 `replacement_bridge_retains_live_go_policy_contexts_and_requires_all_eleven_slots` | Related | [Unary verifier](upstream-v0.18-instruction-verifier-survey.md#opt-in-unary-verifier) covers its own raw/placed policy and negatives. | Replay the Cargo replacement bridge with exact raw/placed owners, override contexts and eleven missing slots. |
+| 36 `replacement_bridge_retains_live_go_policy_contexts_and_requires_all_eleven_slots` | Focused | [Unary replacement](upstream-v0.18-unary-replacement.md) compares the original live and native tuples and checks all eleven omission paths in both orders. | Keep the eval/export gate distinction and separate raw alias refusals from the staged omission diagnostics. |
 
 ### [pratt_policy](../bootstrap/spec-export/tests/pratt_policy.rs)
 
@@ -154,9 +154,9 @@ execution order or severity.
 
 ## Next exact routes
 
-Prioritize the remaining **Complete Policy** provider chains (28–29),
-**Binary Runtime** fail-stop and recovery (5), and **Unary** replacement
-bridge (36) over adding cases to already bounded masks. Keep native
+Prioritize the remaining **Complete Policy** provider chains (28–29) and
+**Binary Runtime** fail-stop and recovery (5) over adding cases to already
+bounded masks. Keep native
 producer bytes, live operands, and selected DATA distinct.
 
 Before promotion, review all differing admissions and a concrete wiring

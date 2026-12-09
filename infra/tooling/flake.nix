@@ -1652,6 +1652,15 @@
             candidateCue = cue-v018-candidate;
             bootstrapRoot = ../../bootstrap;
           };
+          cue-v018-candidate-instruction-unary-replacement-replay =
+            import ./nix/instruction-unary-replacement-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                nativeApi = cue-v018-candidate-instruction-runtime-preparation-replay.apiProbe;
+                nativeExporter = specExporter pkgs;
+                bootstrapRoot = ../../bootstrap;
+              };
           cue-v018-candidate-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-tables = nativePrattTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-consumer-replay = import ./nix/pratt-consumer-replay.nix {
