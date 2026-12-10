@@ -5,20 +5,20 @@
 It is separate from the [live mask replay](upstream-v0.18-r-legacy-masks.md)
 and the [selected-R late-refinement check](upstream-v0.18-owner-selection.md).
 
-Native Right supplies its whole JSON object to the native R companion.
-Each pin imports the actual R output bytes. The test covers the original
-wrapper, the flipped Right preference (`left`), and the changed outer R
-opcode (`group` instead of `try`). Both operand orders check the complete
-wrapper and give identical native bytes for each source variant. The native
-stages replay the two-source profiles through the CLI; they do not rerun
-Rust library/CLI equality.
+The Rust `export` API supplies Right's whole JSON object to the native R
+companion. Each Go pin imports the resulting R API bytes. The replay
+checks the original wrapper, the flipped Right preference (`left`), and
+the changed outer R opcode (`group` instead of `try`). The API keeps the
+original owner-first order. The paired CLI checks the same complete
+wrapper and matches the API bytes in both file orders.
 
 The standalone Go repeats match the independently expected original wrapper.
-The renamed native dependency refuses when absent, then recovers with the
-whole native input placed under the renamed definition. Combining the raw
-marked Right source with the R projection still refuses with the native
-`scalar projection document profile` diagnostic. These negative checks
-require exit 2 and empty stdout.
+The missing renamed dependency returns `Error::Unknown` with
+`#IndependentInput`. The renamed export recovers when the whole native
+input is placed under that definition. Combining the raw marked Right
+source with the R projection returns
+`Error::Unsupported("scalar projection document profile")`. The separate
+CLI calls require their original diagnostics, exit 2, and empty stdout.
 
 For each source variant, the live and placed R calls retain the same Right
 source, Group, Runtime, other owners and all ten provider gates. Only R
@@ -35,7 +35,9 @@ nix build --offline --no-link --no-substitute --option sandbox true \
 ```
 
 The [driver](../infra/tooling/replay-instruction-r-native.py) records
-144 reviewed and 156 candidate Go calls, plus 28 native calls. Report
-SHA-256: `86e7375dc215d2e6dc26cc7191ec87fcac500424f28c97c241d5927a294ccda7`.
+144 reviewed and 156 candidate Go calls, plus 28 CLI and 28 API calls.
+All previous CLI and Go observations are unchanged. The sandbox and host
+report SHA-256 is
+`f55c0ca5e5c97f545e31c942cfdae9f00a0190aa3a17e3c63ebbc8fa3f7555c6`.
 The production pin, required exporter suite, conformance baseline and
 private trace remain unchanged.
