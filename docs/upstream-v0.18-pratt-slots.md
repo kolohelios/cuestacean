@@ -8,7 +8,8 @@ ledger rows 39 and 40). It is separate from the
 [positive consumers](upstream-v0.18-pratt-consumers.md).
 
 For the materialized policy, fresh native Body, Add, and Tables feed the two
-original `compose-policy.jq` calls. The complete result is checked before
+original `compose-policy.jq` calls. The three owner values and the compact
+complete result are checked against independent Rust expectations before
 any omission. One of the 40 cases or seven aliases is then deleted from
 that result. With only the original schema, bridge, selector, and materialized
 partial JSON, both pins can inspect all 47 omissions with `eval`, and both
@@ -26,9 +27,12 @@ missing-slot diagnostics. It does not use a raw Tables owner or turn those
 candidate refusals into raw passes.
 
 The partial JSON bytes in both matrices match the corresponding compact
-Rust serialization. The native CLI rejects the unbound Body name and
-re-exports unchanged Body and Tables successfully. This does not rerun
-the Rust library's typed `Unknown` assertion or exercise the compiler.
+Rust serialization. Renaming only the Body definition leaves the original
+reference unbound. The real Rust API returns `Error::Unknown` with
+`#PrattLoweringBody`; the separate CLI call exits 2 without JSON. Fresh API
+and CLI Body exports then match the original Body bytes. Fresh Tables
+exports also match in both native paths, including the 2,779-byte output.
+The probe does not exercise the typed Pratt compiler.
 
 ```sh
 nix build --offline --no-link --no-substitute --option sandbox true \
@@ -36,7 +40,9 @@ nix build --offline --no-link --no-substitute --option sandbox true \
 ```
 
 The [driver](../infra/tooling/replay-pratt-slots.py) records 210 reviewed,
-230 candidate, six native and two jq calls. Report SHA-256:
-`eadfa7bdcaf578f39a2d122fa1325512c9993297fab86069377646ba0a117b66`.
+230 candidate, six native CLI, three native API, and two jq calls. All
+prior observations are unchanged; only the three API receipts are new.
+The isolated host and sandbox reports match, SHA-256:
+`6d81df7df97e414ade915440a042a0ff221977a2372ca73d41c2586a85568f0e`.
 The production pin, required exporter suite, conformance baseline, and
 private trace remain unchanged.
