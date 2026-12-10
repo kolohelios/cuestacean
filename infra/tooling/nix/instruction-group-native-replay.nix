@@ -7,17 +7,7 @@
 }:
 let
   inherit (pkgs.lib.fileset) toSource unions;
-  apiProbe = nativeExporter.overrideAttrs (_: {
-    pname = "cuestacean-spec-export-api-probe";
-    postPatch = ''
-      mkdir -p src/bin
-      cp ${../spec-export-api-probe.rs} src/bin/spec-export-api-probe.rs
-    '';
-    cargoBuildFlags = [
-      "--bin"
-      "spec-export-api-probe"
-    ];
-  });
+  apiProbe = import ./spec-export-api-probe.nix nativeExporter;
   sources = toSource {
     root = bootstrapRoot;
     fileset = unions (
