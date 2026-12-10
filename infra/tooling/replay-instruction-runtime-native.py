@@ -60,35 +60,41 @@ def runtime_tree(tables, left, right, punctuation, wrap):
                                       text(", "), wrap(right), text(")")]}
 
 
-def materialize(n, case, src, inputs, want, *, baseline=False):
+def materialize(cli, api, case, src, inputs, want, *, baseline=False):
     binary, operand, group, runtime = inputs
 
-    def pair(phase, owner, adapter, reverse=False):
+    def pair(r, phase, owner, adapter, reverse=False):
         files = {"unrelated-owner.cue": owner, "other-input.cue": adapter}
         names = list(files)
         if reverse:
             names.reverse()
         assert len(owner) + len(adapter) <= 65536, (case, phase)
-        out = n.run(case, phase, [], names, overrides=files)
+        out = r.run(case, phase, [], names, overrides=files)
         assert len(out) <= 65536, (case, phase)
         return out
 
-    right = pair("Right", src["RIGHT"], src["RIGHT_ROOT"])
-    r_data = pair("R", operand, src["OPERAND_ROOT"] + b"\n#InstructionRightField: " + right)
-    g_data = pair("Group", group, src["GROUP_ROOT"] + b"\n#InstructionRightOperand: " + r_data)
-    # Cargo constructs Binary package-first and checks the owner-first CLI.
-    b_data = pair("Binary-package-first", binary, src["PACKAGE"], True)
-    assert pair("Binary-owner-first", binary, src["PACKAGE"]) == b_data
+    def produce(phase, owner, adapter):
+        data = pair(api, phase, owner, adapter)
+        assert pair(cli, phase, owner, adapter) == data
+        return data
+
+    right = produce("Right", src["RIGHT"], src["RIGHT_ROOT"])
+    r_data = produce("R", operand, src["OPERAND_ROOT"] + b"\n#InstructionRightField: " + right)
+    g_data = produce("Group", group, src["GROUP_ROOT"] + b"\n#InstructionRightOperand: " + r_data)
+    # Cargo calls the API package-first for Binary; CLI compares both orders.
+    b_data = pair(api, "Binary-package-first", binary, src["PACKAGE"], True)
+    assert pair(cli, "Binary-package-first", binary, src["PACKAGE"], True) == b_data
+    assert pair(cli, "Binary-owner-first", binary, src["PACKAGE"]) == b_data
     assert tuple(map(json.loads, (b_data, r_data, g_data, right))) == (*want[:3], RIGHT_DATA)
     if baseline:
         return (b_data,)
     # Runtime's adapter order is Binary, Group, R (unlike the Go tuple).
     adapter = (src["ROOT"] + b"\n#InstructionBinaryTables: " + b_data
                + b"\n#InstructionOperandCases: " + g_data + b"\n#InstructionRightOperand: " + r_data)
-    out = pair("Runtime-forward", runtime, adapter)
-    assert out == pair("Runtime-reverse", runtime, adapter, True)
+    out = produce("Runtime-forward", runtime, adapter)
+    assert out == pair(cli, "Runtime-reverse", runtime, adapter, True)
     assert json.loads(out) == want[3]
-    placed_right = pair("Right-for-import", src["RIGHT"], src["RIGHT_ROOT"])
+    placed_right = produce("Right-for-import", src["RIGHT"], src["RIGHT_ROOT"])
     assert placed_right == right
     return b_data, r_data, g_data, out, placed_right
 
@@ -137,8 +143,9 @@ def policy(r, src, meet, lib, case, providers, reverse, expected):
     return json.loads(invoke(phase, ["export"], files))
 
 
-def replay(driver, home, pins, native, src, meet, tables, owners, lib):
-    n = driver["Replay"](native, home / "native", {}, "native")
+def replay(driver, home, pins, native, api, src, meet, tables, owners, lib):
+    cli = driver["Replay"](native, home / "native", {}, "native")
+    library = driver["Replay"](api, home / "api", {}, "native-api")
     lanes = [driver["Replay"](cue, home / lane, {}, lane) for lane, cue in pins]
     wrap, group_tree = owners["wrapper"], lib["expected"]
     source = list(variants(src, tables, lib["once"]))
@@ -155,7 +162,7 @@ def replay(driver, home, pins, native, src, meet, tables, owners, lib):
 
     _, base_inputs, base_effect = source[0]
     baseline_want = values(base_effect)
-    baseline_binary = materialize(n, "baseline", src, base_inputs, baseline_want, baseline=True)
+    baseline_binary = materialize(cli, library, "baseline", src, base_inputs, baseline_want, baseline=True)
     baseline = None
     for r in lanes:
         value = policy(r, src, meet, lib, "baseline", live(placed(r, "baseline", baseline_binary), base_inputs), False, baseline_want)
@@ -165,7 +172,7 @@ def replay(driver, home, pins, native, src, meet, tables, owners, lib):
         assert baseline == value
     for case, inputs, effect in source:
         want = values(effect)
-        data = materialize(n, case, src, inputs, want)
+        data = materialize(cli, library, case, src, inputs, want)
         predicted = copy.deepcopy(baseline)
         predicted["cases"]["binaryRuntime"] = want[3]
         predicted["cases"].update(want[2]["cases"])
@@ -178,18 +185,19 @@ def replay(driver, home, pins, native, src, meet, tables, owners, lib):
                 for route, providers in (("live", raw), ("placed", selected)):
                     tag = f"{case}-{route}-{order}"
                     assert policy(r, src, meet, lib, tag, providers, reverse, want) == predicted, (r.lane, tag)
-    assert [r.count for r in lanes] == [355, 384] and n.count == 61
-    return n.rows + [row for r in lanes for row in r.rows]
+    assert [r.count for r in lanes] == [355, 384] and (cli.count, library.count) == (61, 46)
+    return cli.rows + library.rows + [row for r in lanes for row in r.rows]
 
 
 def main():
     if not __debug__:
         raise RuntimeError("replay requires assertions")
-    root, core, tables, owners, group, probe, reviewed, candidate, native, out = (Path(p).resolve() for p in sys.argv[1:])
+    root, core, tables, owners, group, probe, reviewed, candidate, native, api, out = (Path(p).resolve() for p in sys.argv[1:])
     assert hashlib.sha256(group.read_bytes()).hexdigest() == GROUP_NATIVE
     lib = runpy.run_path(str(group))
     sha = lib["sha"]
-    assert len({reviewed, candidate, native}) == 3 and all(p.is_file() for p in (reviewed, candidate, native))
+    tools = (reviewed, candidate, native, api)
+    assert len(set(tools)) == len(tools) and all(p.is_file() for p in tools)
     assert tuple(sha(p.read_bytes()) for p in (core, tables, owners)) == lib["LOCKS"]
     test = (root / "spec-export/tests/instruction_binary_runtime_native.rs").read_bytes()
     assert sha(test) == TEST
@@ -202,11 +210,11 @@ def main():
     table = runpy.run_path(str(tables))["expected"]()
     pins = (("reviewed", reviewed), ("candidate", candidate))
     with tempfile.TemporaryDirectory() as tmp:
-        rows = replay(driver, Path(tmp), pins, native, src, meet, table, runpy.run_path(str(owners)), lib)
+        rows = replay(driver, Path(tmp), pins, native, api, src, meet, table, runpy.run_path(str(owners)), lib)
     with out.open("x", encoding="utf-8") as stream:
         json.dump({"observations": rows}, stream, indent=2, sort_keys=True)
         stream.write("\n")
-    print("Native Runtime source effects: 355 reviewed, 384 candidate and 61 native calls")
+    print("Native Runtime source effects: 355 reviewed, 384 candidate, 61 native CLI and 46 API calls")
 
 
 if __name__ == "__main__":
