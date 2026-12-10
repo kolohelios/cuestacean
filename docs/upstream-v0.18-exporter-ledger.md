@@ -138,13 +138,13 @@ execution order or severity.
 | --- | --- | --- | --- |
 | 37 `profiles_work_guard_setup_errors_and_recovery_do_not_fallback` | Focused | [Pratt consumers](upstream-v0.18-pratt-consumers.md) recovers the exact unrenamed positive. | Retain native work/unsupported/setup guards and prove the later fresh recovery in the same profile. |
 | 38 `complete_independent_trees_native_cli_oracle_and_closed_helpers` | Focused | [Pratt consumers](upstream-v0.18-pratt-consumers.md) recovers renamed, unrenamed, forced and materialized positives. | Preserve the individual owner/CLI assertions and avoid claiming provider internal reversal from the staged argv reversal. |
-| 39 `all_47_required_slots_are_incomplete_without_raw_provider_filling` | Focused | [Pratt omissions](upstream-v0.18-pratt-owner-phases.md) recovers staged eval/export phases for all three omitted owners. | Retain the independent 47 slot assertions and unknown-helper control; raw omitted Add/Tables still refuse at closedness. |
+| 39 `all_47_required_slots_are_incomplete_without_raw_provider_filling` | Focused | [Pratt slots](upstream-v0.18-pratt-slots.md) checks all 47 materialized paths without staging; [owner phases](upstream-v0.18-pratt-owner-phases.md) covers the whole-owner omissions. | Keep the native library assertion separate from CLI recovery. Raw omissions of Add or Tables still refuse at closedness. |
 
 ### [pratt_tables](../bootstrap/spec-export/tests/pratt_tables.rs)
 
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
-| 40 `complete_go_policy_keeps_raw_defaults_and_requires_every_provider_slot` | Focused | [Pratt consumers](upstream-v0.18-pratt-consumers.md) covers exact raw and native Tables with live Body/Add. | Replay the later missing-Table-slot loop separately; native Tables alone are not a raw-Body fix. |
+| 40 `complete_go_policy_keeps_raw_defaults_and_requires_every_provider_slot` | Focused | [Pratt consumers](upstream-v0.18-pratt-consumers.md) covers the live positives; [Pratt slots](upstream-v0.18-pratt-slots.md) covers absent Tables and all nine single omissions. | Keep raw alias closedness distinct from missing-slot refusal in the staged live Body/Add projection. |
 
 ### [scalar_defaults](../bootstrap/spec-export/tests/scalar_defaults.rs)
 
