@@ -1671,6 +1671,11 @@
                 bootstrapRoot = ../../bootstrap;
                 legacyMasks = true;
               };
+          cue-v018-candidate-instruction-r-phases-replay = import ./nix/instruction-r-phases-replay.nix {
+            inherit pkgs;
+            candidateCue = cue-v018-candidate;
+            bootstrapRoot = ../../bootstrap;
+          };
           cue-v018-candidate-instruction-r-backfill-replay = import ./nix/instruction-r-backfill-replay.nix {
             inherit pkgs;
             candidateCue = cue-v018-candidate;
