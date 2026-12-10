@@ -1687,6 +1687,12 @@
               };
           cue-v018-candidate-instruction-unary-tables = nativeInstructionUnaryTablesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-pratt-tables = nativePrattTablesVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-pratt-guards-replay = import ./nix/pratt-guards-replay.nix {
+            inherit pkgs;
+            candidateCue = cue-v018-candidate;
+            nativeExporter = specExporter pkgs;
+            bootstrapRoot = ../../bootstrap;
+          };
           cue-v018-candidate-pratt-slots-replay = import ./nix/pratt-slots-replay.nix {
             inherit pkgs;
             candidateCue = cue-v018-candidate;
