@@ -51,8 +51,8 @@ def rename(data):
     return data
 
 
-def native_cohort(r, src, expected_module):
-    def pair(case, phase, owner, root, reverse=False):
+def native_cohort(cli, api, src, expected_module):
+    def pair(r, case, phase, owner, root, reverse=False):
         files = {"ordinary-owner.cue": owner, "unrelated-root.cue": root}
         assert sum(map(len, files.values())) <= 65536
         argv = list(files)
@@ -68,25 +68,31 @@ def native_cohort(r, src, expected_module):
     )
     data = []
     for name, want in zip(("TEXT", "FIRST", "STEP"), expectation, strict=True):
-        a = pair("upstream-" + name.lower(), "forward", src[name], src[name + "_ROOT"])
-        b = pair("upstream-" + name.lower(), "reverse", src[name], src[name + "_ROOT"], True)
-        assert a == b and json.loads(a) == want
-        data.append(a)
+        tag = "upstream-" + name.lower()
+        operands = src[name], src[name + "_ROOT"]
+        body = pair(api, tag, "forward", *operands)
+        assert json.loads(body) == want
+        assert pair(cli, tag, "forward", *operands) == body
+        assert pair(cli, tag, "reverse", *operands, reverse=True) == body
+        data.append(body)
     adapter = src["ROOT"] + b"".join(b"\n#Instruction" + helper.encode() + b": " + body
                                       for helper, body in zip(HELPERS[:3], data, strict=True))
-    module_data = pair("cohort", "Module", src["OWNER"], adapter)
+    module_data = pair(api, "cohort", "Module", src["OWNER"], adapter)
     assert len(module_data) == 1396 and json.loads(module_data) == {"module": expected_module}
+    assert pair(cli, "cohort", "Module", src["OWNER"], adapter) == module_data
     renamed = rename(src["OWNER"]), rename(adapter)
     for reverse in (False, True):
         order = "reverse" if reverse else "forward"
         for rep in (1, 2):
-            assert pair(f"repeat-{rep}-{order}", "Module", src["OWNER"], adapter, reverse) == module_data
-        assert json.loads(pair("renamed-" + order, "Module", *renamed, reverse)) == {"module": expected_module}
-    assert r.count == 13
+            tag = f"repeat-{rep}-{order}"
+            assert pair(api, tag, "Module", src["OWNER"], adapter, reverse) == module_data
+            assert pair(cli, tag, "Module", src["OWNER"], adapter, reverse) == module_data
+        assert json.loads(pair(cli, "renamed-" + order, "Module", *renamed, reverse=reverse)) == {"module": expected_module}
+    assert (cli.count, api.count) == (13, 8)
     return (*data, module_data), adapter, renamed
 
 
-def replay(driver, lane, cue, home, native, src, meet, tables, module, cohort, adapter, renamed):
+def replay(driver, lane, cue, home, cli, api, src, meet, tables, module, cohort, adapter, renamed):
     r = driver["Replay"](cue, home, {}, lane)
     encode = driver["encoded"]
     bridge = {"schema.cue": src["SCHEMA"], "bridge.cue": src["BRIDGE"]}
@@ -121,8 +127,10 @@ def replay(driver, lane, cue, home, native, src, meet, tables, module, cohort, a
             for helper in HELPERS:
                 gate(helper, {"module-shape.cue": src["SHAPE"]} | providers)
             native_inputs = {"package.cue": src["PACKAGE"], "binary-raw.cue": src["BINARY"]}
-            data = native.run(f"{lane}-{case}-{order}", "Binary", [], list(native_inputs), overrides=native_inputs)
+            tag = f"{lane}-{case}-{order}"
+            data = api.run(tag, "Binary", [], list(native_inputs), overrides=native_inputs)
             assert json.loads(data) == tables
+            assert cli.run(tag, "Binary", [], list(native_inputs), overrides=native_inputs) == data
             binary = {"binary.cue": place(case, "BinaryTables", data)}
             for helper, inputs in (("RightField", right), ("RightOperand", operand), ("OperandCases", group),
                                    ("BinaryTables", binary), ("BinaryRuntime", group | binary | runtime)):
@@ -149,8 +157,9 @@ def replay(driver, lane, cue, home, native, src, meet, tables, module, cohort, a
 def main():
     if not __debug__:
         raise RuntimeError("replay requires assertions")
-    root, core, tables, backfill, projection, reviewed, candidate, native, out = (Path(p).resolve() for p in sys.argv[1:])
-    assert len({reviewed, candidate, native}) == 3 and all(p.is_file() for p in (reviewed, candidate, native))
+    root, core, tables, backfill, projection, reviewed, candidate, native, api, out = (Path(p).resolve() for p in sys.argv[1:])
+    tools = (reviewed, candidate, native, api)
+    assert len(set(tools)) == len(tools) and all(p.is_file() for p in tools)
     assert tuple(sha(p.read_bytes()) for p in (core, tables, backfill)) == LOCKS
     test = (root / "spec-export/tests/instruction_module.rs").read_bytes()
     assert sha(test) == TEST
@@ -165,15 +174,16 @@ def main():
     module = runpy.run_path(str(backfill))["expected"](test)
     with tempfile.TemporaryDirectory() as temp:
         home = Path(temp)
-        n = driver["Replay"](native, home / "native", {}, "native")
-        cohort, adapter, renamed = native_cohort(n, src, module)
-        rows = replay(driver, "reviewed", reviewed, home / "reviewed", n, src, meet, expected_tables, module, cohort, adapter, renamed)
-        rows += replay(driver, "candidate", candidate, home / "candidate", n, src, meet, expected_tables, module, cohort, adapter, renamed)
-        assert n.count == 21
+        cli = driver["Replay"](native, home / "native", {}, "native")
+        library = driver["Replay"](api, home / "api", {}, "native-api")
+        cohort, adapter, renamed = native_cohort(cli, library, src, module)
+        rows = replay(driver, "reviewed", reviewed, home / "reviewed", cli, library, src, meet, expected_tables, module, cohort, adapter, renamed)
+        rows += replay(driver, "candidate", candidate, home / "candidate", cli, library, src, meet, expected_tables, module, cohort, adapter, renamed)
+        assert (cli.count, library.count) == (21, 16)
     with out.open("x", encoding="utf-8") as stream:
-        json.dump({"observations": n.rows + rows, "restoredBridgeSha256": sha(original)}, stream, indent=2, sort_keys=True)
+        json.dump({"observations": cli.rows + library.rows + rows, "restoredBridgeSha256": sha(original)}, stream, indent=2, sort_keys=True)
         stream.write("\n")
-    print("Module cohort: 62 reviewed, 66 candidate and 21 native calls")
+    print("Module cohort: 62 reviewed, 66 candidate, 21 native CLI and 16 API calls")
 
 
 if __name__ == "__main__":
