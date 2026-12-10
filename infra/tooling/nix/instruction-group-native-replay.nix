@@ -7,6 +7,17 @@
 }:
 let
   inherit (pkgs.lib.fileset) toSource unions;
+  apiProbe = nativeExporter.overrideAttrs (_: {
+    pname = "cuestacean-spec-export-api-probe";
+    postPatch = ''
+      mkdir -p src/bin
+      cp ${../spec-export-api-probe.rs} src/bin/spec-export-api-probe.rs
+    '';
+    cargoBuildFlags = [
+      "--bin"
+      "spec-export-api-probe"
+    ];
+  });
   sources = toSource {
     root = bootstrapRoot;
     fileset = unions (
@@ -41,5 +52,6 @@ pkgs.runCommand "cue-v018-candidate-instruction-group-native-replay" { } ''
   ${pkgs.python3}/bin/python3 -I -B ${../replay-instruction-group-native.py} \
     ${sources} ${../replay-instruction-core-opcodes.py} ${../replay-instruction-binary-backfill.py} \
     ${../replay-instruction-selected-owners.py} ${../instruction-closedness-probe.py} \
-    ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue ${nativeExporter}/bin/cuestacean-spec-export "$out/phases.json"
+    ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue ${nativeExporter}/bin/cuestacean-spec-export \
+    ${apiProbe}/bin/spec-export-api-probe "$out/phases.json"
 ''

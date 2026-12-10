@@ -101,7 +101,7 @@ execution order or severity.
 
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
-| 27 `both_source_owners_reach_whole_native_and_same_source_full_go_policies` | Focused | [Native Group chain](upstream-v0.18-group-native-chain.md) checks both source effects with same-source raw and placed policies. | Keep live R in both Go routes and distinguish the native CLI replay from the original library API check. |
+| 27 `both_source_owners_reach_whole_native_and_same_source_full_go_policies` | Focused | [Native Group chain](upstream-v0.18-group-native-chain.md) checks both source effects through the Rust API, paired CLI, and same-source raw and placed policies. | Import the actual Group API bytes and retain the same live R in both Go routes. |
 
 ### [instruction_policy](../bootstrap/spec-export/tests/instruction_policy.rs)
 

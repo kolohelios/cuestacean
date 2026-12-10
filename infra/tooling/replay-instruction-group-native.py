@@ -51,11 +51,13 @@ def cases(src):
     )
 
 
-def materialize(driver, native, home, src, owners):
-    r = driver["Replay"](native, home, {}, "native")
+def materialize(driver, native, api, home, src, owners):
+    home.mkdir()
+    cli = driver["Replay"](native, home / "cli", {}, "native")
+    library = driver["Replay"](api, home / "api", {}, "native-api")
     out = {}
 
-    def pair(case, phase, owner, root, reverse=False):
+    def pair(r, case, phase, owner, root, reverse=False):
         inputs = {"ordinary-input.cue": owner, "unrelated-root.cue": root}
         argv = list(inputs)
         if reverse:
@@ -64,20 +66,24 @@ def materialize(driver, native, home, src, owners):
         return r.run(case, phase, [], argv, overrides=inputs)
 
     for case, group, operand, left, right in cases(src):
-        data = pair(case, "Right", src["RIGHT"], src["RIGHT_ROOT"])
+        data = pair(library, case, "Right", src["RIGHT"], src["RIGHT_ROOT"])
         assert len(data) == 23 and json.loads(data) == {"field": "right"}
+        assert data == pair(cli, case, "Right", src["RIGHT"], src["RIGHT_ROOT"])
         adapter = src["OPERAND_ROOT"] + b"\n#InstructionRightField: " + data
-        native_r = pair(case, "R", operand, adapter)
+        native_r = pair(library, case, "R", operand, adapter)
         assert len(native_r) <= 65536 and json.loads(native_r) == owners["wrapper"](right)
+        assert native_r == pair(cli, case, "R", operand, adapter)
         group_adapter = src["ROOT"] + b"\n#InstructionRightOperand: " + native_r
-        a = pair(case, "Group-forward", group, group_adapter)
-        b = pair(case, "Group-reverse", group, group_adapter, True)
-        assert a == b and len(a) <= 65536 and json.loads(a) == expected(owners, left, right)
+        group_data = pair(library, case, "Group-forward", group, group_adapter)
+        assert len(group_data) <= 65536 and json.loads(group_data) == expected(owners, left, right)
+        a = pair(cli, case, "Group-forward", group, group_adapter)
+        b = pair(cli, case, "Group-reverse", group, group_adapter, True)
+        assert a == b == group_data
         if case == "unchanged":
-            assert len(native_r) == 120 and len(a) == 4549
-        out[case] = a
-    assert r.count == 12
-    return r.rows, out
+            assert len(native_r) == 120 and len(group_data) == 4549
+        out[case] = group_data  # Import the API bytes, not a matching CLI result.
+    assert (cli.count, library.count) == (12, 9)
+    return cli.rows + library.rows, out
 
 
 def policy(r, encode, src, meet, tables, owners, label, operand, group, reverse, left, right):
@@ -148,8 +154,9 @@ def replay(r, encode, src, meet, tables, owners, data):
 def main():
     if not __debug__:
         raise RuntimeError("replay requires assertions")
-    root, core, tables, owners, probe, reviewed, candidate, native, out = (Path(p).resolve() for p in sys.argv[1:])
-    assert len({reviewed, candidate, native}) == 3 and all(p.is_file() for p in (reviewed, candidate, native))
+    root, core, tables, owners, probe, reviewed, candidate, native, api, out = (Path(p).resolve() for p in sys.argv[1:])
+    tools = (reviewed, candidate, native, api)
+    assert len(set(tools)) == len(tools) and all(p.is_file() for p in tools)
     assert tuple(sha(p.read_bytes()) for p in (core, tables, owners)) == LOCKS
     test = (root / "spec-export/tests/instruction_operand_cases_native.rs").read_bytes()
     assert sha(test) == TEST
@@ -168,13 +175,13 @@ def main():
         for r in lanes:
             policy(r, encode, src, meet, expected_tables, expectations, "baseline",
                    src["OPERAND"], src["GROUP"], False, "left", "right")
-        rows, data = materialize(driver, native, home / "native", src, expectations)
+        rows, data = materialize(driver, native, api, home / "native", src, expectations)
         for r in lanes:
             rows += replay(r, encode, src, meet, expected_tables, expectations, data)
     with out.open("x", encoding="utf-8") as stream:
         json.dump({"observations": rows}, stream, indent=2, sort_keys=True)
         stream.write("\n")
-    print("Group native chain: 172 reviewed, 185 candidate and twelve native calls")
+    print("Group native chain: 172 reviewed, 185 candidate, twelve native CLI and nine API calls")
 
 
 if __name__ == "__main__":

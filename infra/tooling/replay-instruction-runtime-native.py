@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 TEST = "8e7c50ded7fe0185a0a5967f3895af98a1fbca875bb3253e5ae23c0b123e4e0a"
-GROUP_NATIVE = "2dd8de2a9459ee406ca8ad231d895349881ce705f90841eab65404d635340a2d"
+GROUP_NATIVE = "1b13e82776479e011dfc839135146a7f9db34c39cbfc56a8b7a6f2ee81e35906"
 NAMES = ("binary.cue", "r.cue", "group.cue", "runtime.cue", "right.cue")
 HELPERS = ("BinaryTables", "RightOperand", "OperandCases", "BinaryRuntime", "RightField")
 RIGHT_DATA = {"field": "right"}
