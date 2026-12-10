@@ -47,7 +47,7 @@ execution order or severity.
 
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
-| 08 `all_six_source_effects_rebuild_native_chain_and_complete_raw_native_policies` | Focused | [Native Runtime](upstream-v0.18-runtime-native.md) rebuilds all six source effects and checks both full Cargo policy tuples and operand orders. | Retain the actual native bytes, live vs fully placed providers, and original alias refusal. Library assertions and the preparation ledger are separate. |
+| 08 `all_six_source_effects_rebuild_native_chain_and_complete_raw_native_policies` | Focused | [Native Runtime](upstream-v0.18-runtime-native.md) rebuilds all six source effects through the Rust API and paired CLI, then checks both full Go routes. | Import actual API bytes and retain the live versus fully placed tuples and raw alias refusal. The preparation ledger is separate. |
 | 09 `independent_preparation_ledger_source_provider_adapter_bounds_and_pipeline_isolation` | Focused | [Runtime preparation](upstream-v0.18-runtime-preparation.md) checks the actual native API ledger, the CLI source bound, recovery, and the forward live/reverse placed policies. | 647 measures preparation, not successful full evaluation. Both raw candidate full exports still refuse. |
 
 ### [instruction_binary_tables](../bootstrap/spec-export/tests/instruction_binary_tables.rs)
