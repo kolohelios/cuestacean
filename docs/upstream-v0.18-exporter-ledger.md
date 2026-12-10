@@ -137,7 +137,7 @@ execution order or severity.
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
 | 37 `profiles_work_guard_setup_errors_and_recovery_do_not_fallback` | Focused | [Pratt guards](upstream-v0.18-pratt-guards.md) checks the typed work and unsupported-source errors, the original Go call, and fresh native recovery. | Keep the raw candidate closedness refusal distinct from staged policy success and native API results. |
-| 38 `complete_independent_trees_native_cli_oracle_and_closed_helpers` | Focused | [Pratt consumers](upstream-v0.18-pratt-consumers.md) recovers renamed, unrenamed, forced and materialized positives. | Preserve the individual owner/CLI assertions and avoid claiming provider internal reversal from the staged argv reversal. |
+| 38 `complete_independent_trees_native_cli_oracle_and_closed_helpers` | Focused | [Pratt owners](upstream-v0.18-pratt-owners.md) checks the original library, repeated CLI and renamed-file Go calls; [Pratt consumers](upstream-v0.18-pratt-consumers.md) covers the full-policy routes. | Standalone owners need no staging; staged full-policy argv reversal is not internal provider reversal. |
 | 39 `all_47_required_slots_are_incomplete_without_raw_provider_filling` | Focused | [Pratt slots](upstream-v0.18-pratt-slots.md) checks all 47 materialized paths without staging; [owner phases](upstream-v0.18-pratt-owner-phases.md) covers the whole-owner omissions. | Keep the native library assertion separate from CLI recovery. Raw omissions of Add or Tables still refuse at closedness. |
 
 ### [pratt_tables](../bootstrap/spec-export/tests/pratt_tables.rs)

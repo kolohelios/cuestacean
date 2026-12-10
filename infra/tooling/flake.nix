@@ -1704,6 +1704,12 @@
             nativeExporter = specExporter pkgs;
             bootstrapRoot = ../../bootstrap;
           };
+          cue-v018-candidate-pratt-owners-replay = import ./nix/pratt-owners-replay.nix {
+            inherit pkgs;
+            candidateCue = cue-v018-candidate;
+            nativeExporter = specExporter pkgs;
+            bootstrapRoot = ../../bootstrap;
+          };
           cue-v018-candidate-pratt-consumer-replay = import ./nix/pratt-consumer-replay.nix {
             inherit pkgs;
             candidateCue = cue-v018-candidate;
