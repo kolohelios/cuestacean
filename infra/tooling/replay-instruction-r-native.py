@@ -43,22 +43,29 @@ def variants(src, wrap):
     )
 
 
-def native_profiles(driver, native, home, src, wrap, cases):
-    r = driver["Replay"](native, home, {}, "native")
+def native_profiles(driver, native, api, home, src, wrap, cases):
+    home.mkdir()
+    cli = driver["Replay"](native, home / "cli", {}, "native")
+    library = driver["Replay"](api, home / "api", {}, "native-api")
     failures = []
     selected = {}
 
-    def pair(tag, phase, owner, root, reverse=False, *, refuse=None):
+    def pair(tag, phase, owner, root, reverse=False, *, refuse=None, typed=None):
         inputs = {"unprivileged-a.cue": owner, "unrelated-b.cue": root}
         argv = list(inputs)
+        assert sum(len(s) for s in inputs.values()) <= 65536
+        # The original API always receives owner then companion; only the CLI reverses.
+        out = library.run(tag, phase, [phase if typed else "export"], argv, overrides=inputs)
         if reverse:
             argv.reverse()
-        assert sum(len(s) for s in inputs.values()) <= 65536
         if refuse is None:
-            return r.run(tag, phase, [], argv, overrides=inputs)
+            assert typed is None and out == cli.run(tag, phase, [], argv, overrides=inputs)
+            return out
+        assert out == typed
+        cwd = cli.home
         for name in argv:
-            (home / name).write_bytes(inputs[name])
-        p = subprocess.run([native, *(home / n for n in argv)], cwd=home, env={"HOME": str(home), "PATH": "/unusable"},
+            (cwd / name).write_bytes(inputs[name])
+        p = subprocess.run([native, *(cwd / n for n in argv)], cwd=cwd, env={"HOME": str(cwd), "PATH": "/unusable"},
                            input=b"", capture_output=True, timeout=15, check=False)
         assert p.returncode == 2 and not p.stdout and p.stderr == (refuse + "\n").encode(), (tag, p)
         failures.append({"lane": "native", "case": tag, "phase": phase, "argv": argv,
@@ -89,17 +96,19 @@ def native_profiles(driver, native, home, src, wrap, cases):
         data = right_data(tag, src["RIGHT"], "right")
         owner = rename(src["OWNER"])
         missing = b"package bootstrap\n#UnprivilegedOperand\n"
-        pair(tag, "missing-dependency", owner, missing, reverse, refuse="unknown reference: #IndependentInput")
+        pair(tag, "missing-dependency", owner, missing, reverse,
+             refuse="unknown reference: #IndependentInput", typed=b'Error::Unknown("#IndependentInput")\n')
         placed = rename(src["ROOT"] + b"\n#InstructionRightField: " + data)
         assert json.loads(pair(tag, "recovery", owner, placed, reverse)) == wrap("right")
         # The separate library guard uses this fixed orientation in both iterations.
         pair(tag, "marked-profile", src["RIGHT"] + b"\n#InstructionRightOperand\n", src["OWNER"],
-             refuse="unsupported: scalar projection document profile")
+             refuse="unsupported: scalar projection document profile",
+             typed=b'Error::Unsupported("scalar projection document profile")\n')
         for label, right, operand, field, want in cases:
             selected[label, reverse] = materialize(label + "-" + order, right, operand, field, want, reverse)
-    assert r.count == 24 and len(failures) == 4
+    assert (cli.count, len(failures), library.count) == (24, 4, 28)
     assert all(selected[label, False] == selected[label, True] for label, *_ in cases)
-    return r.rows + failures, selected
+    return cli.rows + failures + library.rows, selected
 
 
 def replay(driver, lane, cue, home, src, meet, expected_tables, cases, selected, sites, wrap):
@@ -173,8 +182,9 @@ def replay(driver, lane, cue, home, src, meet, expected_tables, cases, selected,
 def main():
     if not __debug__:
         raise RuntimeError("replay requires assertions")
-    root, core, tables, owners, probe, reviewed, candidate, native, out = (Path(p).resolve() for p in sys.argv[1:])
-    assert len({reviewed, candidate, native}) == 3 and all(p.is_file() for p in (reviewed, candidate, native))
+    root, core, tables, owners, probe, reviewed, candidate, native, api, out = (Path(p).resolve() for p in sys.argv[1:])
+    tools = (reviewed, candidate, native, api)
+    assert len(set(tools)) == len(tools) and all(t.is_file() for t in tools)
     assert tuple(sha(p.read_bytes()) for p in (core, tables, owners)) == LOCKS
     test = (root / "spec-export/tests/instruction_right_operand.rs").read_bytes()
     assert sha(test) == TEST
@@ -192,13 +202,13 @@ def main():
     cases = variants(src, wrap)
     with tempfile.TemporaryDirectory() as temp:
         home = Path(temp)
-        rows, selected = native_profiles(driver, native, home / "native", src, wrap, cases)
+        rows, selected = native_profiles(driver, native, api, home / "native", src, wrap, cases)
         rows += replay(driver, "reviewed", reviewed, home / "reviewed", src, meet, expected_tables, cases, selected, sites, wrap)
         rows += replay(driver, "candidate", candidate, home / "candidate", src, meet, expected_tables, cases, selected, sites, wrap)
     with out.open("x", encoding="utf-8") as stream:
         json.dump({"observations": rows}, stream, indent=2, sort_keys=True)
         stream.write("\n")
-    print("Native R source effects: 144 reviewed and 156 candidate Go calls, plus 28 native calls")
+    print("Native R source effects: 144 reviewed and 156 candidate Go calls, plus 28 CLI and 28 API calls")
 
 
 if __name__ == "__main__":

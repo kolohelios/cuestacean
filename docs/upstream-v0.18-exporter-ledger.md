@@ -124,7 +124,7 @@ execution order or severity.
 | --- | --- | --- | --- |
 | 33 `raw_nine_site_contexts_both_priorities_orders_old_policies_and_selected_conflicts` | Focused | [Inline R](upstream-v0.18-r-legacy-masks.md) and [owner selection](upstream-v0.18-owner-selection.md) cover the live masks and selected conflict. | Preserve exact native → Go placement and the historical extra-case difference in the separate verifier. |
 | 34 `isolated_four_leaf_omissions_types_real_backfill_and_consumer_fail_stop` | Focused | [R backfill](upstream-v0.18-r-backfill.md) covers both named bypasses; [R phases](upstream-v0.18-r-phases.md) covers the four omissions, malformed operands, long and empty fields, and original shell controls. | Keep the enclosing full-export error distinct from the isolated leaf diagnostic, and shell marker recovery distinct from raw candidate export success. |
-| 35 `complete_independent_native_wrapper_two_stages_and_both_raw_source_effects` | Focused | [Native R source effects](upstream-v0.18-r-native.md) checks the canonical and both mutated source pairs through the raw and placed policies. | Keep both native stages and all nine wrappers; the CLI replay does not replace the library API assertion. |
+| 35 `complete_independent_native_wrapper_two_stages_and_both_raw_source_effects` | Focused | [Native R source effects](upstream-v0.18-r-native.md) checks both API stages, paired CLI results, typed refusals, and raw and placed policies. | Import actual R API bytes, check all nine wrappers, and keep typed API errors distinct from CLI refusals. |
 
 ### [instruction_unary_tables](../bootstrap/spec-export/tests/instruction_unary_tables.rs)
 
