@@ -138,13 +138,13 @@ execution order or severity.
 | --- | --- | --- | --- |
 | 37 `profiles_work_guard_setup_errors_and_recovery_do_not_fallback` | Focused | [Pratt guards](upstream-v0.18-pratt-guards.md) checks the typed work and unsupported-source errors, the original Go call, and fresh native recovery. | Keep the raw candidate closedness refusal distinct from staged policy success and native API results. |
 | 38 `complete_independent_trees_native_cli_oracle_and_closed_helpers` | Focused | [Pratt owners](upstream-v0.18-pratt-owners.md) checks the original library, repeated CLI and renamed-file Go calls; [Pratt consumers](upstream-v0.18-pratt-consumers.md) covers the full-policy routes. | Standalone owners need no staging; staged full-policy argv reversal is not internal provider reversal. |
-| 39 `all_47_required_slots_are_incomplete_without_raw_provider_filling` | Focused | [Pratt slots](upstream-v0.18-pratt-slots.md) checks all 47 materialized paths without staging; [owner phases](upstream-v0.18-pratt-owner-phases.md) covers the whole-owner omissions. | Keep the native library assertion separate from CLI recovery. Raw omissions of Add or Tables still refuse at closedness. |
+| 39 `all_47_required_slots_are_incomplete_without_raw_provider_filling` | Focused | [Pratt slots](upstream-v0.18-pratt-slots.md) checks all 47 materialized paths, typed native `Unknown`, and whole Body recovery; [owner phases](upstream-v0.18-pratt-owner-phases.md) covers the whole-owner omissions. | Keep the typed API error distinct from the CLI refusal. Raw omissions of Add or Tables still refuse at closedness. |
 
 ### [pratt_tables](../bootstrap/spec-export/tests/pratt_tables.rs)
 
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
-| 40 `complete_go_policy_keeps_raw_defaults_and_requires_every_provider_slot` | Focused | [Pratt consumers](upstream-v0.18-pratt-consumers.md) covers the live positives; [Pratt slots](upstream-v0.18-pratt-slots.md) covers absent Tables and all nine single omissions. | Keep raw alias closedness distinct from missing-slot refusal in the staged live Body/Add projection. |
+| 40 `complete_go_policy_keeps_raw_defaults_and_requires_every_provider_slot` | Focused | [Pratt consumers](upstream-v0.18-pratt-consumers.md) covers the live positives; [Pratt slots](upstream-v0.18-pratt-slots.md) covers absent Tables, all nine omissions, and native API/CLI recovery. | Keep raw alias closedness distinct from missing-slot refusal in the staged live Body/Add projection. |
 
 ### [scalar_defaults](../bootstrap/spec-export/tests/scalar_defaults.rs)
 

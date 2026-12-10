@@ -7,6 +7,17 @@
 }:
 let
   inherit (pkgs.lib.fileset) toSource unions;
+  apiProbe = nativeExporter.overrideAttrs (_: {
+    pname = "cuestacean-pratt-slots-probe";
+    postPatch = ''
+      mkdir -p src/bin
+      cp ${../pratt-slots-probe.rs} src/bin/pratt-slots-probe.rs
+    '';
+    cargoBuildFlags = [
+      "--bin"
+      "pratt-slots-probe"
+    ];
+  });
   sources = toSource {
     root = bootstrapRoot;
     fileset = unions (
@@ -31,5 +42,5 @@ pkgs.runCommand "cue-v018-candidate-pratt-slots-replay" { } ''
     ${sources} ${../replay-pratt-consumers.py} ${../pratt-raw-probe.py} ${../pratt-verifier-stage.py} \
     ${../replay-pratt-owner-phases.py} ${../pratt-raw-probe/slots.cue} \
     ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue ${nativeExporter}/bin/cuestacean-spec-export \
-    ${pkgs.jq}/bin/jq "$out/phases.json"
+    ${apiProbe}/bin/pratt-slots-probe ${pkgs.jq}/bin/jq "$out/phases.json"
 ''
