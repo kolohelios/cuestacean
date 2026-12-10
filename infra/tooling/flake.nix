@@ -1391,6 +1391,14 @@
           cue-v018-candidate-ast-lowering-policy = nativeAstLoweringPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-meta-lowering-policy = nativeMetaLoweringPolicyVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-binary-tables = nativeInstructionBinaryTablesVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-policy-effects-replay =
+            import ./nix/instruction-policy-effects-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                nativeApi = cue-v018-candidate-instruction-runtime-preparation-replay.apiProbe;
+                bootstrapRoot = ../../bootstrap;
+              };
           cue-v018-candidate-instruction-policy-cohort-replay =
             import ./nix/instruction-policy-cohort-replay.nix
               {
