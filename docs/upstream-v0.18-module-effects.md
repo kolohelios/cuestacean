@@ -8,15 +8,16 @@ covers the separate repeat, rename, and reconstruction assertions.
 The replay builds fresh Text, First, Step, and Module DATA for the original
 sources and each of eight mutations: header, footer, arrow spacing, comma
 spacing, body order, First priority, Step priority, and both preferred
-literals. Native CLI calls exercise the two-source profiles in place of the
-Rust library calls, not a new check of the library API. Each native output
-matches its complete independent expectation. The three helper outputs
-are passed unchanged to the Module companion.
+literals. The Rust `export` API checks each whole value against the
+independent expectation, and the paired CLI matches those bytes in its
+original file orders. The three helper API outputs are passed unchanged
+to the Module companion.
 
-Each Go pin runs the original four Module gates first, imports freshly
-constructed native Binary Tables, and runs the remaining six gates before
-full export. Live and placed routes use the same source mutation; the
-placed route imports all four artifacts from the same native build. Both
+Each Go pin runs the original four Module gates first, imports fresh
+package-first Binary Tables API bytes, and runs the remaining six gates
+before full export. The Binary CLI comparison does not supply import data.
+The source effects keep the live and placed routes on the same mutation;
+the placed route imports all four API artifacts from one cohort. Both
 operand orders match independent whole-policy predictions: the expected
 Module changes, while every non-Module field stays at the reviewed baseline.
 
@@ -34,8 +35,9 @@ nix build --offline --no-link --no-substitute --option sandbox true \
 ```
 
 The [driver](../infra/tooling/replay-instruction-module-effects.py) records
-820 reviewed, 879 candidate, and 225 native calls. Report SHA-256:
-`7b3bfe44b9ecd29b8598ba8a4cf9e6d2a6d5969a0cfb3da60fa96bc93676acf5`.
+820 reviewed and 879 candidate Go calls, 225 native CLI calls, and 174
+native API calls. The 1,924 prior observations are unchanged. Report
+SHA-256: `47cb3d8269ec05a6df3102f9291e6e327ab7e9c7dd88341b29d46a3eafe07e1c`.
 The compiled-Rust comparisons remain the separate Nix verifier's job.
 The production pin, required exporter suite, conformance baseline, and
 private trace route remain unchanged.

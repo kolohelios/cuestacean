@@ -90,14 +90,14 @@ def cursor_context(first, step):
             f'{{body:[_,_,_,_,{{op:"{step}"}}]}},_]}}\n').encode()
 
 
-def native_chain(n, label, src, sources, module, *, compare_module_orders):
-    def pair(name, phase, owner, root, reverse=False):
+def native_chain(cli, api, label, src, sources, module, *, compare_module_orders):
+    def pair(r, name, phase, owner, root, reverse=False):
         inputs = {"ordinary-owner.cue": owner, "unrelated-root.cue": root}
         assert sum(len(s) for s in inputs.values()) <= 65536
         args = list(inputs)
         if reverse:
             args.reverse()
-        out = n.run(label + "-" + name, phase, [], args, overrides=inputs)
+        out = r.run(label + "-" + name, phase, [], args, overrides=inputs)
         assert len(out) <= 65536
         return out
 
@@ -107,20 +107,23 @@ def native_chain(n, label, src, sources, module, *, compare_module_orders):
     )
     values = []
     for key, expected in zip(NAMES[:3], want, strict=True):
-        a = pair(key, "forward", sources[key], src[key + "_ROOT"])
-        b = pair(key, "reverse", sources[key], src[key + "_ROOT"], True)
-        assert a == b and json.loads(a) == expected, (label, key)
-        values.append(a)
+        owner, root = sources[key], src[key + "_ROOT"]
+        data = pair(api, key, "forward", owner, root)
+        assert json.loads(data) == expected, (label, key)
+        assert pair(cli, key, "forward", owner, root) == data
+        assert pair(cli, key, "reverse", owner, root, True) == data
+        values.append(data)
     adapter = src["ROOT"] + b"".join(b"\n#Instruction" + helper.encode() + b": " + data
                                       for helper, data in zip(HELPERS[:3], values, strict=True))
-    body = pair("Module", "forward", sources["OWNER"], adapter)
+    body = pair(api, "Module", "forward", sources["OWNER"], adapter)
     assert json.loads(body) == {"module": module}, label
+    assert pair(cli, "Module", "forward", sources["OWNER"], adapter) == body
     if compare_module_orders:
-        assert body == pair("Module", "reverse", sources["OWNER"], adapter, True), label
+        assert pair(cli, "Module", "reverse", sources["OWNER"], adapter, True) == body, label
     return tuple([*values, body])
 
 
-def policy(r, n, case, src, meet, tables, context, reverse, *, raw=None, cohort=None):
+def policy(r, cli, api, case, src, meet, tables, context, reverse, *, raw=None, cohort=None):
     assert (raw is None) != (cohort is None)
     order = "reverse" if reverse else "forward"
     label = f"{case}-{order}"
@@ -144,8 +147,10 @@ def policy(r, n, case, src, meet, tables, context, reverse, *, raw=None, cohort=
     for helper in HELPERS:
         gate(helper, {"module-shape.cue": src["SHAPE"]} | providers)
     binary_inputs = {"package.cue": src["PACKAGE"], "binary-raw.cue": src["BINARY"]}
-    binary_data = n.run(r.lane + "-" + label, "Binary", [], list(binary_inputs), overrides=binary_inputs)
+    binary_tag = r.lane + "-" + label
+    binary_data = api.run(binary_tag, "Binary", [], list(binary_inputs), overrides=binary_inputs)
     assert json.loads(binary_data) == tables
+    assert cli.run(binary_tag, "Binary", [], list(binary_inputs), overrides=binary_inputs) == binary_data
     binary = {"binary.cue": placed("BinaryTables", binary_data)}
     bridge = {"schema.cue": src["SCHEMA"], "bridge.cue": src["BRIDGE"]}
     right = {"right.cue": src["RIGHT"]}
@@ -166,13 +171,13 @@ def policy(r, n, case, src, meet, tables, context, reverse, *, raw=None, cohort=
     return json.loads(run(key, ["export"], files))
 
 
-def replay(driver, n, lanes, src, meet, tables, module):
+def replay(driver, cli, api, lanes, src, meet, tables, module):
     encode = driver["encoded"]
     natural = src["POLICY"]
     original = {key: src[key] for key in NAMES}
 
     def take(r, case, ctx, reverse, **kwargs):
-        return policy(r, n, case, src, meet, tables, ctx, reverse, **kwargs)
+        return policy(r, cli, api, case, src, meet, tables, ctx, reverse, **kwargs)
 
     baseline = take(lanes[0], "baseline", natural, False, raw=original)
     assert baseline["module"] == module and sha(encode(baseline)) == CANONICAL
@@ -181,17 +186,17 @@ def replay(driver, n, lanes, src, meet, tables, module):
     assert len(specs) == 9
     for label, sources, want in specs:
         assert (want == module) == (label == "unchanged"), label
-        data = native_chain(n, label, src, sources, want, compare_module_orders=True)
+        data = native_chain(cli, api, label, src, sources, want, compare_module_orders=True)
         predicted = baseline | {"module": want}
         for r in lanes:
             for reverse in (False, True):
                 assert take(r, label + "-live", natural, reverse, raw=sources) == predicted, label
                 assert take(r, label + "-placed", natural, reverse, cohort=data) == predicted, label
-    canonical = native_chain(n, "recovery", src, original, module, compare_module_orders=False)
+    canonical = native_chain(cli, api, "recovery", src, original, module, compare_module_orders=False)
     for i, pair in enumerate(CURSORS):
         label = f"cursor-{i}"
         sources, want = select_cursors(src, module, *pair)
-        selected = native_chain(n, label, src, sources, want, compare_module_orders=False)
+        selected = native_chain(cli, api, label, src, sources, want, compare_module_orders=False)
         expected = baseline | {"module": want}
         for r in lanes:
             for reverse in (False, True):
@@ -206,14 +211,15 @@ def replay(driver, n, lanes, src, meet, tables, module):
             assert take(r, "reverse-cursors", src["REVERSE"], reverse, raw=original) == baseline | {"module": rev_module}
             assert take(r, "canonical-recovery", natural, reverse, cohort=canonical) == baseline
         assert r.count == (879 if r.lane == "candidate" else 820), (r.lane, r.count)
-    assert n.count == 225, n.count
+    assert (cli.count, api.count) == (225, 174)
 
 
 def main():
     if not __debug__:
         raise RuntimeError("replay requires assertions")
-    root, core, tables, backfill, probe, reviewed, candidate, native, out = (Path(p).resolve() for p in sys.argv[1:])
-    assert len({reviewed, candidate, native}) == 3 and all(p.is_file() for p in (reviewed, candidate, native))
+    root, core, tables, backfill, probe, reviewed, candidate, native, api, out = (Path(p).resolve() for p in sys.argv[1:])
+    tools = (reviewed, candidate, native, api)
+    assert len(set(tools)) == len(tools) and all(p.is_file() for p in tools)
     assert tuple(sha(p.read_bytes()) for p in (core, tables, backfill)) == LOCKS
     test = (root / "spec-export/tests/instruction_module.rs").read_bytes()
     assert sha(test) == TEST
@@ -227,15 +233,16 @@ def main():
     module = runpy.run_path(str(backfill))["expected"](test)
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp)
-        n = driver["Replay"](native, home / "native", {}, "native")
+        cli = driver["Replay"](native, home / "native", {}, "native")
+        library = driver["Replay"](api, home / "api", {}, "native-api")
         lanes = tuple(driver["Replay"](tool, home / lane, {}, lane)
                       for lane, tool in (("reviewed", reviewed), ("candidate", candidate)))
-        replay(driver, n, lanes, src, meet, expected_tables, module)
-        rows = n.rows + [row for r in lanes for row in r.rows]
+        replay(driver, cli, library, lanes, src, meet, expected_tables, module)
+        rows = cli.rows + library.rows + [row for r in lanes for row in r.rows]
     with out.open("x", encoding="utf-8") as stream:
         json.dump({"observations": rows}, stream, indent=2, sort_keys=True)
         stream.write("\n")
-    print("Module source effects: 820 reviewed, 879 candidate and 225 native calls")
+    print("Module source effects: 820 reviewed, 879 candidate, 225 native CLI and 174 API calls")
 
 
 if __name__ == "__main__":
