@@ -87,6 +87,31 @@ outcomes by profile, Cargo target and test name, not aggregate counts. A
 nonzero Cargo exit does not itself establish a semantic mismatch: inspect the
 actual assertions and preserve independent Go/native expectations.
 
+## Reproduce the unchanged suite
+
+On x86-64 Linux, `cue-v018-candidate-exporter-raw-census` builds two independent
+lanes from the required exporter test derivation. It keeps the original source
+cut, fixtures, Cargo formatting and Clippy checks, and test commands except
+for `--no-fail-fast`. The candidate lane replaces only the single live Go
+CUE check input. Each lane checks the resolved CUE and jq paths before running
+both profiles. There is no adapter, retry, skipped target, or fallback.
+
+```sh
+nix build --offline --no-link --no-substitute --max-jobs 1 --cores 2 \
+  --option sandbox true --option sandbox-fallback false --option builders '' \
+  --option timeout 1800 ./infra/tooling#cue-v018-candidate-exporter-raw-census
+```
+
+The lane recipes capture Cargo and log-write statuses independently. Reviewed
+must exit 0 in each profile; candidate must exit 101 in each profile. A
+failure to schedule or complete a profile cannot produce a lane receipt. The
+aggregate compares the full normalized report with the historical digest
+below; even a changed assertion site or symmetric loss of tests prevents
+publication. The result contains only normalized `census.json`, not the test
+logs. Build success means reproduction of the diagnostic census, **not** that
+the candidate exporter suite passed. The original `native-spec-tests` check,
+production pin, conformance baseline and private trace remain unchanged.
+
 ## Reconcile collected receipts
 
 The opt-in [`reconcile-exporter-census`](../infra/tooling/reconcile-exporter-census.py)
