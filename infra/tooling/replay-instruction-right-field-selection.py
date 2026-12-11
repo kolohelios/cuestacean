@@ -46,26 +46,30 @@ def variant(field):
     return f'package bootstrap\n#InstructionRightField: {{field: "{field}"}}\n'.encode()
 
 
-def materialize(driver, tool, home, src, owners):
-    r = driver["Replay"](tool, home, {}, "native")
+def materialize(driver, tool, api, home, src, owners):
+    home.mkdir()
+    cli = driver["Replay"](tool, home / "cli", {}, "native")
+    library = driver["Replay"](api, home / "api", {}, "native-api")
 
     def run(label, owner, field, reverse=False):
         files = {"arbitrary-owner.cue": owner, "other-root.cue": src["ROOT"]}
         paths = list(files)
         if reverse:
             paths.reverse()
-        value = r.run(label, "RightField", [], paths, overrides=files)
-        assert json.loads(value) == {"field": field}
-        return value
+        assert sum(map(len, files.values())) <= 65536
+        data = library.run(label, "RightField", [], paths, overrides=files)
+        assert len(data) <= 65536 and json.loads(data) == {"field": field}
+        assert cli.run(label, "RightField", [], paths, overrides=files) == data
+        return data
 
     data = {"right": run("canonical", src["OWNER"], "right")}
     for field, owner in owners.items():
         a = run(f"{field}-forward", owner, field)
         b = run(f"{field}-reverse", owner, field, True)
         assert a == b
-        data[field] = a
-    assert r.count == 5
-    return r.rows, data
+        data[field, False], data[field, True] = a, b
+    assert (cli.count, library.count) == (5, 5)
+    return cli.rows + library.rows, data
 
 
 def verify(tree, sites, field, forced, encode, label):
@@ -93,7 +97,7 @@ def replay(driver, lane, cue, home, src, meet, sites, expected_tables, owners, d
     module = {f"{key.lower()}.cue": src[key] for key in ("MODULE", "TEXT", "FIRST", "STEP")}
     for reverse in (False, True):
         order = "reverse" if reverse else "forward"
-        placed = {field: place(f"{field}-{order}", "RightField-import", "#InstructionRightField", data[field])
+        placed = {field: place(f"{field}-{order}", "RightField-import", "#InstructionRightField", data[field, reverse])
                   for field in owners}
         cases = [
             ("selected-natural", selected, "SELECTOR", "right"),
@@ -167,8 +171,9 @@ def replay(driver, lane, cue, home, src, meet, sites, expected_tables, owners, d
 def main():
     if not __debug__:
         raise RuntimeError("replay requires assertions")
-    root, core, tables, probe, reviewed, candidate, native, out = (Path(v).resolve() for v in sys.argv[1:])
-    assert len({reviewed, candidate, native}) == 3 and all(p.is_file() for p in (reviewed, candidate, native))
+    root, core, tables, probe, reviewed, candidate, native, api, out = (Path(v).resolve() for v in sys.argv[1:])
+    tools = (reviewed, candidate, native, api)
+    assert len(set(tools)) == len(tools) and all(p.is_file() for p in tools)
     assert sha(core.read_bytes()) == CORE and sha(tables.read_bytes()) == TABLES
     test = (root / "spec-export/tests/instruction_right_field.rs").read_bytes()
     assert sha(test) == TEST
@@ -188,13 +193,13 @@ def main():
               "value": source(src["OWNER"], b'*"right"', b'*"value"')}
     with tempfile.TemporaryDirectory() as temp:
         home = Path(temp)
-        rows, data = materialize(driver, native, home / "native", src, owners)
+        rows, data = materialize(driver, native, api, home / "native", src, owners)
         rows += replay(driver, "reviewed", reviewed, home / "reviewed", src, meet, sites, expected_tables, owners, data)
         rows += replay(driver, "candidate", candidate, home / "candidate", src, meet, sites, expected_tables, owners, data)
     with out.open("x", encoding="utf-8") as stream:
         json.dump({"observations": rows}, stream, indent=2, sort_keys=True)
         stream.write("\n")
-    print("Right Field selection replay: 269 reviewed, 291 candidate and five native calls")
+    print("Right Field selection replay: 269 reviewed, 291 candidate, five native CLI and five API calls")
 
 
 if __name__ == "__main__":
