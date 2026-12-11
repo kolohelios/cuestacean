@@ -44,7 +44,7 @@ pkgs.runCommand "cue-v018-candidate-instruction-module-shape-replay" { } ''
   mkdir "$out"
   ${pkgs.python3}/bin/python3 -I -B ${../replay-instruction-module-shape.py} \
     ${sources} ${../replay-instruction-core-opcodes.py} ${../replay-instruction-binary-backfill.py} \
-    ${../replay-instruction-module-backfill.py} ${../instruction-closedness-probe.py} ${../replay-instruction-module-hybrid.py} \
+    ${../module-replay-expectations.py} ${../instruction-closedness-probe.py} ${../replay-instruction-module-hybrid.py} \
     ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue ${nativeExporter}/bin/cuestacean-spec-export \
     ${apiProbe}/bin/spec-export-api-probe "$out/phases.json"
 ''

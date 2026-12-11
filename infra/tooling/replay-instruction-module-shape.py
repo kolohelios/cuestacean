@@ -11,7 +11,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-HYBRID = "222f8bc2135ec86f8be16e6831a4ad228f884581cf50cb0502b395578711db54"
+HYBRID = "00b569a6dffc173940a4e5b41b8712806ec6025ceafdc51fe3e83c18ed40ebe9"
 NAMES = ("text.cue", "first.cue", "step.cue", "module.cue")
 HELPERS = ("ModuleText", "ModuleFirst", "ModuleStep", "Module")
 MISSING = ("footer", "op", "op", "module.0.op")
@@ -202,13 +202,13 @@ def full_opcode_negative(r, cli, api, s, case, owners, tab, meet, lib, place):
 def main():
     if not __debug__:
         raise RuntimeError("replay requires assertions")
-    root, core, tables, backfill, probe, hybrid, reviewed, candidate, native, api, out = (Path(p).resolve() for p in sys.argv[1:])
+    root, core, tables, fixture, probe, hybrid, reviewed, candidate, native, api, out = (Path(p).resolve() for p in sys.argv[1:])
     assert hashlib.sha256(hybrid.read_bytes()).hexdigest() == HYBRID
     lib = runpy.run_path(str(hybrid))
     digest = lib["sha"]
     tools = (reviewed, candidate, native, api)
     assert len(set(tools)) == len(tools) and all(p.is_file() for p in tools)
-    assert tuple(digest(p.read_bytes()) for p in (core, tables, backfill)) == lib["CORE_LOCKS"]
+    assert tuple(digest(p.read_bytes()) for p in (core, tables, fixture)) == lib["CORE_LOCKS"]
     test = (root / "spec-export/tests/instruction_module.rs").read_bytes()
     assert digest(test) == lib["TEST"]
     src = {key: (root / path).read_bytes() for key, path in re.findall(
@@ -218,7 +218,7 @@ def main():
     assert digest(meet) == lib["MEET"]
     driver = runpy.run_path(str(core))
     tab = runpy.run_path(str(tables))["expected"]()
-    module = runpy.run_path(str(backfill))["expected"](test)
+    module = runpy.run_path(str(fixture))["expected"](test)
     raw = dict(zip(NAMES, (src[k] for k in ("TEXT", "FIRST", "STEP", "OWNER")), strict=True))
     rows = []
     with tempfile.TemporaryDirectory() as tmp:

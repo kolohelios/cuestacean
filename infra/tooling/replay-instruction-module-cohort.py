@@ -12,7 +12,7 @@ TEST = "dbde9c3763f0ce1c4dc3e72088ae9334e5fad8856e8f22cbfa9a76a280429177"
 LOCKS = (
     "3f9120f4f73e365a38a7181e4cbeff453193150ef5ff93479a78fcc3222d7d6e",
     "ba5e1e57a8f36f3036b74ed67d5ce9bbb5b41413ee4c6da9f359153a9e4ff161",
-    "0f94121944f6b971212f07e61002a410ea233f105bfc3bea0a38c26ca2cc393e",
+    "b2700560cf3a398ed51bbcb49fd025f16c611fd3dfdc911cfe6a31ed2c9e9936",
 )
 BRIDGE = "73a76afcb600fe18027e9730369acb81d90adfe95782eb93875f04eb63e31228"
 MEET = "74b92d1534f11ef8ca97e887e01001b204b6451b0770de3ac5525985df8e0a27"
@@ -157,10 +157,10 @@ def replay(driver, lane, cue, home, cli, api, src, meet, tables, module, cohort,
 def main():
     if not __debug__:
         raise RuntimeError("replay requires assertions")
-    root, core, tables, backfill, projection, reviewed, candidate, native, api, out = (Path(p).resolve() for p in sys.argv[1:])
+    root, core, tables, fixture, projection, reviewed, candidate, native, api, out = (Path(p).resolve() for p in sys.argv[1:])
     tools = (reviewed, candidate, native, api)
     assert len(set(tools)) == len(tools) and all(p.is_file() for p in tools)
-    assert tuple(sha(p.read_bytes()) for p in (core, tables, backfill)) == LOCKS
+    assert tuple(sha(p.read_bytes()) for p in (core, tables, fixture)) == LOCKS
     test = (root / "spec-export/tests/instruction_module.rs").read_bytes()
     assert sha(test) == TEST
     src = {key: (root / name).read_bytes() for key, name in re.findall(
@@ -171,7 +171,7 @@ def main():
     assert sha(meet) == MEET
     driver = runpy.run_path(str(core))
     expected_tables = runpy.run_path(str(tables))["expected"]()
-    module = runpy.run_path(str(backfill))["expected"](test)
+    module = runpy.run_path(str(fixture))["expected"](test)
     with tempfile.TemporaryDirectory() as temp:
         home = Path(temp)
         cli = driver["Replay"](native, home / "native", {}, "native")
