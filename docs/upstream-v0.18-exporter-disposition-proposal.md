@@ -81,9 +81,10 @@ Do not rewrite whitespace or treat the candidate result as native admission.
   setup with status 125; only its explicit diagnostic mode tests full
   export. Do not approve a closed historical projection as an
   admission-equivalent replacement. The alias-only host control is evidence
-  for that tuple and tested contexts, not approval for the distinct Group,
-  Runtime, or inline-Right inverses. They need their own admission controls
-  before being considered for historical wiring.
+  for that tuple and tested contexts. The separate [inline Group controls](upstream-v0.18-group-legacy-admission.md)
+  find the same restriction with the natural selector and original Right
+  priority; they do not cover other masks or contexts. Runtime and inline
+  Right still need their own controls before historical wiring is considered.
 - **Masked headings.** Keep raw alias refusal, a staged enclosing error,
   and an isolated leaf witness separate. For example, the
   [Right Field conflict](upstream-v0.18-right-field-selection.md) needs a
