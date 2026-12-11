@@ -27,7 +27,9 @@ the raw bridge still refuses at alias closedness; the separately staged
 bridge is the only full-stage operand replaced. The historical stage makes
 the alias/case records explicit and preserves the inline Runtime and the
 live Group, R and Right references. This is finite positive
-coverage, not historical extra-case or diagnostic parity.
+coverage, not historical extra-case or diagnostic parity. Separate
+[zero-mask admission controls](upstream-v0.18-runtime-legacy-admission.md)
+compare the two extra fields without changing this positive replay.
 
 ```sh
 nix build --offline --no-link --no-substitute --option sandbox true \

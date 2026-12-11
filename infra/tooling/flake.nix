@@ -1408,6 +1408,14 @@
                 nativeExporter = specExporter pkgs;
                 bootstrapRoot = ../../bootstrap;
               };
+          cue-v018-candidate-instruction-runtime-legacy-admission =
+            import ./nix/instruction-runtime-legacy-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                bootstrapRoot = ../../bootstrap;
+                admissionOnly = true;
+              };
           cue-v018-candidate-instruction-runtime-legacy-replay =
             import ./nix/instruction-runtime-legacy-replay.nix
               {
