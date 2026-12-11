@@ -86,8 +86,10 @@ Do not rewrite whitespace or treat the candidate result as native admission.
   priority; they do not cover other masks or contexts. The [inline Runtime controls](upstream-v0.18-runtime-legacy-admission.md)
   find a different boundary: the reviewed raw bridge rejects that extra
   case in a disjunction. Closing only aliases admits it after projection;
-  closing both maps refuses it at a different phase. Inline Right still
-  needs its own controls before historical wiring is considered.
+  closing both maps refuses it at a different phase. The [inline Right controls](upstream-v0.18-right-field-legacy-admission.md)
+  find the Group-like restriction in both priority orders: reviewed raw
+  admits the extra case; closing the projected case map does not. The
+  tested tuples therefore do not justify one shared historical adapter.
 - **Masked headings.** Keep raw alias refusal, a staged enclosing error,
   and an isolated leaf witness separate. For example, the
   [Right Field conflict](upstream-v0.18-right-field-selection.md) needs a

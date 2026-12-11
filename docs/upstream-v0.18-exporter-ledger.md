@@ -114,7 +114,7 @@ execution order or severity.
 
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
-| 30 `raw_scoped_nine_sites_both_priorities_orders_masks_and_complete_original_policy` | Focused | [Inline Right Field](upstream-v0.18-right-field-legacy.md) covers both exact bridge tuples across masks and cursor contexts. | Keep the separately live and inline priorities and the original per-tuple Binary import; no extra-case claim. |
+| 30 `raw_scoped_nine_sites_both_priorities_orders_masks_and_complete_original_policy` | Focused | [Inline Right Field](upstream-v0.18-right-field-legacy.md) covers both exact bridge tuples across masks and cursor contexts. | Keep the separately live and inline priorities and the original per-tuple Binary import. Separate [admission controls](upstream-v0.18-right-field-legacy-admission.md) cover the natural selector and two added fields at both priorities. |
 | 31 `isolated_missing_owner_field_fail_stop_despite_actual_all_left_backfill` | Focused | [Right Field backfill](upstream-v0.18-right-field-backfill.md) proves the all-left bypass for both inverses and ordinary fail-stop phases. | Keep isolated `eval` distinct from incomplete export and preserve retained inputs. |
 | 32 `raw_gate_discards_selection_selected_data_conflicts_and_go_typed_phase_inputs` | Focused | [Right Field selection](upstream-v0.18-right-field-selection.md) checks API and CLI bytes, selected/live source effects, local-list conflict, and empty/129-byte Go phases. | Import the actual API bytes in the matching order; keep the existing typed compiler verifier independent. |
 

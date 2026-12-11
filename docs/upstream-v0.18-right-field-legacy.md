@@ -21,8 +21,10 @@ must recover the reviewed whole-policy digest. The unmodified candidate full
 calls refuse earlier at alias closedness. Only the separate candidate full
 calls use the staged bridge, with both inline preferences kept live.
 
-The replay does not qualify historical extra-case admission or the entire
-Cargo suite. The [Right Field selection replay](upstream-v0.18-right-field-selection.md)
+This positive replay does not qualify historical extra-case admission or the
+entire Cargo suite. Separate [admission controls](upstream-v0.18-right-field-legacy-admission.md)
+measure the extra alias and extra case for the natural selector. The
+[Right Field selection replay](upstream-v0.18-right-field-selection.md)
 separately covers selected DATA, source variations and Go boundary inputs.
 The [backfill replay](upstream-v0.18-right-field-backfill.md) covers the
 explicit bypass, not the ordinary consumers exercised here.
