@@ -11,7 +11,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-HYBRID = "5c8d248503e5de66248f3d5ad01efb5932e6a2478b2f0163a1894eb1e0cba705"
+HYBRID = "222f8bc2135ec86f8be16e6831a4ad228f884581cf50cb0502b395578711db54"
 NAMES = ("text.cue", "first.cue", "step.cue", "module.cue")
 HELPERS = ("ModuleText", "ModuleFirst", "ModuleStep", "Module")
 MISSING = ("footer", "op", "op", "module.0.op")
@@ -62,7 +62,7 @@ def refusal(r, case, phase, command, files, reason, path, digest, *, reverse=Fal
     return lines[0]
 
 
-def replay(r, n, s, baseline, native_module, tab, meet, lib, encode):
+def replay(r, cli, api, s, baseline, native_module, tab, meet, lib, encode):
     definition, digest = lib["definition"], lib["sha"]
     base = dict(zip(NAMES[:3], (s[k] for k in ("TEXT", "FIRST", "STEP")), strict=True))
     arbitrary = copy.deepcopy(baseline)
@@ -100,7 +100,7 @@ def replay(r, n, s, baseline, native_module, tab, meet, lib, encode):
         if not gate(case, "export", owners, reverse, stop):
             return False
         assert not reverse and case == "unknown-first-module-opcode"
-        full_opcode_negative(r, n, s, case, owners, tab, meet, lib, place)
+        full_opcode_negative(r, cli, api, s, case, owners, tab, meet, lib, place)
         return True
 
     providers = base | {"module.cue": place("canonical", "Module", native_module)}
@@ -173,10 +173,8 @@ def replay(r, n, s, baseline, native_module, tab, meet, lib, encode):
     return r.rows
 
 
-def full_opcode_negative(r, n, s, case, owners, tab, meet, lib, place):
-    binary_inputs = {"package.cue": s["PACKAGE"], "binary-raw.cue": s["BINARY"]}
-    binary_data = n.run(r.lane + "-" + case, "Binary", [], list(binary_inputs), overrides=binary_inputs)
-    assert json.loads(binary_data) == tab
+def full_opcode_negative(r, cli, api, s, case, owners, tab, meet, lib, place):
+    binary_data = lib["binary_data"](cli, api, r.lane + "-" + case, s, tab)
     binary = {"binary.cue": place(case, "BinaryTables", binary_data)}
     bridge = {"schema.cue": s["SCHEMA"], "bridge.cue": s["BRIDGE"]}
     right = {"right.cue": s["RIGHT"]}
@@ -204,11 +202,12 @@ def full_opcode_negative(r, n, s, case, owners, tab, meet, lib, place):
 def main():
     if not __debug__:
         raise RuntimeError("replay requires assertions")
-    root, core, tables, backfill, probe, hybrid, reviewed, candidate, native, out = (Path(p).resolve() for p in sys.argv[1:])
+    root, core, tables, backfill, probe, hybrid, reviewed, candidate, native, api, out = (Path(p).resolve() for p in sys.argv[1:])
     assert hashlib.sha256(hybrid.read_bytes()).hexdigest() == HYBRID
     lib = runpy.run_path(str(hybrid))
     digest = lib["sha"]
-    assert len({reviewed, candidate, native}) == 3 and all(p.is_file() for p in (reviewed, candidate, native))
+    tools = (reviewed, candidate, native, api)
+    assert len(set(tools)) == len(tools) and all(p.is_file() for p in tools)
     assert tuple(digest(p.read_bytes()) for p in (core, tables, backfill)) == lib["CORE_LOCKS"]
     test = (root / "spec-export/tests/instruction_module.rs").read_bytes()
     assert digest(test) == lib["TEST"]
@@ -224,16 +223,17 @@ def main():
     rows = []
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp)
-        n = driver["Replay"](native, home / "native", {}, "native")
-        native_module = lib["chain"](n, "canonical", src, raw, module)[3]
+        cli = driver["Replay"](native, home / "native", {}, "native")
+        library = driver["Replay"](api, home / "api", {}, "native-api")
+        native_module = lib["chain"](cli, library, "canonical", src, raw, module)[3]
         for lane, tool in (("reviewed", reviewed), ("candidate", candidate)):
             r = driver["Replay"](tool, home / lane, {}, lane)
-            rows.extend(replay(r, n, src, {"module": module}, native_module, tab, meet, lib, driver["encoded"]))
-        assert n.count == 9
+            rows.extend(replay(r, cli, library, src, {"module": module}, native_module, tab, meet, lib, driver["encoded"]))
+        assert (cli.count, library.count) == (9, 6)
     with out.open("x", encoding="utf-8") as stream:
-        json.dump({"observations": n.rows + rows}, stream, indent=2, sort_keys=True)
+        json.dump({"observations": cli.rows + library.rows + rows}, stream, indent=2, sort_keys=True)
         stream.write("\n")
-    print("Module shape: 661 reviewed, 662 candidate and nine native calls")
+    print("Module shape: 661 reviewed, 662 candidate, nine native CLI and six API calls")
 
 
 if __name__ == "__main__":

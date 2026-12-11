@@ -16,10 +16,10 @@ Rebuilding from the changed sources produces a complete fresh cohort with
 both `different` text literals and the `lastRule` and `previousRule` cursors.
 The actual forward live and reverse fully placed policies match the
 independent complete expectation, including every non-Module sibling. The
-native CLI replays the original two-source profiles without rerunning the
-Rust library API comparisons. A separate boolean First input materializes
-successfully in native Module DATA, but after all four resulting artifacts
-are imported, Go stops at the First gate. Both pins require exit 1, empty
+Rust `export` API produces all four cohort values and the fresh Binary
+input for each policy. The paired CLI matches those bytes. A separate
+boolean First input materializes successfully through the API, but after
+all four resulting artifacts are imported, Go stops at the First gate. Both pins require exit 1, empty
 stdout, and a boolean/string conflict before Binary setup or full export.
 
 The original shell resets to the complete placed cohort before replacing
@@ -37,8 +37,8 @@ nix build --offline --no-link --no-substitute --option sandbox true \
 ```
 
 The [driver](../infra/tooling/replay-instruction-module-hybrid.py) records
-120 reviewed, 127 candidate, and 35 native direct calls, plus 26 shell
-controls. Report SHA-256:
-`010161ae5094a016e8290ad37bce74e275911d5fc836394b7d0cb0333b03aa50`.
+120 reviewed and 127 candidate Go calls, 35 native CLI calls, 26 API calls,
+and 26 shell controls. All prior direct and shell observations are unchanged.
+Report SHA-256: `05fe15c59c6472fae1b7fe50dc081874fc420bfac4b5a8dfd407ba27bd39d2cf`.
 The production pin, required exporter suite, conformance baseline, and
 private trace remain unchanged.
