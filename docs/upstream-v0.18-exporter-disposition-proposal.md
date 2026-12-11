@@ -108,9 +108,11 @@ Do not rewrite whitespace or treat the candidate result as native admission.
    separately; acknowledge the bypass-only result without enabling a bypass.
 2. Review exact proposed wiring with pinned executables and role-specific
    operands. Prove that wrong roles, wrong tuples, setup failure, and masked
-   diagnostics cannot satisfy negative assertions. Keep the unadapted raw
-   observations separate from any bounded staged call. No fallback to the
-   reviewed executable after a candidate result.
+   diagnostics cannot satisfy negative assertions. The [staging helper audit](upstream-v0.18-instruction-staging-contract.md)
+   checks bridge replacement and status routing, but does not certify
+   executable identity or full tuple admission. Keep raw observations
+   separate from staged calls. No fallback to the reviewed executable
+   after a candidate result.
 3. Run both complete exporter profiles with the reviewed control and every
    approved candidate assertion in place. Reconcile by target and test,
    and inspect the later assertions, not only the original first stops.

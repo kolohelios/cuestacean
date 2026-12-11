@@ -1610,6 +1610,10 @@
                 nativeExporter = specExporter pkgs;
                 bootstrapRoot = ../../bootstrap;
               };
+          cue-v018-candidate-instruction-staging-contract = import ./nix/instruction-staging-contract.nix {
+            inherit pkgs;
+            bootstrapRoot = ../../bootstrap;
+          };
           cue-v018-candidate-instruction-operand-cases = nativeInstructionOperandCasesVerification pkgs cue-v018-candidate;
           cue-v018-candidate-instruction-selected-r-api =
             import ./nix/instruction-owner-selection-replay.nix
