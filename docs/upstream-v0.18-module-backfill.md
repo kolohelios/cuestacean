@@ -18,10 +18,10 @@ The ordinary missing-opcode refusal is exit 1 with empty stdout and
 `#InstructionModule.module.0.op: incomplete value string:`. The explicit
 bypass retains native Binary Tables construction, Go import, and the
 Right, R, Group, Binary, Runtime and Core gates in their original order.
-The Rust helper uses the exporter library for Binary DATA; the replay uses
-the same native implementation through its two-file CLI. Both pins receive
-identical native setup bytes. No Go export or captured JSON replaces that
-setup. Only the candidate's full composition changes the byte-checked bridge
+The replay calls the Rust `export` API with the package first, even when
+Go reverses its file order. The API result matches the independent whole
+Binary value, and the CLI matches the API bytes. Both Go pins import API
+stdout; neither CLI stdout nor captured JSON supplies an import. Only the candidate's full composition changes the byte-checked bridge
 operand; it still receives the same incomplete Module body in the bypass.
 
 Every successful full export matches the independent whole Module and the
@@ -36,9 +36,11 @@ nix build --offline --no-link --no-substitute --option sandbox true \
 ```
 
 The [driver](../infra/tooling/replay-instruction-module-backfill.py) records
-48 reviewed and 52 candidate Go calls and eight actual native setup
-processes. The strict Linux sandbox build and forced rebuild match the
-network-isolated host report byte for byte. Report SHA-256:
-`6b2d802d73b91a7a3494e2e9f9a0bcef35267c0e286976e8df668fd590e04e41`.
+48 reviewed and 52 candidate Go calls, eight native CLI calls, and eight
+API calls. All previous observations are unchanged. The
+[shared Module expectation](../infra/tooling/module-replay-expectations.py)
+is independent of the backfill runner and also serves the four related
+Module replays. Report SHA-256:
+`0412a4b2b5b14ab18ae662763ad34b9ce62019224605e004d85f933689f51556`.
 This does not qualify the test's separate hybrid, malformed-provider or
 shell controls. It changes no required checks, pin, baseline, or trace route.

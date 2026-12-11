@@ -7,6 +7,7 @@
 }:
 let
   inherit (pkgs.lib.fileset) toSource unions;
+  apiProbe = import ./spec-export-api-probe.nix nativeExporter;
   sources = toSource {
     root = bootstrapRoot;
     fileset = unions (
@@ -42,7 +43,8 @@ in
 pkgs.runCommand "cue-v018-candidate-instruction-module-backfill-replay" { } ''
   mkdir "$out"
   ${pkgs.python3}/bin/python3 -I -B ${../replay-instruction-module-backfill.py} \
-    ${sources} ${../replay-instruction-core-opcodes.py} ${../instruction-closedness-probe.py} \
+    ${sources} ${../replay-instruction-core-opcodes.py} ${../replay-instruction-binary-backfill.py} \
+    ${../module-replay-expectations.py} ${../instruction-closedness-probe.py} \
     ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue ${nativeExporter}/bin/cuestacean-spec-export \
-    ${pkgs.jq}/bin/jq "$out/phases.json"
+    ${apiProbe}/bin/spec-export-api-probe ${pkgs.jq}/bin/jq "$out/phases.json"
 ''
