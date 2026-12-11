@@ -3,6 +3,7 @@
   pkgs,
   candidateCue,
   bootstrapRoot,
+  admissionOnly ? false,
 }:
 let
   inherit (pkgs.lib.fileset) toSource unions;
@@ -34,10 +35,19 @@ let
     );
   };
 in
-pkgs.runCommand "cue-v018-candidate-instruction-group-legacy-replay" { } ''
-  mkdir "$out"
-  ${pkgs.python3}/bin/python3 -I -B ${../replay-instruction-group-legacy.py} \
-    ${sources} ${../replay-instruction-core-opcodes.py} ${../replay-instruction-right-field-backfill.py} \
-    ${../replay-instruction-r-legacy-masks.py} ${../instruction-closedness-probe.py} \
-    ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue "$out/phases.json"
-''
+if admissionOnly then
+  pkgs.runCommand "cue-v018-candidate-instruction-group-legacy-admission" { } ''
+    mkdir "$out"
+    ${pkgs.python3}/bin/python3 -I -B ${../replay-instruction-group-legacy-admission.py} \
+      ${sources} ${../replay-instruction-group-legacy.py} ${../replay-instruction-core-opcodes.py} \
+      ${../replay-instruction-right-field-backfill.py} ${../replay-instruction-binary-backfill.py} \
+      ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue "$out/phases.json"
+  ''
+else
+  pkgs.runCommand "cue-v018-candidate-instruction-group-legacy-replay" { } ''
+    mkdir "$out"
+    ${pkgs.python3}/bin/python3 -I -B ${../replay-instruction-group-legacy.py} \
+      ${sources} ${../replay-instruction-core-opcodes.py} ${../replay-instruction-right-field-backfill.py} \
+      ${../replay-instruction-r-legacy-masks.py} ${../instruction-closedness-probe.py} \
+      ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue "$out/phases.json"
+  ''

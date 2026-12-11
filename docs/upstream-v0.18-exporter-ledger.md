@@ -93,7 +93,7 @@ execution order or severity.
 
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
-| 24 `nine_sites_both_priorities_orders_complete_old_policies_and_selected_conflicts` | Focused | [Inline Group](upstream-v0.18-group-legacy.md) and [owner selection](upstream-v0.18-owner-selection.md) cover live masks/cursors and selected Group. | Retain distinct gate/argv rules and the staged selected conflict leaf; no legacy extra-case claim. |
+| 24 `nine_sites_both_priorities_orders_complete_old_policies_and_selected_conflicts` | Focused | [Inline Group](upstream-v0.18-group-legacy.md) and [owner selection](upstream-v0.18-owner-selection.md) cover live masks/cursors and selected Group. | Retain distinct gate/argv rules and the staged selected conflict leaf. The [admission controls](upstream-v0.18-group-legacy-admission.md) cover only the natural tuple and two added fields. |
 | 25 `real_backfills_dependency_modes_actual_shell_fail_stop_and_recovery` | Focused | [Group backfill](upstream-v0.18-group-backfill.md) checks each explicit bypass, ordinary gate, opcode witness and shell mode. | Keep the raw candidate shell refusal after the recovery marker distinct from the separately staged direct control. |
 | 26 `complete_handwritten_tree_raw_orders_repeats_names_and_source_effects` | Focused | [Live Group](upstream-v0.18-group-live.md) checks standalone repeats and renames, then both live source effects. | Keep the renamed standalone probe distinct from the full live tuple; compare the complete unaffected policy. |
 

@@ -1626,6 +1626,14 @@
                 candidateCue = cue-v018-candidate;
                 bootstrapRoot = ../../bootstrap;
               };
+          cue-v018-candidate-instruction-group-legacy-admission =
+            import ./nix/instruction-group-legacy-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                bootstrapRoot = ../../bootstrap;
+                admissionOnly = true;
+              };
           cue-v018-candidate-instruction-group-legacy-replay =
             import ./nix/instruction-group-legacy-replay.nix
               {

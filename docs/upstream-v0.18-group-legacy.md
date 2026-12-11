@@ -29,7 +29,9 @@ recorded canonical policy digest, so a change in an unrelated field cannot
 pass. Candidate raw full composition still refuses at alias closedness;
 complete reviewed values are compared only with separately staged candidate
 exports. This replay does not replace the later selected-Group DATA and
-conflict assertions or establish historical extra-case parity.
+conflict assertions or establish historical extra-case parity. Separate
+[natural-selector admission controls](upstream-v0.18-group-legacy-admission.md)
+measure the two extra fields without expanding the positive mask matrix.
 
 ```sh
 nix build --offline --no-link --no-substitute --option sandbox true \
