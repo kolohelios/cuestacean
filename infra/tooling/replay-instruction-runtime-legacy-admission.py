@@ -12,6 +12,7 @@ RUNTIME = "2e662ac16affa385d8b76d4a71f83d7bc5d313ce60b466727d7b5e5ed361e1f6"
 ADMISSION = "a2b9b217a1e2e5536a5ae8e323b6cc4e267e5f144c40a0a599649945a7968650"
 RAW_CASE = "cases.unknown: 11 errors in empty disjunction:"
 RAW_CASE_WITNESS = 'cases.unknown.op: conflicting values "call" and "text":'
+EMBEDDED_RUNTIME = "#InstructionLowering.cases.binaryRuntime: field not allowed:"
 
 
 def forms(runtime, source):
@@ -35,7 +36,41 @@ def forms(runtime, source):
         "62cb17d6c535917f3190fa862c39d2c79f50412c74261aa3b04c636dc968fd4e",
         "ba809783b7942219534d2394637fbe649630388ad7cbec116730b407dadf2ab8",
     )
+    embedding = b"\t\t#InstructionOperandCases.cases\n"
+    for label in ("projected-open", "aliases-only", "cases-only", "closed"):
+        bridge = result[label]
+        # Restore the embedding and remove only the eight explicit forwards.
+        assert embedding not in bridge
+        for name in runtime["GROUP"]:
+            ref = b"\t\t" + name + b": #InstructionOperandCases.cases." + name
+            bridge = once(bridge, ref + b"\n", b"\t\t" + name + b": _\n")
+        null = b'\t\t"null": _\n'
+        result["embedded-" + label] = once(bridge, null, embedding + null)
+    assert result["embedded-projected-open"] == once(
+        source, b"\t\t#InstructionBinaryTables.aliases\n",
+        b'\t\tfor key, value in #InstructionBinaryTables.aliases {"\\(key)": value}\n')
+    result["forwarded-raw"] = once(
+        result["projected-open"], b'\t\tfor key, value in #InstructionBinaryTables.aliases {"\\(key)": value}\n',
+        b"\t\t#InstructionBinaryTables.aliases\n")
+    locks = {
+        "embedded-projected-open": "694bb5d90f3035f80f11324d3e04148bd35da50f25d6dc88183ae4f208e1b996",
+        "embedded-aliases-only": "55ee0e5f0609758aa864bca7f7a295475f7bedd3405f8bc07c0cb11b7bcb4af5",
+        "embedded-cases-only": "7ad900f8df3aa7ad5635d37df72cc7e9351d9027fd88859b9727f5b78a672d87",
+        "embedded-closed": "cb0893971d1bfd2627ca999f2b75b4a2fb2dd417b62bb191e154ad5d6a84359c",
+        "forwarded-raw": "5bdc7568663ac7a2cd7326f57ea0dfef97ec9bcb3282b8ba393f33a1b3ccf7fe",
+    }
+    assert all(runtime["sha"](result[label]) == digest for label, digest in locks.items())
     return result
+
+
+def rejection(lane, bridge, test, admission):
+    embedded = bridge.startswith("embedded-")
+    if embedded and lane == "candidate":
+        # Removing the alias refusal exposes a second embedding refusal.
+        return EMBEDDED_RUNTIME, None
+    if lane == "reviewed" and test == "cases" and (bridge == "raw" or embedded):
+        return RAW_CASE, RAW_CASE_WITNESS
+    return admission["rejection"](lane, bridge.removeprefix("embedded-").removeprefix("forwarded-"), test), None
 
 
 def replay(r, src, bridges, context, encode, binary_want, admission, runtime):
@@ -74,18 +109,14 @@ def replay(r, src, bridges, context, encode, binary_want, admission, runtime):
             files = base | {"bridge.cue": bridge}
             for test, extra in admission["CONTEXTS"].items():
                 operands = files if extra is None else files | {"extra.cue": extra}
-                # Unlike inline Group, the original Runtime tuple refuses this
-                # extra case already. The projection still keeps Group live.
-                raw_case = (r.lane, role, test) == ("reviewed", "raw", "cases")
-                refuse = RAW_CASE if raw_case else admission["rejection"](r.lane, role, test)
-                out = run(test, role + "-full", ["export"], operands, refuse=refuse,
-                          witness=RAW_CASE_WITNESS if raw_case else None)
+                refuse, witness = rejection(r.lane, role, test, admission)
+                out = run(test, role + "-full", ["export"], operands, refuse=refuse, witness=witness)
                 if refuse is None:
                     value = json.loads(out)
                     if test != "natural":
                         assert encode(value[test].pop("unknown")) == encode(admission["EXTRAS"][test])
                     assert runtime["sha"](encode(value)) == runtime["CANONICAL"], (r.lane, order, role, test)
-    assert r.count == 50, (r.lane, r.count)
+    assert r.count == 80, (r.lane, r.count)
     return r.rows
 
 
@@ -120,7 +151,7 @@ def main():
         json.dump({"bridgeSha256": {k: sha(v) for k, v in bridges.items()}, "observations": observations},
                   receipt, indent=2, sort_keys=True)
         receipt.write("\n")
-    print("Historical inline Runtime admission: 60 full exports and 40 prerequisite calls")
+    print("Historical inline Runtime admission: 120 full exports and 40 prerequisite calls")
 
 
 if __name__ == "__main__":
