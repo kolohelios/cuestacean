@@ -86,8 +86,10 @@ Do not rewrite whitespace or treat the candidate result as native admission.
   find the same restriction with the natural selector and original Right
   priority; they do not cover other masks or contexts. The [inline Runtime controls](upstream-v0.18-runtime-legacy-admission.md)
   find a different boundary: the reviewed raw bridge rejects that extra
-  case in a disjunction. Closing only aliases admits it after projection;
-  closing both maps refuses it at a different phase. The [inline Right controls](upstream-v0.18-right-field-legacy-admission.md)
+  case in a disjunction. Forwarding Group alone admits it on reviewed Go;
+  closing the forwarded case map refuses it at a different phase. Keeping
+  Group embedded still fails on the candidate after alias projection, now
+  at `#InstructionLowering.cases.binaryRuntime`. The [inline Right controls](upstream-v0.18-right-field-legacy-admission.md)
   find the Group-like restriction in both priority orders: reviewed raw
   admits the extra case; closing the projected case map does not. The
   tested tuples therefore do not justify one shared historical adapter.
