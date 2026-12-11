@@ -1342,6 +1342,11 @@
             nativeExporter = specExporter pkgs;
             bootstrapRoot = ../../bootstrap;
           };
+          cue-v018-candidate-exporter-typed-drift = import ./nix/exporter-typed-drift.nix {
+            inherit pkgs;
+            nativeExporter = specExporter pkgs;
+            bootstrapRoot = ../../bootstrap;
+          };
           cue-v018-candidate-exports = makeJsonExports pkgs cue-v018-candidate { };
           cue-v018-candidate-exports-pratt-meet = makeJsonExports pkgs cue-v018-candidate {
             prattMeetReference = jsonExports pkgs;
