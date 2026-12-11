@@ -87,7 +87,7 @@ execution order or severity.
 
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
-| 23 `standard_go_import_keeps_actual_overrides_live_and_requires_both_text_slots` | Focused | [Module Text Cargo replay](upstream-v0.18-module-text-cargo.md) checks live and placed bytes within each lane, exact contexts, and incomplete or malformed providers. | Retain the Text export gate and separate whole `eval`. Across pins the accepted policy values, not raw stdout bytes, match. |
+| 23 `standard_go_import_keeps_actual_overrides_live_and_requires_both_text_slots` | Focused | [Module Text Cargo replay](upstream-v0.18-module-text-cargo.md) imports real API bytes, checks paired CLI recovery, and compares live and placed policies and malformed providers. | Retain the Text export gate and separate whole `eval`. Across pins the accepted policy values, not raw stdout bytes, match. |
 
 ### [instruction_operand_cases](../bootstrap/spec-export/tests/instruction_operand_cases.rs)
 

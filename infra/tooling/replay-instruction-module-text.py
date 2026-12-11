@@ -165,8 +165,9 @@ def replay(driver, lane, tool, home, src, meet, expected_tables, contract, nativ
 def main():
     if not __debug__:
         raise RuntimeError("replay requires assertions")
-    root, core, tables, probe, reviewed, candidate, native, out = (Path(p).resolve() for p in sys.argv[1:])
-    assert len({reviewed, candidate, native}) == 3 and all(p.is_file() for p in (reviewed, candidate, native))
+    root, core, tables, probe, reviewed, candidate, native, api, out = (Path(p).resolve() for p in sys.argv[1:])
+    tools = (reviewed, candidate, native, api)
+    assert len(set(tools)) == len(tools) and all(p.is_file() for p in tools)
     assert sha(core.read_bytes()) == CORE and sha(tables.read_bytes()) == TABLES
     test = (root / "spec-export/tests/instruction_module_text.rs").read_bytes()
     assert sha(test) == TEST
@@ -180,17 +181,20 @@ def main():
     expected_tables = runpy.run_path(str(tables))["expected"]()
     with tempfile.TemporaryDirectory() as temp:
         home = Path(temp)
-        n = driver["Replay"](native, home / "native", {}, "native")
+        cli = driver["Replay"](native, home / "native", {}, "native")
+        library = driver["Replay"](api, home / "api", {}, "native-api")
         inputs = {"renamed-owner.cue": src["OWNER"], "different-selector.cue": src["SELECTOR"]}
-        data = n.run("setup", "Text", [], list(inputs), overrides=inputs)
-        assert json.loads(data) == contract
+        assert sum(map(len, inputs.values())) <= 65536
+        data = library.run("setup", "Text", [], list(inputs), overrides=inputs)
+        assert len(data) <= 65536 and json.loads(data) == contract
+        assert cli.run("setup", "Text", [], list(inputs), overrides=inputs) == data
         rows = replay(driver, "reviewed", reviewed, home / "reviewed", src, meet, expected_tables, contract, data)
         rows += replay(driver, "candidate", candidate, home / "candidate", src, meet, expected_tables, contract, data)
-        assert n.run("recovery", "Text", [], list(inputs), overrides=inputs) == data
+        assert cli.run("recovery", "Text", [], list(inputs), overrides=inputs) == data
     with out.open("x", encoding="utf-8") as stream:
-        json.dump({"observations": n.rows + rows}, stream, indent=2, sort_keys=True)
+        json.dump({"observations": cli.rows + library.rows + rows}, stream, indent=2, sort_keys=True)
         stream.write("\n")
-    print("Module Text: 361 reviewed, 381 candidate and two native calls")
+    print("Module Text: 361 reviewed, 381 candidate, two native CLI and one API call")
 
 
 if __name__ == "__main__":
