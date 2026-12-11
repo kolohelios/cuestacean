@@ -4,10 +4,10 @@
 [`exhaustive_shape_provider_phases_quad_gate_fail_stop_and_direct_hybrid_negative_control`](../bootstrap/spec-export/tests/instruction_module.rs),
 through the `unknownModuleOpcode` case. The [backfill](upstream-v0.18-module-backfill.md)
 and [hybrid](upstream-v0.18-module-hybrid.md) replays cover the later routes.
-The native CLI reconstructs the initial Module from a fresh Text, First, and
-Step cohort. Go imports the actual whole Module bytes and checks the original
-mixed tuple with live Text, First, and Step. This does not rerun the Rust
-library-to-CLI comparisons.
+The Rust `export` API reconstructs the initial Module from fresh whole Text,
+First, and Step API outputs. The paired CLI agrees byte for byte. Go imports
+the actual whole Module API bytes and checks the original mixed tuple with
+live Text, First, and Step.
 
 The mutations use the independent Rust baseline tree, not that native export.
 All 41 literal whole-Module mutations byte-match the corresponding Rust
@@ -27,7 +27,7 @@ selectors always run Text, First, Step, then Module.
   forward checks retain the original empty, abstract, and partial bodies.
 
 The complete `unknownModuleOpcode` string passes the original shape gate.
-The ordinary consumer repeats it, imports actual native Binary DATA, and
+The ordinary consumer repeats it, imports fresh package-first Binary API bytes, and
 passes all six later gates. Reviewed full export exits 1 with empty stdout:
 `#InstructionLowering.module.0: 2 errors in empty disjunction:` heads the
 refusal, and the `module.0.op` witness conflicts `"text"` with
@@ -42,7 +42,8 @@ nix build --offline --no-link --no-substitute --option sandbox true \
 ```
 
 The [driver](../infra/tooling/replay-instruction-module-shape.py) records
-661 reviewed, 662 candidate, and nine native calls. Report SHA-256:
-`bfbac18a3cab0e5baec8bcfbc40ef72cfbf31c2f80784393480177425b12c002`.
+661 reviewed and 662 candidate Go calls, nine native CLI calls, and six API
+calls. All prior rows are unchanged. Report SHA-256:
+`9806b738729e656f79b5bf99725adb04d5233152de62b5d643528ca66772a420`.
 This is focused evidence, not a Cargo pass. The production pin, required
 exporter suite, conformance baseline, and private trace remain unchanged.

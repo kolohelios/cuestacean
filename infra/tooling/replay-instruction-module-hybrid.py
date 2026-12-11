@@ -34,34 +34,49 @@ def definition(helper, body):
     return b"package bootstrap\n#Instruction" + helper.encode() + b": " + body + b"\n"
 
 
-def chain(n, label, src, raw, want):
+def chain(cli, api, label, src, raw, want):
     data = []
 
-    def pair(case, owner, root, reverse=False):
+    def check_tree(raw_data, expected):
+        # Python value equality conflates false with 0; keep JSON types distinct.
+        assert json.dumps(json.loads(raw_data), sort_keys=True) == json.dumps(expected, sort_keys=True), label
+
+    def pair(r, case, owner, root, reverse=False):
         files = {"ordinary-owner.cue": owner, "unrelated-root.cue": root}
         assert sum(map(len, files.values())) <= 65536
         names = list(files)
         if reverse:
             names.reverse()
-        out = n.run(label + "-" + case, "reverse" if reverse else "forward", [], names, overrides=files)
+        out = r.run(label + "-" + case, "reverse" if reverse else "forward", [], names, overrides=files)
         assert len(out) <= 65536
         return out
 
     header, footer = want[0]["value"].removesuffix("\n"), want[3]["value"]
     expected = ({"header": header, "footer": footer}, want[1], want[2]["body"][4])
     for key, name, tree in zip(("TEXT", "FIRST", "STEP"), NAMES[:3], expected, strict=True):
-        a = pair(key, raw[name], src[key + "_ROOT"])
-        assert a == pair(key, raw[name], src[key + "_ROOT"], True)
-        assert json.loads(a) == tree, (label, key)
-        data.append(a)
+        owner, root = raw[name], src[key + "_ROOT"]
+        value = pair(api, key, owner, root)
+        check_tree(value, tree)
+        assert pair(cli, key, owner, root) == value
+        assert pair(cli, key, owner, root, True) == value
+        data.append(value)
     adapter = src["ROOT"] + b"".join(b"\n#Instruction" + key.encode() + b": " + value
                                       for key, value in zip(HELPERS[:3], data, strict=True))
-    whole = pair("Module", src["OWNER"], adapter)
-    assert json.loads(whole) == {"module": want}, label
+    whole = pair(api, "Module", src["OWNER"], adapter)
+    check_tree(whole, {"module": want})
+    assert pair(cli, "Module", src["OWNER"], adapter) == whole
     return (*data, whole)
 
 
-def replay(driver, r, n, src, meet, tables, variants, test, shell):
+def binary_data(cli, api, tag, src, want):
+    files = {"package.cue": src["PACKAGE"], "binary-raw.cue": src["BINARY"]}
+    data = api.run(tag, "Binary", [], list(files), overrides=files)
+    assert json.loads(data) == want
+    assert cli.run(tag, "Binary", [], list(files), overrides=files) == data
+    return data
+
+
+def replay(driver, r, cli, api, src, meet, tables, variants, test, shell):
     encode = driver["encoded"]
     orig = {"schema.cue": src["SCHEMA"], "bridge.cue": src["BRIDGE"]}
     right = {"right.cue": src["RIGHT"]}
@@ -102,9 +117,7 @@ def replay(driver, r, n, src, meet, tables, variants, test, shell):
                 argv.reverse()
             return r.run(label, phase, flags, argv, overrides=files, **checks)
 
-        bin_inputs = {"package.cue": src["PACKAGE"], "binary-raw.cue": src["BINARY"]}
-        bin_data = n.run(r.lane + "-" + label, "Binary", [], list(bin_inputs), overrides=bin_inputs)
-        assert json.loads(bin_data) == tables
+        bin_data = binary_data(cli, api, r.lane + "-" + label, src, tables)
         binary = {"binary.cue": place(label, "BinaryTables", bin_data)}
         for name, files in (("RightField", right), ("RightOperand", operand), ("OperandCases", group),
                             ("BinaryTables", binary), ("BinaryRuntime", group | binary | runtime)):
@@ -184,8 +197,9 @@ def shell_controls(r, test, shell, canonical, baseline, compose, import_cohort, 
 def main():
     if not __debug__:
         raise RuntimeError("replay requires assertions")
-    root, core, tables, backfill, probe, reviewed, candidate, native, shell, out = (Path(p).resolve() for p in sys.argv[1:])
-    assert len({reviewed, candidate, native, shell}) == 4 and all(p.is_file() for p in (reviewed, candidate, native, shell))
+    root, core, tables, backfill, probe, reviewed, candidate, native, api, shell, out = (Path(p).resolve() for p in sys.argv[1:])
+    tools = (reviewed, candidate, native, api, shell)
+    assert len(set(tools)) == len(tools) and all(p.is_file() for p in tools)
     assert tuple(sha(p.read_bytes()) for p in (core, tables, backfill)) == CORE_LOCKS
     test = (root / "spec-export/tests/instruction_module.rs").read_bytes()
     assert sha(test) == TEST
@@ -208,18 +222,19 @@ def main():
                     NAMES[2]: definition(HELPERS[2], b'{op:"previousRule"}')}
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp)
-        n = driver["Replay"](native, home / "native", {}, "native")
-        c = chain(n, "canonical", src, raw, baseline)
-        fresh = chain(n, "fresh", src, hybrid, changed)
-        bad = chain(n, "malformed", src, raw | {NAMES[1]: definition(HELPERS[1], b"{op:false}")}, invalid)
-        args = (src, meet, expected_tables, (c, hybrid, fresh, bad, baseline, changed), test, shell)
-        a, a_shell = replay(driver, driver["Replay"](reviewed, home / "reviewed", {}, "reviewed"), n, *args)
-        b, b_shell = replay(driver, driver["Replay"](candidate, home / "candidate", {}, "candidate"), n, *args)
-        assert n.count == 35
+        cli = driver["Replay"](native, home / "native", {}, "native")
+        library = driver["Replay"](api, home / "api", {}, "native-api")
+        c = chain(cli, library, "canonical", src, raw, baseline)
+        fresh = chain(cli, library, "fresh", src, hybrid, changed)
+        bad = chain(cli, library, "malformed", src, raw | {NAMES[1]: definition(HELPERS[1], b"{op:false}")}, invalid)
+        args = (cli, library, src, meet, expected_tables, (c, hybrid, fresh, bad, baseline, changed), test, shell)
+        a, a_shell = replay(driver, driver["Replay"](reviewed, home / "reviewed", {}, "reviewed"), *args)
+        b, b_shell = replay(driver, driver["Replay"](candidate, home / "candidate", {}, "candidate"), *args)
+        assert (cli.count, library.count) == (35, 26)
     with out.open("x", encoding="utf-8") as stream:
-        json.dump({"observations": n.rows + a + b, "shellControls": a_shell + b_shell}, stream, indent=2, sort_keys=True)
+        json.dump({"observations": cli.rows + library.rows + a + b, "shellControls": a_shell + b_shell}, stream, indent=2, sort_keys=True)
         stream.write("\n")
-    print("Module hybrid: 120 reviewed, 127 candidate and 35 native direct calls, plus 26 shell controls")
+    print("Module hybrid: 120 reviewed, 127 candidate, 35 native CLI, 26 API and 26 shell calls")
 
 
 if __name__ == "__main__":
