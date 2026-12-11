@@ -12,11 +12,11 @@ from [selected Group and R](upstream-v0.18-owner-selection.md).
   actual stdout is imported in fixed order without reserialization.
   Right remains the only changed provider in the full tuples; R, Group
   and Runtime stay live.
-- The native CLI evaluates the library's two-source profile for the
-  default Right and both source mutations. The two mutated sources
-  produce identical native DATA in both orders; Go imports the actual
-  bytes, not a handwritten expected value. The replay does not rerun
-  the Rust library/CLI equality assertion.
+- The Rust `export` API evaluates the default Right and both source
+  mutations. Each mutated source produces identical bytes in both operand
+  orders, and the paired native CLI results agree byte for byte. Each Go
+  import takes the actual API output for its order, not CLI output or a
+  handwritten expected value.
 - Live and selected natural policies agree. Flipping priority to `left`
   or changing the preferred value to `value` changes all nine Right sites
   in both live and selected policies. The live left-twice context changes
@@ -45,7 +45,8 @@ nix build --offline --no-link --no-substitute --option sandbox true \
 ```
 
 The [driver](../infra/tooling/replay-instruction-right-field-selection.py)
-records 269 reviewed, 291 candidate and five native calls. Report SHA-256:
-`49c9f91b45668d161a9100a0ce6a5ceb6196047fd3d91184cdd55e0f7636100e`.
+records 269 reviewed and 291 candidate Go calls, five native CLI calls, and
+five API calls. All 565 prior observations are unchanged. Report SHA-256:
+`efecbbcf5185732e53b400688b591a63bc4b1b6d32ee103a3b43ec8bed9843a0`.
 The production pin, required exporter suite, conformance baseline and
 private trace route are unchanged.
