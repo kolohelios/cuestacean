@@ -35,6 +35,10 @@ closure and installed binary checks remain independent obligations.
 
 ## Exporter decisions to review
 
+The [disposition proposal](upstream-v0.18-exporter-disposition-proposal.md)
+records the exact readiness and lexical expectations for review, and
+separates pin differences from restrictions introduced by staging.
+
 | First failed assertions per candidate profile | Proposed treatment before moving the required oracle |
 | --- | --- |
 | 21 current instruction full exports | Qualify bounded full-export adapters per exact operand tuple, including live raw, unresolved context, native placement, and selected DATA. Keep independently authored whole outputs and mutation effects. A native JSON import cannot stand in for a raw owner. |
