@@ -86,3 +86,38 @@ Retain the outer build status separately from both Cargo statuses. Compare
 outcomes by profile, Cargo target and test name, not aggregate counts. A
 nonzero Cargo exit does not itself establish a semantic mismatch: inspect the
 actual assertions and preserve independent Go/native expectations.
+
+## Reconcile collected receipts
+
+The opt-in [`reconcile-exporter-census`](../infra/tooling/reconcile-exporter-census.py)
+command reads four completed profile windows. A log may supply two windows;
+selecting debug from a combined log does not certify its release window.
+With the original combined reviewed and candidate logs and the separate
+completed reviewed release log:
+
+```sh
+nix run ./infra/tooling#cue-v018-candidate-exporter-census-reconciler -- \
+  --reviewed-debug "$reviewed_combined_log" \
+  --reviewed-release "$reviewed_release_log" \
+  --candidate-debug "$candidate_combined_log" \
+  --candidate-release "$candidate_combined_log" \
+  --expect-sha256 bc7072b8e7d815d8a3bd9f498f7cfbb91ad7688769ceb8312e4c298e5e1105a7 > census.json
+```
+
+The parser checks the selected Cargo profile in each target header, each
+announced test count and terminal summary, the Cargo exit markers, and a
+source panic site for each reported failed assertion. It refuses missing or
+duplicate records, profile or inventory mismatches, inconsistent exits, and
+filtered tests. Debug and release must agree exactly by target, test, outcome,
+and panic site within a lane. Ordering, elapsed times, Cargo hash suffixes,
+and thread IDs are not part of the report. The original four complete
+windows reproduce every prior outcome and all 41 candidate panic sites;
+normalized JSON SHA-256:
+`bc7072b8e7d815d8a3bd9f498f7cfbb91ad7688769ceb8312e4c298e5e1105a7`.
+The abandoned reviewed release window is rejected because its exit marker
+is missing.
+
+This command neither runs Cargo nor verifies which executable produced a
+log. An assertion site is not proof of a particular failing CUE phase;
+that still needs fixed input roles and separate diagnostic evidence. A
+reconciled report can describe failed tests and is not a suite pass.

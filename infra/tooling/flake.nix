@@ -1336,6 +1336,9 @@
             observerSource = ../../bootstrap/oracles/default-observer;
           };
           # Diagnostic bundles: never dependencies of the production executor or seeds.
+          cue-v018-candidate-exporter-census-reconciler = import ./nix/exporter-census-reconciler.nix {
+            inherit pkgs;
+          };
           cue-v018-candidate-exporter-semantic-drift = import ./nix/exporter-semantic-drift.nix {
             inherit pkgs;
             candidateCue = cue-v018-candidate;
