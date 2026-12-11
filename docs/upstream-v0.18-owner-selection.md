@@ -18,8 +18,9 @@ These routes select different owners:
   appends its actual bytes to the sole-root companion. Native R export in
   both orders produces the same 120-byte wrapper. Each Go pin imports those
   bytes unchanged as the selected R. Right, Group and Runtime stay live.
-  The first stage replays the native library's two-source profile via the CLI;
-  this is not a rerun of the Rust library/CLI equality assertion.
+  The original replay produces these bytes via the CLI. The separate
+  [selected R API replay](#selected-r-api-replay) checks the Rust library/CLI
+  equality assertion and uses library output for the imports.
 
 Both routes preserve all ten gates and retain their distinct full argument
 orders: Group precedes Module in the Group route and follows Module in the
@@ -54,6 +55,29 @@ calls for R. Report SHA-256:
 | --- | --- |
 | `group.json` | `1e75748e2d6b3b944b9ee55a43b9d355055787e6133392f5fce79d236e9ff3a4` |
 | `right-operand.json` | `9418e5322e60c48c5d12622154838d36ba79aa2c4de026d4437e2409c98e7e8d` |
+
+## Selected R API replay
+
+`cue-v018-candidate-instruction-selected-r-api` calls the existing Rust
+`export(owner, adapter)` entry point twice. It exports the whole 23-byte
+Right value, appends those exact bytes to the sole-root R companion, and
+exports the complete 120-byte R wrapper. The native CLI must match those
+bytes for Right and for R in both operand orders. Both Go pins import the
+API-produced R unchanged in both full-policy orders. All ten gates, live
+controls, placement and forced conflict checks use the original replay's
+runner. This is the selected tail of the Right Operand test, not the
+[standalone native R source-effects replay](upstream-v0.18-r-native.md).
+Group selection remains Go-produced in the original replay.
+
+```sh
+nix build --offline --no-link --no-substitute --option sandbox true \
+  --option sandbox-fallback false ./infra/tooling#cue-v018-candidate-instruction-selected-r-api
+```
+
+The [API replay driver](../infra/tooling/replay-instruction-selected-r-api.py)
+adds two library receipts; all 195 original R observations and the selected
+placement digest are unchanged. Report SHA-256:
+`a4dd2ec3d46d0bf108d72bb690fd8cdee240e15041be204c359f47f9848635bf`.
 
 The required exporter suite, production pin, conformance baseline and
 private trace route are unchanged.

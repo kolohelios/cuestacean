@@ -4,8 +4,10 @@
   candidateCue,
   nativeExporter,
   bootstrapRoot,
+  selectedRApiOnly ? false,
 }:
 let
+  api = import ./spec-export-api-probe.nix nativeExporter;
   inherit (pkgs.lib.fileset) toSource unions;
   sources = toSource {
     root = bootstrapRoot;
@@ -38,12 +40,22 @@ let
     );
   };
 in
-pkgs.runCommand "cue-v018-candidate-instruction-owner-selection-replay" { } ''
-  mkdir "$out"
-  for role in group right-operand; do
-    ${pkgs.python3}/bin/python3 -I -B ${../replay-instruction-selected-owners.py} "$role" \
-      ${sources} ${../replay-instruction-core-opcodes.py} ${../replay-instruction-binary-backfill.py} \
-      ${../instruction-closedness-probe.py} ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue \
-      ${nativeExporter}/bin/cuestacean-spec-export "$out/$role.json"
-  done
-''
+if selectedRApiOnly then
+  pkgs.runCommand "cue-v018-candidate-instruction-selected-r-api" { } ''
+    mkdir "$out"
+    ${pkgs.python3}/bin/python3 -I -B ${../replay-instruction-selected-r-api.py} \
+      ${sources} ${../replay-instruction-selected-owners.py} ${../replay-instruction-core-opcodes.py} \
+      ${../replay-instruction-binary-backfill.py} ${../instruction-closedness-probe.py} \
+      ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue ${nativeExporter}/bin/cuestacean-spec-export \
+      ${api}/bin/spec-export-api-probe "$out/phases.json"
+  ''
+else
+  pkgs.runCommand "cue-v018-candidate-instruction-owner-selection-replay" { } ''
+    mkdir "$out"
+    for role in group right-operand; do
+      ${pkgs.python3}/bin/python3 -I -B ${../replay-instruction-selected-owners.py} "$role" \
+        ${sources} ${../replay-instruction-core-opcodes.py} ${../replay-instruction-binary-backfill.py} \
+        ${../instruction-closedness-probe.py} ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue \
+        ${nativeExporter}/bin/cuestacean-spec-export "$out/$role.json"
+    done
+  ''

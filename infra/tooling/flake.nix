@@ -1606,6 +1606,15 @@
                 bootstrapRoot = ../../bootstrap;
               };
           cue-v018-candidate-instruction-operand-cases = nativeInstructionOperandCasesVerification pkgs cue-v018-candidate;
+          cue-v018-candidate-instruction-selected-r-api =
+            import ./nix/instruction-owner-selection-replay.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                nativeExporter = specExporter pkgs;
+                bootstrapRoot = ../../bootstrap;
+                selectedRApiOnly = true;
+              };
           cue-v018-candidate-instruction-owner-selection-replay =
             import ./nix/instruction-owner-selection-replay.nix
               {
