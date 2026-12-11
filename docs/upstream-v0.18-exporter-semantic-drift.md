@@ -23,7 +23,8 @@ historical and refactored host entry points produce identical tables.
   limits and unsupported syntax remain separate from Go observations.
 
 The ten changes are not diagnostic wording or JSON order. Required native
-readiness behavior remains unchanged.
+readiness behavior remains unchanged. The separate [typed native replay](upstream-v0.18-exporter-typed-drift.md)
+uses the same recipes to verify the Rust API variants and successful CLI bytes.
 
 ## Lexical admission
 

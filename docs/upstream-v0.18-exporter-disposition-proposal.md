@@ -11,8 +11,9 @@ qualification, not passed Cargo tests.
 ## Readiness: split oracle expectations, not native semantics
 
 The [sandbox evidence](upstream-v0.18-exporter-semantic-drift.md) reproduces
-all ten changes with the native CLI. The native API expectations below come
-from the Rust test, not a rerun by that matrix. IDs refer to the original
+all ten changes with the native CLI. The [typed native replay](upstream-v0.18-exporter-typed-drift.md)
+separately verifies the authored API expectations, repeated calls, and CLI
+byte equality. IDs refer to the original
 source pairs in the [readiness matrix](upstream-v0.18-container-readiness-matrix.md). The complete
 `export` output wraps the value below as `{"value": …}`. The four first
 stops are **L04, S01, W04, and R01**; the other six are later assertions,

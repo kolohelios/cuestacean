@@ -39,12 +39,17 @@ def noninteger(number):
     raise ValueError(f"not an exact integer: {number}")
 
 
-def check_case(pins, case, definitions, expression, want, value=None, *, second=None, candidate=None):
+def source_pairs(definitions, expression, second):
     # Tuple expressions are the test's alternatives() calls (including identical twins).
-    # Raw second files are its two lexical scope controls. Candidate defaults to reviewed.
     expressions = [expression] if isinstance(expression, str) else [
         f"({a})|({b})" for a, b in (expression, expression[::-1])
     ]
+    first = "package p\n" if definitions is None else f"package p\n{definitions}\n"
+    return [(first.encode(), (second or f"package p\n{{value:{expr}}}\n").encode()) for expr in expressions]
+
+
+def check_case(pins, case, definitions, expression, want, value=None, *, second=None, candidate=None):
+    sources = source_pairs(definitions, expression, second)
     wanted_json = canonical({"value": value})
     findings = {lane: [] for lane, _ in pins}
     with tempfile.TemporaryDirectory(prefix="cuestacean-readiness-") as tmp:
@@ -55,10 +60,9 @@ def check_case(pins, case, definitions, expression, want, value=None, *, second=
         for layout, names in enumerate(LAYOUTS):
             pair = work / str(layout)
             pair.mkdir()
-            first = "package p\n" if definitions is None else f"package p\n{definitions}\n"
-            (pair / names[0]).write_bytes(first.encode())
-            for operand, expr in enumerate(expressions):
-                (pair / names[1]).write_bytes((second or f"package p\n{{value:{expr}}}\n").encode())
+            for operand, (first, last) in enumerate(sources):
+                (pair / names[0]).write_bytes(first)
+                (pair / names[1]).write_bytes(last)
                 for reverse, (lane, executable) in itertools.product(range(2), pins):
                     native_env = {"PATH": "/nonexistent"}
                     go_env = native_env | {"HOME": str(home), "TMPDIR": str(work / "tmp"), "CUE_REGISTRY": "none"}
@@ -99,8 +103,8 @@ def check_case(pins, case, definitions, expression, want, value=None, *, second=
                     findings[lane].append((observed, result.stdout, result.stderr))
     # Semantic invariance follows from checking every combination, not from byte equality.
     # Report byte variation too, separately for operand order, spelling, and argv order.
-    variants = list(itertools.product(range(2), range(len(expressions)), range(2)))
-    fields = [case, str(len(expressions) * 4)]
+    variants = list(itertools.product(range(2), range(len(sources)), range(2)))
+    fields = [case, str(len(sources) * 4)]
     for lane, _ in pins:
         results = findings[lane]
         code = results[0][0]
@@ -114,16 +118,7 @@ def check_case(pins, case, definitions, expression, want, value=None, *, second=
     print("\t".join(fields))
 
 
-def replay(pins, test):
-    if not __debug__:
-        raise RuntimeError("replay requires assertions")
-    assert hashlib.sha256(test.read_bytes()).hexdigest() == "58ada850f5a96c40949f0f8b0817a5119beaa1344b7a284142336ab37b2d6fcb"
-    assert tuple(role for role, _ in pins) == ("reviewed", "candidate", "native")
-    assert len({tool.resolve() for _, tool in pins}) == 3
-    assert all(tool.is_absolute() and tool.is_file() for _, tool in pins)
-    check = functools.partial(check_case, pins)
-    print("case\tcalls/lane\treviewed\tcandidate\tnative (suffix: n=names,o=operands,v=argv byte drift)")
-
+def recipes(check):
     for i, (left, right, want, value) in enumerate([
         ('[1,...int]', '[1]', 'I', [1]), ('[...int]', '[]', 'I', []),
         ('[1,...int]', '[1,...int]', 'S', [1]), ('[1,...int]', '[1,...string]', 'S', [1]),
@@ -193,6 +188,17 @@ def replay(pins, test):
     check('D04', '', '{a:[1]}', 'S', {"a": [1]})
     check('O01', '', '{a?:1}', 'U', {})
     check('O02', '#Unused:{a?:1}', '{a:1}', 'U', {"a": 1})
+
+
+def replay(pins, test):
+    if not __debug__:
+        raise RuntimeError("replay requires assertions")
+    assert hashlib.sha256(test.read_bytes()).hexdigest() == "58ada850f5a96c40949f0f8b0817a5119beaa1344b7a284142336ab37b2d6fcb"
+    assert tuple(role for role, _ in pins) == ("reviewed", "candidate", "native")
+    assert len({tool.resolve() for _, tool in pins}) == 3
+    assert all(tool.is_absolute() and tool.is_file() for _, tool in pins)
+    print("case\tcalls/lane\treviewed\tcandidate\tnative (suffix: n=names,o=operands,v=argv byte drift)")
+    recipes(functools.partial(check_case, pins))
 
 
 def main():
