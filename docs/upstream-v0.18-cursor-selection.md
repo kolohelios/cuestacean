@@ -8,13 +8,12 @@ or the [cursor omission replay](upstream-v0.18-cursor-phases.md).
 
 For each of the four First/Step states, the live route uses the original
 unresolved owners and the exact Rust context bytes. The selected route
-changes only source preference priority, evaluates each native two-source
-profile through the CLI, and passes the actual JSON bytes unchanged to Go
-import. In the four-state matrix it then uses the natural selector with
+changes only source preference priority, evaluates each source and companion
+through the Rust `export` API, and passes the actual API bytes unchanged to
+Go import. The paired native CLI exports match those bytes. In the four-state matrix it then uses the natural selector with
 those selected operands. The pins emit different CUE import bytes for
 First and Step; each lane preserves its own imports through the gates and
-full call. The native CLI is a replay of the profile, not a new check of the Rust
-library API. Both orders check the complete policy independently: the two
+full call. Both orders check the complete policy independently: the two
 cursor objects and the sum RHS match their expected values, and resetting
 only those values recovers the reviewed policy digest.
 
@@ -43,7 +42,8 @@ nix build --offline --no-link --no-substitute --option sandbox true \
 ```
 
 The [driver](../infra/tooling/replay-instruction-cursor-selection.py) records
-392 reviewed, 422 candidate and ten native calls. Report SHA-256:
-`f203b723e41ff04a388b6cf2927dcae221911467284d609148777485477eab0a`.
+392 reviewed and 422 candidate Go calls, ten native CLI calls, and ten
+API calls. All 824 prior observations are unchanged. Report SHA-256:
+`16a2694612368365935770450354fa3e450017426572e845f0b50d9078bf0aa9`.
 No production pin, required exporter check, conformance baseline or private
 trace changes.
