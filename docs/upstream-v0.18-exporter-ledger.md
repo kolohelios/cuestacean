@@ -81,7 +81,7 @@ execution order or severity.
 | ID / test | Level | Separate evidence | Retain or resolve |
 | --- | --- | --- | --- |
 | 21 `both_helpers_and_op_slots_are_required_and_schema_negatives_publish_no_json` | Focused | [Cursor phases](upstream-v0.18-cursor-phases.md) restores inspectable whole `eval`; [malformed imports](upstream-v0.18-cursor-negatives.md) check the later negatives and recovery. | Preserve the early export gates and document the enclosing `unknownStep` refusal, not a leaf witness. |
-| 22 `four_independent_raw_cursor_states_and_materialized_canonical_are_not_late_refinement_inputs` | Focused | [Cursor selection](upstream-v0.18-cursor-selection.md) covers all four live/selected states and both conflict phases in the Cargo tuple. | Retain export-only Module gates and both leaf witnesses; this is not a new compiler or library API check. |
+| 22 `four_independent_raw_cursor_states_and_materialized_canonical_are_not_late_refinement_inputs` | Focused | [Cursor selection](upstream-v0.18-cursor-selection.md) covers the API and CLI cursor producers, all four live/selected states, and both conflict phases. | Retain actual API bytes, export-only Module gates, and both conflict witnesses. This is not a compiler check. |
 
 ### [instruction_module_text](../bootstrap/spec-export/tests/instruction_module_text.rs)
 

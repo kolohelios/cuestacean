@@ -31,8 +31,10 @@ def context(first, step):
             f'{{body:[_,_,_,_,{{op:"{step}"}}]}},_]}}\n').encode()
 
 
-def materialize(driver, native, home, src):
-    r = driver["Replay"](native, home, {}, "native")
+def materialize(driver, native, api, home, src):
+    home.mkdir()
+    cli = driver["Replay"](native, home / "cli", {}, "native")
+    library = driver["Replay"](api, home / "api", {}, "native-api")
     data = {}
     for label, (first, step) in [("baseline", CHOICES[0]), *((f"cursor-{i}", pair) for i, pair in enumerate(CHOICES))]:
         result = []
@@ -44,12 +46,14 @@ def materialize(driver, native, home, src):
                 assert owner.count(b"*" + p) == owner.count(o) == 1
                 owner = owner.replace(b"*" + p, p).replace(o, b"*" + o)
             tool_input = {"renamed-owner.cue": owner, "other-root.cue": src[name + "_ROOT"]}
-            out = r.run(label, name, [], list(tool_input), overrides=tool_input)
-            assert json.loads(out) == {"op": expected}
+            assert sum(map(len, tool_input.values())) <= 65536
+            out = library.run(label, name, [], list(tool_input), overrides=tool_input)
+            assert len(out) <= 65536 and json.loads(out) == {"op": expected}
+            assert cli.run(label, name, [], list(tool_input), overrides=tool_input) == out
             result.append(out)
         data[label] = result
-    assert r.count == 10 and data["baseline"] == data["cursor-0"]
-    return r.rows, data
+    assert (cli.count, library.count) == (10, 10) and data["baseline"] == data["cursor-0"]
+    return cli.rows + library.rows, data
 
 
 def policy(r, encode, src, meet, expected_tables, label, first, step, ctx, reverse, expected, *, action="export", conflict=False):
@@ -141,8 +145,9 @@ def replay(driver, lane, tool, home, src, meet, expected_tables, data):
 def main():
     if not __debug__:
         raise RuntimeError("replay requires assertions")
-    root, core, tables, probe, reviewed, candidate, native, out = (Path(v).resolve() for v in sys.argv[1:])
-    assert len({reviewed, candidate, native}) == 3 and all(p.is_file() for p in (reviewed, candidate, native))
+    root, core, tables, probe, reviewed, candidate, native, api, out = (Path(v).resolve() for v in sys.argv[1:])
+    tools = (reviewed, candidate, native, api)
+    assert len(set(tools)) == len(tools) and all(p.is_file() for p in tools)
     assert digest(core.read_bytes()) == DRIVER and digest(tables.read_bytes()) == TABLES
     test = (root / "spec-export/tests/instruction_module_controls.rs").read_bytes()
     assert digest(test) == TEST
@@ -156,13 +161,13 @@ def main():
     expected_tables = runpy.run_path(str(tables))["expected"]()
     with tempfile.TemporaryDirectory() as temp:
         home = Path(temp)
-        rows, data = materialize(driver, native, home / "native", src)
+        rows, data = materialize(driver, native, api, home / "native", src)
         rows += replay(driver, "reviewed", reviewed, home / "reviewed", src, meet, expected_tables, data)
         rows += replay(driver, "candidate", candidate, home / "candidate", src, meet, expected_tables, data)
     with out.open("x", encoding="utf-8") as stream:
         json.dump({"observations": rows}, stream, indent=2, sort_keys=True)
         stream.write("\n")
-    print("Module cursor selection: 392 reviewed, 422 candidate and ten native calls")
+    print("Module cursor selection: 392 reviewed, 422 candidate, ten native CLI and ten API calls")
 
 
 if __name__ == "__main__":
