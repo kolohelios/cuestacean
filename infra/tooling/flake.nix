@@ -1355,6 +1355,11 @@
             priorProfile = cue-v018-candidate-exporter-go-expectations;
             bootstrapRoot = ../../bootstrap;
           };
+          cue-v018-candidate-exporter-binary-typed-adapter = import ./nix/exporter-binary-typed-adapter.nix {
+            inherit pkgs;
+            candidateCue = cue-v018-candidate;
+            priorProfile = cue-v018-candidate-exporter-pratt-adapter;
+          };
           cue-v018-candidate-exporter-semantic-drift = import ./nix/exporter-semantic-drift.nix {
             inherit pkgs;
             candidateCue = cue-v018-candidate;

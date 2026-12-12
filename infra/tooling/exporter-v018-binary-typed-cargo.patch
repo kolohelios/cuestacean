@@ -1,0 +1,128 @@
+--- a/tests/instruction_binary_tables.rs
++++ b/tests/instruction_binary_tables.rs
+@@ -188,6 +188,16 @@
+         reverse: bool,
+         runtime_gate: bool,
+     ) -> Output {
++        self.full_unchecked_with(provider, context, reverse, runtime_gate, None)
++    }
++    fn full_unchecked_with(
++        &self,
++        provider: &str,
++        context: &str,
++        reverse: bool,
++        runtime_gate: bool,
++        typed: Option<&str>,
++    ) -> Output {
+         let core_gate = self.run(
+             &self.cue,
+             &["export"],
+@@ -282,27 +292,48 @@
+             }
+         }
+         self.full_exports.set(self.full_exports.get() + 1);
+-        self.run(
+-            &self.cue,
+-            &["export"],
+-            &[
+-                ("schema.cue", SCHEMA),
+-                ("bridge.cue", BRIDGE),
+-                ("core.cue", CORE),
+-                ("placed.cue", provider),
+-                ("unary.cue", UNARY),
+-                ("text.cue", TEXT),
+-                ("module.cue", MODULE),
+-                ("first.cue", FIRST),
+-                ("step.cue", STEP),
+-                ("right.cue", RIGHT),
+-                ("operand.cue", OPERAND),
+-                ("group.cue", GROUP),
+-                ("runtime.cue", RUNTIME),
+-                ("context.cue", context),
+-            ],
+-            reverse,
+-        )
++        let operands = [
++            ("schema.cue", SCHEMA),
++            ("bridge.cue", BRIDGE),
++            ("core.cue", CORE),
++            ("placed.cue", provider),
++            ("unary.cue", UNARY),
++            ("text.cue", TEXT),
++            ("module.cue", MODULE),
++            ("first.cue", FIRST),
++            ("step.cue", STEP),
++            ("right.cue", RIGHT),
++            ("operand.cue", OPERAND),
++            ("group.cue", GROUP),
++            ("runtime.cue", RUNTIME),
++            ("context.cue", context),
++        ];
++        if let Some(fixture) = typed {
++            self.run(
++                Path::new(env!("CUESTACEAN_BINARY_TYPED_CARGO_ADAPTER")),
++                &[
++                    self.cue.to_str().expect("pinned candidate path"),
++                    fixture,
++                    "export",
++                ],
++                &operands,
++                reverse,
++            )
++        } else {
++            self.run(&self.cue, &["export"], &operands, reverse)
++        }
++    }
++    fn typed_policy(&self, provider: &str, fixture: &str) -> Output {
++        let gate = self.isolated(Some(provider), "export", false);
++        assert!(gate.status.success(), "Binary gate did not pass: {gate:?}");
++        let before = self.full_exports.get();
++        let result = self.full_unchecked_with(provider, POLICY, false, true, Some(fixture));
++        assert_eq!(
++            self.full_exports.get(),
++            before + 1,
++            "prerequisite gate stopped: {result:?}"
++        );
++        result
+     }
+     fn policy(&self, provider: Option<&str>, context: &str, reverse: bool) -> Output {
+         let gate = self.isolated(provider, "export", reverse);
+@@ -609,10 +640,10 @@
+ fn go_schema_negatives_are_distinct_from_go_accepted_typed_boundary_controls() {
+     let probe = Probe::new();
+     let want = expected(&ROWS, "runtime::", "");
+-    for path in [
+-        vec!["select", "op"],
+-        vec!["select", "field"],
+-        vec!["select", "cases", "index", "op"],
++    for (path, fixture) in [
++        (vec!["select", "op"], "opcode"),
++        (vec!["select", "field"], "empty-field"),
++        (vec!["select", "cases", "index", "op"], "child-opcode"),
+     ] {
+         let mut invalid = want.clone();
+         parent(&mut invalid, &path)[path[path.len() - 1]] = json!(if path == ["select", "field"] {
+@@ -627,7 +658,12 @@
+                 .status
+                 .success()
+         );
+-        failed(&probe.policy(Some(&placed), POLICY, false));
++        let refused = probe.typed_policy(&placed, fixture);
++        assert_eq!(refused.status.code(), Some(1));
++        failed(&refused);
++        assert!(refused.stderr.starts_with(
++            b"#InstructionLowering.cases.binaryRuntime: 9 errors in empty disjunction:\n"
++        ));
+     }
+     for alias in [true, false] {
+         let mut invalid = want.clone();
+@@ -637,7 +673,8 @@
+             invalid["select"]["field"] = json!("x".repeat(129));
+         }
+         let placed = probe.import(&invalid.to_string());
+-        let full = decoded(probe.policy(Some(&placed), POLICY, false));
++        let fixture = if alias { "alias" } else { "selector-limit" };
++        let full = decoded(probe.typed_policy(&placed, fixture));
+         if alias {
+             assert_eq!(full["aliases"]["index"], "noSuchCase");
+         } else {
