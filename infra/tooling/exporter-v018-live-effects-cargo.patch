@@ -1,0 +1,171 @@
+--- a/tests/instruction_binary_runtime.rs
++++ b/tests/instruction_binary_runtime.rs
+@@ -228,6 +228,18 @@
+         reverse: bool,
+         mode: Mode,
+     ) -> Output {
++        self.full_scoped(bridge, owners, core, context, reverse, (mode, false))
++    }
++    fn full_scoped(
++        &self,
++        bridge: &str,
++        owners: [Option<&str>; 5],
++        core: Option<&str>,
++        context: &str,
++        reverse: bool,
++        selection: (Mode, bool),
++    ) -> Output {
++        let (mode, live) = selection;
+         let [right, r, group, binary, runtime] = owners;
+         let stages = [
+             (
+@@ -327,7 +339,20 @@
+         }
+         inputs.push(("context.cue", context));
+         self.exports.set(self.exports.get() + 1);
+-        self.run(&self.cue, &["export"], &inputs, reverse)
++        if live {
++            self.run(
++                Path::new(env!("CUESTACEAN_LIVE_EFFECTS_CARGO_ADAPTER")),
++                &[
++                    self.cue.to_str().expect("pinned candidate path"),
++                    "runtime",
++                    "export",
++                ],
++                &inputs,
++                reverse,
++            )
++        } else {
++            self.run(&self.cue, &["export"], &inputs, reverse)
++        }
+     }
+     fn policy(&self, runtime: Option<&str>, context: &str, reverse: bool) -> Output {
+         self.full(
+@@ -337,6 +362,16 @@
+             context,
+             reverse,
+             Mode::Accepted,
++        )
++    }
++    fn live_policy(&self, runtime: Option<&str>, context: &str, reverse: bool) -> Output {
++        self.full_scoped(
++            BRIDGE,
++            self.owners(runtime),
++            Some(CORE),
++            context,
++            reverse,
++            (Mode::Accepted, true),
+         )
+     }
+ }
+@@ -482,7 +517,7 @@
+ fn whole_handwritten_tree_orders_repeats_names_and_source_effects() {
+     let p = Probe::new();
+     let want = expected("left", "right", "");
+-    let baseline = decoded(p.policy(Some(RUNTIME), SELECTOR, false));
++    let baseline = decoded(p.live_policy(Some(RUNTIME), SELECTOR, false));
+     for reverse in [false, true] {
+         for _repeat in 0..2 {
+             assert_eq!(
+@@ -490,7 +525,7 @@
+                 want
+             );
+             assert_eq!(
+-                decoded(p.policy(Some(RUNTIME), SELECTOR, reverse)),
++                decoded(p.live_policy(Some(RUNTIME), SELECTOR, reverse)),
+                 baseline
+             );
+         }
+@@ -545,7 +580,7 @@
+             let mut full = baseline.clone();
+             full["cases"]["binaryRuntime"] = changed;
+             assert_eq!(
+-                decoded(p.policy(Some(&owner), SELECTOR, reverse)),
++                decoded(p.live_policy(Some(&owner), SELECTOR, reverse)),
+                 full,
+                 "whole policy/siblings"
+             );
+@@ -557,13 +592,13 @@
+         let mut full = baseline.clone();
+         full["cases"]["binaryRuntime"] = expected("left", "right", "changed_");
+         assert_eq!(
+-            decoded(p.full(
++            decoded(p.full_scoped(
+                 BRIDGE,
+                 owners,
+                 Some(CORE),
+                 SELECTOR,
+                 reverse,
+-                Mode::Accepted
++                (Mode::Accepted, true)
+             )),
+             full
+         );
+--- a/tests/instruction_operand_cases.rs
++++ b/tests/instruction_operand_cases.rs
+@@ -225,6 +225,17 @@
+         reverse: bool,
+         mode: Mode,
+     ) -> Output {
++        self.full_scoped(bridge, providers, context, reverse, (mode, false))
++    }
++    fn full_scoped(
++        &self,
++        bridge: &str,
++        providers: [Option<&str>; 3],
++        context: &str,
++        reverse: bool,
++        selection: (Mode, bool),
++    ) -> Output {
++        let (mode, live) = selection;
+         let [right, operand, group] = providers;
+         let stages = [
+             (
+@@ -330,10 +341,26 @@
+         }
+         inputs.push(("context.cue", context));
+         self.exports.set(self.exports.get() + 1);
+-        self.run(&self.cue, &["export"], &inputs, reverse)
++        if live {
++            self.run(
++                Path::new(env!("CUESTACEAN_LIVE_EFFECTS_CARGO_ADAPTER")),
++                &[
++                    self.cue.to_str().expect("pinned candidate path"),
++                    "group",
++                    "export",
++                ],
++                &inputs,
++                reverse,
++            )
++        } else {
++            self.run(&self.cue, &["export"], &inputs, reverse)
++        }
+     }
+     fn policy(&self, owners: [Option<&str>; 3], context: &str, reverse: bool) -> Output {
+         self.full(BRIDGE, owners, context, reverse, Mode::Accepted)
++    }
++    fn live_policy(&self, owners: [Option<&str>; 3], context: &str, reverse: bool) -> Output {
++        self.full_scoped(BRIDGE, owners, context, reverse, (Mode::Accepted, true))
+     }
+ }
+ impl Drop for Probe {
+@@ -568,13 +595,16 @@
+                 )),
+                 tree
+             );
+-            let policy = decoded(p.policy(
++            let policy = decoded(p.live_policy(
+                 [Some(RIGHT), Some(OPERAND), Some(&owner)],
+                 SELECTOR,
+                 reverse,
+             ));
+-            let mut predicted =
+-                decoded(p.policy([Some(RIGHT), Some(OPERAND), Some(GROUP)], SELECTOR, reverse));
++            let mut predicted = decoded(p.live_policy(
++                [Some(RIGHT), Some(OPERAND), Some(GROUP)],
++                SELECTOR,
++                reverse,
++            ));
+             for name in NAMES {
+                 predicted["cases"][name] = tree["cases"][name].clone();
+             }
