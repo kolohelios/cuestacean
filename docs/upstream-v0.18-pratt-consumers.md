@@ -35,7 +35,8 @@ after `jq -S`, including all 40 cases and seven aliases.
 
 The original raw file order is reversed as a tuple. In the staged lane,
 reversal swaps schema and staged operand only; it does not exercise a
-reversed provider order inside the projection. Body, Add and Tables DATA
+reversed provider order inside the projection. The separate [context operand replay](upstream-v0.18-pratt-context-operands.md)
+keeps the original selector and extra context as independent files. Body, Add and Tables DATA
 come from the existing native two-file exporter and unchanged
 [`compose-policy.jq`](../bootstrap/compose-policy.jq). Native renamed Body
 exports also agree in both orders. No captured policy replaces evaluation.
