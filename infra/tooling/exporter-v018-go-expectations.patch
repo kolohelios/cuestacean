@@ -1,0 +1,257 @@
+--- a/tests/container_readiness.rs
++++ b/tests/container_readiness.rs
+@@ -7,6 +7,9 @@
+     sync::atomic::{AtomicUsize, Ordering},
+ };
+
++const REVIEWED: &str = env!("CUESTACEAN_REVIEWED_CUE");
++const CANDIDATE: &str = env!("CUESTACEAN_CANDIDATE_CUE");
++
+ // Both implementations receive these exact two file scopes. Every probe uses an
+ // explicit value field, including structs; definitions-only files are not top.
+ fn sources(definitions: &str, expression: &str) -> (String, String) {
+@@ -27,6 +30,7 @@
+         ));
+         fs::create_dir(&directory).expect("unique probe directory");
+         let files = Self(directory);
++        fs::create_dir(files.0.join("home")).expect("owned HOME");
+         let names = Self::names(renamed);
+         fs::write(files.0.join(names[0]), first).expect("first raw source");
+         fs::write(files.0.join(names[1]), second).expect("second raw source");
+@@ -42,16 +46,24 @@
+     fn run(&self, oracle: bool, renamed: bool, reversed: bool) -> Output {
+         // The pinned test shell supplies cue; no optional oracle skip or fixture
+         // output is permitted. Every observation starts a fresh public process.
+-        let mut command = Command::new(if oracle {
+-            "cue"
+-        } else {
+-            env!("CARGO_BIN_EXE_cuestacean-spec-export")
+-        });
+         if oracle {
+-            command.arg("export");
+-        } else {
+-            command.env_clear().env("PATH", "/nonexistent");
++            return self.go(CANDIDATE, renamed, reversed);
+         }
++        let mut command = Command::new(env!("CARGO_BIN_EXE_cuestacean-spec-export"));
++        command.env_clear().env("PATH", "/nonexistent");
++        self.run_command(command, renamed, reversed)
++    }
++    fn go(&self, oracle: &str, renamed: bool, reversed: bool) -> Output {
++        let mut command = Command::new(oracle);
++        command
++            .env_clear()
++            .env("PATH", "/nonexistent")
++            .env("HOME", self.0.join("home"))
++            .env("CUE_REGISTRY", "none")
++            .arg("export");
++        self.run_command(command, renamed, reversed)
++    }
++    fn run_command(&self, mut command: Command, renamed: bool, reversed: bool) -> Output {
+         let mut names = Self::names(renamed);
+         if reversed {
+             names.reverse();
+@@ -84,15 +96,142 @@
+         *expected
+     );
+ }
++// Exact pairs from the reviewed disposition; the only selection input is the
++// original two-source recipe. The native expectation is not a Go oracle.
++fn candidate_readiness(definitions: &str, expression: &str) -> Option<Result<Value, Error>> {
++    let records = "#D:{a:1}\n#E:{a:1}\n#Empty:{}";
++    let recursive = "#R:{children:[...#R]}\n#S:{children:[...#S]}";
++    let recipes = [
++        ("", "[1,...int]", "[1,...string]", Err(Error::Incomplete)), // L04
++        ("", "[...int]", "[...string]", Err(Error::Incomplete)),     // L05
++        (
++            "",
++            "([1,...int]&[1,...string])",
++            "[1,...int]",
++            Err(Error::Incomplete),
++        ), // L08
++        (records, "#D", "{a:1}", Ok(json!({"a":1}))),                // S01
++        (records, "#Empty", "{}", Ok(json!({}))),                    // S02
++        (
++            "#D:{a:1}",
++            "{a:#D,b:{a:1}}",
++            "{b:#D,a:{a:1}}",
++            Ok(json!({"a":{"a":1},"b":{"a":1}})),
++        ), // W04
++        (
++            "#D:{a:1}",
++            "{a:[#D],b:[{a:1}]}",
++            "{b:[#D],a:[{a:1}]}",
++            Ok(json!({"a":[{"a":1}],"b":[{"a":1}]})),
++        ), // W06
++        (
++            "",
++            "{z:[1,...int],a:{x:[2]}}",
++            "{a:{x:[2]},z:[1,...string]}",
++            Err(Error::Incomplete),
++        ), // W07
++        (recursive, "#R", "#S", Err(Error::Incomplete)),             // R01
++        (
++            recursive,
++            "#R&{children:[{}]}",
++            "#S&{children:[{}]}",
++            Err(Error::Incomplete),
++        ), // R02
++    ];
++    recipes.into_iter().find_map(|(scope, left, right, want)| {
++        (scope == definitions
++            && (expression == format!("({left})|({right})")
++                || expression == format!("({right})|({left})")))
++        .then(|| want.map(|value| json!({"value": value})))
++    })
++}
++
++fn candidate_matches(output: &Output, expected: &Result<Value, Error>) -> bool {
++    match expected {
++        Ok(value) => {
++            output.status.code() == Some(0)
++                && output.stderr.is_empty()
++                && serde_json::from_slice::<Value>(&output.stdout).is_ok_and(|data| data == *value)
++        }
++        Err(Error::Incomplete) => {
++            let diagnostic = String::from_utf8_lossy(&output.stderr);
++            output.status.code() == Some(1)
++                && output.stdout.is_empty()
++                && diagnostic.starts_with("value: incomplete value ")
++                && !diagnostic.contains("conflicting values")
++                && !diagnostic.contains("field not allowed")
++        }
++        Err(other) => panic!("unapproved candidate expectation: {other:?}"),
++    }
++}
++
++fn check_candidate(output: &Output, expected: &Result<Value, Error>, expression: &str) {
++    use std::os::unix::process::ExitStatusExt;
++    assert!(
++        candidate_matches(output, expected),
++        "{expression}: {output:?}"
++    );
++    let mut invalid = output.clone();
++    invalid.status = std::process::ExitStatus::from_raw(125 << 8);
++    assert!(
++        !candidate_matches(&invalid, expected),
++        "setup status is not evaluation"
++    );
++    if expected.is_err() {
++        invalid = output.clone();
++        invalid
++            .stderr
++            .splice(..0, b"setup failed\n".iter().copied());
++        assert!(
++            !candidate_matches(&invalid, expected),
++            "a later witness cannot mask setup"
++        );
++        invalid = output.clone();
++        invalid
++            .stderr
++            .extend_from_slice(b"value: conflicting values 1 and 2:\n");
++        assert!(
++            !candidate_matches(&invalid, expected),
++            "a conflict is not incomplete"
++        );
++        invalid = output.clone();
++        invalid.stdout = b"{}\n".to_vec();
++        assert!(
++            !candidate_matches(&invalid, expected),
++            "refusal cannot publish JSON"
++        );
++    } else {
++        invalid = output.clone();
++        invalid.stdout = b"{\"value\":null}\n".to_vec();
++        assert!(
++            !candidate_matches(&invalid, expected),
++            "check the whole authored value"
++        );
++    }
++}
++
+ fn check(definitions: &str, expression: &str, expected: Result<Value, Error>) {
+     let (first, second) = sources(definitions, expression);
+     let expected = expected.map(|value| json!({"value":value}));
++    let candidate = candidate_readiness(definitions, expression);
+     // Observe upstream before checking native: baseline native false successes
+     // must not prevent the independent oracle from exercising a regression.
+     for renamed in [false, true] {
+         let files = Files::new(&first, &second, renamed);
+         for reversed in [false, true] {
+-            let oracle = files.run(true, renamed, reversed);
++            let oracle = if let Some(want) = &candidate {
++                assert_ne!(REVIEWED, CANDIDATE, "distinct fixed Go roles");
++                let output = files.go(CANDIDATE, renamed, reversed);
++                check_candidate(&output, want, expression);
++                let reviewed = files.go(REVIEWED, renamed, reversed);
++                assert!(
++                    !candidate_matches(&reviewed, want),
++                    "reviewed cannot satisfy candidate expectation"
++                );
++                reviewed
++            } else {
++                files.run(true, renamed, reversed)
++            };
+             match &expected {
+                 Ok(value) => expected_json(&oracle, value),
+                 Err(error) => {
+--- a/tests/scalar_defaults.rs
++++ b/tests/scalar_defaults.rs
+@@ -8,6 +8,8 @@
+     sync::atomic::{AtomicUsize, Ordering},
+ };
+
++const REVIEWED: &str = env!("CUESTACEAN_REVIEWED_CUE");
++const CANDIDATE: &str = env!("CUESTACEAN_CANDIDATE_CUE");
+ const PACKAGE: &str = "package scalarprobe\n";
+ fn source(root: &str) -> String {
+     format!("{PACKAGE}{root}\n")
+@@ -32,13 +34,13 @@
+         Self(dir)
+     }
+     fn run(&self, operation: Option<&str>, reverse: bool) -> Output {
++        self.run_with(CANDIDATE, operation, reverse)
++    }
++    fn run_with(&self, oracle: &str, operation: Option<&str>, reverse: bool) -> Output {
+         let binary = if operation.is_some() {
+-            std::env::split_paths(&std::env::var_os("PATH").expect("pinned provider PATH"))
+-                .map(|p| p.join("cue"))
+-                .find(|p| p.is_file())
+-                .expect("mandatory pinned CUE")
++            PathBuf::from(oracle)
+                 .canonicalize()
+-                .expect("absolute CUE")
++                .expect("absolute fixed CUE")
+         } else {
+             PathBuf::from(env!("CARGO_BIN_EXE_cuestacean-spec-export"))
+         };
+@@ -269,10 +271,25 @@
+     let input = source(root);
+     let probe = Probe::new(PACKAGE, &input);
+     for reverse in [false, true] {
+-        let oracle = probe.run(Some("export"), reverse);
+-        failed(&oracle);
+-        assert!(String::from_utf8_lossy(&oracle.stderr).contains("illegal token '_|'"));
+-        failed(&probe.run(Some("eval"), reverse));
++        assert_ne!(REVIEWED, CANDIDATE, "distinct fixed Go roles");
++        for operation in ["export", "eval"] {
++            let reviewed = probe.run_with(REVIEWED, Some(operation), reverse);
++            failed(&reviewed);
++            assert_eq!(reviewed.status.code(), Some(1));
++            assert!(
++                reviewed
++                    .stderr
++                    .starts_with(b"illegal token '_|'; expected '_':\n")
++            );
++            let candidate = probe.run(Some(operation), reverse);
++            assert_eq!(candidate.status.code(), Some(0));
++            assert!(candidate.stderr.is_empty());
++            if operation == "export" {
++                assert_eq!(parsed(&candidate), json!({"v":1}));
++            } else {
++                assert_eq!(candidate.stdout, b"v: 1\n");
++            }
++        }
+         let (a, b) = if reverse {
+             (input.as_str(), PACKAGE)
+         } else {

@@ -6,7 +6,9 @@ create a compatibility exception, or decide #368 conformance or the private
 trace. The [exporter census](upstream-v0.18-exporter-suite-survey.md) is still
 the result for the unchanged candidate Cargo suite. The
 [evidence ledger](upstream-v0.18-exporter-ledger.md) describes standalone
-qualification, not passed Cargo tests.
+qualification, not passed Cargo tests. The candidate-only readiness and lexical
+expectations below are approved for the [opt-in Cargo profile](upstream-v0.18-exporter-go-expectations.md)
+only; all other decisions remain separate.
 
 ## Readiness: split oracle expectations, not native semantics
 
@@ -102,10 +104,10 @@ Do not rewrite whitespace or treat the candidate result as native admission.
 
 ## Review and qualification order
 
-1. Decide whether to accept the explicit upstream-only readiness and lexical
-   expectations above. Until that decision, retain the current assertions
-   and required v0.16.1 role. Review adapter and historical admissions
-   separately; acknowledge the bypass-only result without enabling a bypass.
+1. Exercise the approved upstream-only readiness and lexical expectations
+   in the opt-in profile. Retain the required assertions and v0.16.1 role.
+   Review adapter and historical admissions separately; acknowledge the
+   bypass-only result without enabling a bypass.
 2. Review exact proposed wiring with pinned executables and role-specific
    operands. Prove that wrong roles, wrong tuples, setup failure, and masked
    diagnostics cannot satisfy negative assertions. The [staging helper audit](upstream-v0.18-instruction-staging-contract.md)
