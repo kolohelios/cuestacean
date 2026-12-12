@@ -1344,6 +1344,11 @@
             candidateCue = cue-v018-candidate;
             reviewedTests = specTests pkgs;
           };
+          cue-v018-candidate-exporter-go-expectations = import ./nix/exporter-go-expectations.nix {
+            inherit pkgs;
+            candidateCue = cue-v018-candidate;
+            rawCensus = cue-v018-candidate-exporter-raw-census;
+          };
           cue-v018-candidate-exporter-semantic-drift = import ./nix/exporter-semantic-drift.nix {
             inherit pkgs;
             candidateCue = cue-v018-candidate;
