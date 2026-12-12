@@ -1,0 +1,156 @@
+--- a/tests/instruction_binary_tables.rs
++++ b/tests/instruction_binary_tables.rs
+@@ -188,7 +188,7 @@
+         reverse: bool,
+         runtime_gate: bool,
+     ) -> Output {
+-        self.full_unchecked_with(provider, context, reverse, runtime_gate, None)
++        self.full_unchecked_with(provider, context, reverse, runtime_gate, Composition::Raw)
+     }
+     fn full_unchecked_with(
+         &self,
+@@ -196,7 +196,7 @@
+         context: &str,
+         reverse: bool,
+         runtime_gate: bool,
+-        typed: Option<&str>,
++        composition: Composition,
+     ) -> Output {
+         let core_gate = self.run(
+             &self.cue,
+@@ -308,8 +308,18 @@
+             ("runtime.cue", RUNTIME),
+             ("context.cue", context),
+         ];
+-        if let Some(fixture) = typed {
+-            self.run(
++        match composition {
++            Composition::NativeEffect => self.run(
++                Path::new(env!("CUESTACEAN_NATIVE_EFFECTS_CARGO_ADAPTER")),
++                &[
++                    self.cue.to_str().expect("pinned candidate path"),
++                    "binary",
++                    "export",
++                ],
++                &operands,
++                reverse,
++            ),
++            Composition::Typed(fixture) => self.run(
+                 Path::new(env!("CUESTACEAN_BINARY_TYPED_CARGO_ADAPTER")),
+                 &[
+                     self.cue.to_str().expect("pinned candidate path"),
+@@ -318,16 +328,29 @@
+                 ],
+                 &operands,
+                 reverse,
+-            )
+-        } else {
+-            self.run(&self.cue, &["export"], &operands, reverse)
++            ),
++            Composition::Raw => self.run(&self.cue, &["export"], &operands, reverse),
+         }
+     }
++    fn source_effect(&self, provider: &str, reverse: bool) -> Output {
++        let gate = self.isolated(Some(provider), "export", reverse);
++        assert!(gate.status.success(), "Binary gate did not pass: {gate:?}");
++        let before = self.full_exports.get();
++        let result =
++            self.full_unchecked_with(provider, POLICY, reverse, true, Composition::NativeEffect);
++        assert_eq!(
++            self.full_exports.get(),
++            before + 1,
++            "prerequisite gate stopped: {result:?}"
++        );
++        result
++    }
+     fn typed_policy(&self, provider: &str, fixture: &str) -> Output {
+         let gate = self.isolated(Some(provider), "export", false);
+         assert!(gate.status.success(), "Binary gate did not pass: {gate:?}");
+         let before = self.full_exports.get();
+-        let result = self.full_unchecked_with(provider, POLICY, false, true, Some(fixture));
++        let result =
++            self.full_unchecked_with(provider, POLICY, false, true, Composition::Typed(fixture));
+         assert_eq!(
+             self.full_exports.get(),
+             before + 1,
+@@ -435,7 +458,7 @@
+             if source != arbitrary {
+                 let data = decoded(probe.native(source, reverse)).to_string();
+                 let placed = probe.import(&data);
+-                let full = decoded(probe.policy(Some(&placed), POLICY, reverse));
++                let full = decoded(probe.source_effect(&placed, reverse));
+                 assert_eq!(full["cases"]["binaryRuntime"]["parts"][0], want["select"]);
+                 for (key, _) in ROWS {
+                     assert_eq!(full["aliases"][key], want["aliases"][key]);
+@@ -690,3 +713,9 @@
+     // Nix invokes the real compiler on these Go-accepted controls: exit2, empty
+     // stdout and canonical-alias/128-byte-selector diagnostics, not setup errors.
+ }
++
++enum Composition<'a> {
++    Raw,
++    Typed(&'a str),
++    NativeEffect,
++}
+--- a/tests/instruction_core_cases.rs
++++ b/tests/instruction_core_cases.rs
+@@ -204,6 +204,26 @@
+         self.run(&self.cue, &[op], &inputs, reverse)
+     }
+     fn full(&self, body: Option<(&str, &str)>, context: &str, reverse: bool, gate: bool) -> Output {
++        self.compose(body, context, reverse, gate, false)
++    }
++    fn source_effect(&self, body: (&str, &str), reverse: bool) -> Output {
++        let before = self.full_exports.get();
++        let result = self.compose(Some(body), SELECTOR, reverse, true, true);
++        assert_eq!(
++            self.full_exports.get(),
++            before + 1,
++            "prerequisite gate stopped: {result:?}"
++        );
++        result
++    }
++    fn compose(
++        &self,
++        body: Option<(&str, &str)>,
++        context: &str,
++        reverse: bool,
++        gate: bool,
++        qualify: bool,
++    ) -> Output {
+         if gate {
+             let checked = self.isolated(body, "export", reverse);
+             if !checked.status.success() {
+@@ -316,7 +336,20 @@
+             inputs.push(body);
+         }
+         // Reuse SAME default-free body; shape is deliberately NOT composed here.
+-        self.run(&self.cue, &["export"], &inputs, reverse)
++        if qualify {
++            self.run(
++                Path::new(env!("CUESTACEAN_NATIVE_EFFECTS_CARGO_ADAPTER")),
++                &[
++                    self.cue.to_str().expect("pinned candidate path"),
++                    "core",
++                    "export",
++                ],
++                &inputs,
++                reverse,
++            )
++        } else {
++            self.run(&self.cue, &["export"], &inputs, reverse)
++        }
+     }
+ }
+ impl Drop for Probe {
+@@ -456,8 +489,8 @@
+             serde_json::from_str::<Value>(&data).expect("DATA"),
+             expected
+         );
+-        let native = decoded(p.full(Some(("body.json", &data)), SELECTOR, false, true));
+-        let raw = decoded(p.full(Some(("body.cue", &source)), SELECTOR, true, true));
++        let native = decoded(p.source_effect(("body.json", &data), false));
++        let raw = decoded(p.source_effect(("body.cue", &source), true));
+         assert_eq!(native, raw);
+         for (name, value) in expected["cases"].as_object().expect("16 expected cases") {
+             assert_eq!(&native["cases"][name], value);
