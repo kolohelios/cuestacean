@@ -8,7 +8,9 @@ the result for the unchanged candidate Cargo suite. The
 [evidence ledger](upstream-v0.18-exporter-ledger.md) describes standalone
 qualification, not passed Cargo tests. The candidate-only readiness and lexical
 expectations below are approved for the [opt-in Cargo profile](upstream-v0.18-exporter-go-expectations.md)
-only; all other decisions remain separate.
+only. The separately approved [Pratt adapter](upstream-v0.18-exporter-pratt-adapter.md)
+is limited to 37 exact calls in an opt-in profile; instruction and promotion
+decisions remain separate.
 
 ## Readiness: split oracle expectations, not native semantics
 
