@@ -1,0 +1,140 @@
+--- a/tests/pratt_policy.rs
++++ b/tests/pratt_policy.rs
+@@ -283,6 +283,16 @@
+         )
+     }
+     fn go(&self, mode: &str, providers: &[(&str, &str)], context: bool, reverse: bool) -> Output {
++        self.go_with(mode, providers, context, reverse, None)
++    }
++    fn go_with(
++        &self,
++        mode: &str,
++        providers: &[(&str, &str)],
++        context: bool,
++        reverse: bool,
++        adapter: Option<&str>,
++    ) -> Output {
+         let mut inputs = vec![
+             ("schema.cue", SCHEMA),
+             ("bridge.cue", BRIDGE),
+@@ -292,14 +302,28 @@
+         if context {
+             inputs.push(("context.cue", CONTEXT));
+         }
+-        self.run(&self.cue, &[mode], &inputs, reverse)
+-    }
+-    fn raw(&self, context: bool, reverse: bool) -> Output {
+-        self.go(
++        if let Some(route) = adapter {
++            self.run(
++                &PathBuf::from(env!("CUESTACEAN_PRATT_CARGO_ADAPTER")),
++                &[
++                    self.cue.to_str().expect("fixed candidate path"),
++                    route,
++                    mode,
++                ],
++                &inputs,
++                reverse,
++            )
++        } else {
++            self.run(&self.cue, &[mode], &inputs, reverse)
++        }
++    }
++    fn raw(&self, context: bool, reverse: bool, route: &str) -> Output {
++        self.go_with(
+             "export",
+             &[("body.cue", BODY), ("add.cue", ADD), ("tables.cue", TABLES)],
+             context,
+             reverse,
++            Some(route),
+         )
+     }
+     fn compose(&self, left: &Value, right: &Value) -> Output {
+@@ -384,7 +408,7 @@
+     for reverse in [false, true] {
+         assert_eq!(parsed(&probe.native(&renamed, reverse)), expected_body());
+         assert_eq!(
+-            parsed(&probe.go(
++            parsed(&probe.go_with(
+                 "export",
+                 &[
+                     ("renamed-body.cue", &renamed),
+@@ -392,14 +416,15 @@
+                     ("tables.cue", TABLES)
+                 ],
+                 false,
+-                reverse
++                reverse,
++                Some("policy"),
+             )),
+             full
+         );
+-        assert_eq!(parsed(&probe.raw(false, reverse)), full);
++        assert_eq!(parsed(&probe.raw(false, reverse, "policy")), full);
+         let mut forced = full.clone();
+         forced["cases"]["add"] = lower("left");
+-        assert_eq!(parsed(&probe.raw(true, reverse)), forced);
++        assert_eq!(parsed(&probe.raw(true, reverse, "policy")), forced);
+         assert_eq!(
+             parsed(&probe.go(
+                 "export",
+@@ -500,10 +525,17 @@
+             .enumerate()
+             .filter_map(|(i, owner)| (i != omitted).then_some(owner))
+             .collect();
+-        failed(
+-            &probe.go("export", &providers, false, false),
+-            "incomplete value",
++        let output = probe.go_with(
++            "export",
++            &providers,
++            false,
++            false,
++            (omitted != 0).then_some("owners"),
+         );
++        if omitted != 0 {
++            assert_eq!(output.status.code(), Some(1));
++        }
++        failed(&output, "incomplete value");
+     }
+     let unknown = BODY.replace("#PrattLoweringBody:", "#DifferentBody:");
+     assert!(matches!(export(PACKAGE, &unknown), Err(Error::Unknown(_))));
+@@ -628,7 +660,7 @@
+         &probe.native(&malformed, false),
+         "unsupported: one tagged choice required",
+     );
+-    assert_eq!(parsed(&probe.raw(false, false)), full_expected());
++    assert_eq!(parsed(&probe.raw(false, false, "guard")), full_expected());
+     assert_eq!(parsed(&probe.native(ADD, false)), expected_add());
+     // Actual compiler complete-source effects for all three owners, schema/typed
+     // no-Rust checks and compiled adversaries are Nix-owned, never test providers.
+--- a/tests/pratt_tables.rs
++++ b/tests/pratt_tables.rs
+@@ -159,7 +159,16 @@
+         if context {
+             inputs.push(("context.cue", NO_INCREMENT));
+         }
+-        self.run(&self.cue, &["export"], &inputs, reverse)
++        self.run(
++            std::path::Path::new(env!("CUESTACEAN_PRATT_CARGO_ADAPTER")),
++            &[
++                self.cue.to_str().expect("fixed candidate path"),
++                "tables",
++                "export",
++            ],
++            &inputs,
++            reverse,
++        )
+     }
+ }
+ impl Drop for Probe {
+@@ -318,7 +327,8 @@
+                 false,
+                 reverse,
+             );
+-            assert!(!out.status.success() && out.stdout.is_empty());
++            assert_eq!(out.status.code(), Some(1));
++            assert!(out.stdout.is_empty());
+             assert!(
+                 String::from_utf8_lossy(&out.stderr).contains("incomplete value"),
+                 "{}",
