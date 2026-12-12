@@ -1360,6 +1360,11 @@
             candidateCue = cue-v018-candidate;
             priorProfile = cue-v018-candidate-exporter-pratt-adapter;
           };
+          cue-v018-candidate-exporter-live-effects-adapter = import ./nix/exporter-live-effects-adapter.nix {
+            inherit pkgs;
+            candidateCue = cue-v018-candidate;
+            priorProfile = cue-v018-candidate-exporter-binary-typed-adapter;
+          };
           cue-v018-candidate-exporter-semantic-drift = import ./nix/exporter-semantic-drift.nix {
             inherit pkgs;
             candidateCue = cue-v018-candidate;

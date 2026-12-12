@@ -35,4 +35,5 @@ The [driver](../infra/tooling/replay-instruction-runtime-live.py) records
 155 reviewed and 168 candidate calls. Report SHA-256:
 `85ad9568894451a8c040131624572bb2ef9b0c49adf06429e4780fd72b335d4c`.
 The production pin, required exporter suite, conformance baseline, and
-private trace remain unchanged.
+private trace remain unchanged. The separate [opt-in Cargo layer](upstream-v0.18-exporter-live-effects-adapter.md)
+uses the approved full-export tuples without changing this standalone replay.
