@@ -41,4 +41,6 @@ reviewed calls, 81 candidate calls and six compiler invocations. The strict
 Linux sandbox build and forced rebuild match the isolated host report, SHA-256
 `bdf4bac9b91230bc4931cf81076bcbe1bee7f8ca7fd8ff24069de7aa232bd2a3`.
 This replay does not change the existing Binary Tables backfill package,
-required exporter assertions, production pin, baseline, or private trace.
+required exporter assertions, production pin, baseline, or private trace. The separate [opt-in Cargo adapter](upstream-v0.18-exporter-binary-typed-adapter.md)
+covers only the five approved forward calls; this replay retains the restored
+control and the independently owned compiler checks.
