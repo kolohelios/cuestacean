@@ -35,7 +35,8 @@ if contextOperands then
     mkdir "$out"
     ${pkgs.python3}/bin/python3 -I -B ${../replay-pratt-context-operands.py} \
       ${sources} ${../replay-pratt-consumers.py} ${../pratt-raw-probe.py} \
-      ${../pratt-verifier-stage.py} ${../replay-pratt-owner-phases.py} ${../pratt-raw-probe/slots.cue} \
+      ${../pratt-verifier-stage.py} ${../replay-pratt-owner-phases.py} ${../replay-pratt-slots.py} \
+      ${../pratt-raw-probe/slots.cue} \
       ${pkgs.cue}/bin/cue ${candidateCue}/bin/cue ${nativeExporter}/bin/cuestacean-spec-export \
       ${api}/bin/spec-export-api-probe ${pkgs.jq}/bin/jq "$out/phases.json"
   ''
