@@ -1,0 +1,142 @@
+--- a/tests/instruction_right_operand.rs
++++ b/tests/instruction_right_operand.rs
+@@ -73,6 +73,7 @@
+ }
+ enum SourceMode {
+     Current,
++    NativeEffect(&'static str),
+     MissingRight,
+     MissingOperand,
+     Legacy,
+@@ -243,7 +244,7 @@
+             reverse,
+         );
+         assert!(binary.status.success(), "isolated Binary setup");
+-        if matches!(mode, SourceMode::Current) {
++        if matches!(mode, SourceMode::Current | SourceMode::NativeEffect(_)) {
+             let gate = self.run(
+                 &self.cue,
+                 &["export", "-e", "#InstructionBinaryRuntime"],
+@@ -306,9 +307,47 @@
+             inputs.push(("runtime.cue", RUNTIME));
+         }
+         inputs.push(("context.cue", context));
+-        self.run(&self.cue, &["export"], &inputs, reverse)
++        if let SourceMode::NativeEffect(role) = mode {
++            self.run(
++                Path::new(env!("CUESTACEAN_NATIVE_OWNER_CARGO_ADAPTER")),
++                &[
++                    self.cue.to_str().expect("pinned candidate path"),
++                    role,
++                    "export",
++                ],
++                &inputs,
++                reverse,
++            )
++        } else {
++            self.run(&self.cue, &["export"], &inputs, reverse)
++        }
+     }
+     fn policy(&self, right: &str, operand: Option<&str>, context: &str, reverse: bool) -> Output {
++        self.policy_with(right, operand, context, reverse, SourceMode::Current)
++    }
++    fn source_effect(
++        &self,
++        right: &str,
++        operand: &str,
++        reverse: bool,
++        role: &'static str,
++    ) -> Output {
++        self.policy_with(
++            right,
++            Some(operand),
++            SELECTOR,
++            reverse,
++            SourceMode::NativeEffect(role),
++        )
++    }
++    fn policy_with(
++        &self,
++        right: &str,
++        operand: Option<&str>,
++        context: &str,
++        reverse: bool,
++        mode: SourceMode,
++    ) -> Output {
+         let right_gate = self.run(
+             &self.cue,
+             &["export", "-e", "#InstructionRightField"],
+@@ -342,14 +381,7 @@
+             return group_gate;
+         }
+         // Discard all selected gate outputs; reload SAME unresolved owners.
+-        self.full(
+-            BRIDGE,
+-            Some(right),
+-            operand,
+-            context,
+-            reverse,
+-            SourceMode::Current,
+-        )
++        self.full(BRIDGE, Some(right), operand, context, reverse, mode)
+     }
+ }
+ impl Drop for Probe {
+@@ -563,9 +595,9 @@
+                 want
+             );
+             let placed = p.import(HELPER, &data);
+-            let raw = decoded(p.policy(&right, Some(&operand), SELECTOR, reverse));
++            let raw = decoded(p.source_effect(&right, &operand, reverse, "r-live"));
+             assert_eq!(
+-                decoded(p.policy(&right, Some(&placed), SELECTOR, reverse)),
++                decoded(p.source_effect(&right, &placed, reverse, "r-placed")),
+                 raw
+             );
+             for site in SITES {
+--- a/tests/instruction_operand_cases_native.rs
++++ b/tests/instruction_operand_cases_native.rs
+@@ -174,7 +174,7 @@
+         );
+         String::from_utf8(out.stdout).expect("successful whole JSON import")
+     }
+-    fn policy(&self, operand: &str, group: &str, reverse: bool) -> Value {
++    fn source_effect(&self, operand: &str, group: &str, reverse: bool, role: &str) -> Value {
+         // Go verification only. Each check discards stdout and reuses SAME providers.
+         for (helper, providers) in [
+             ("#InstructionRightField", vec![("right.cue", RIGHT)]),
+@@ -264,8 +264,12 @@
+             );
+         }
+         decoded(self.run(
+-            &self.cue,
+-            &["export"],
++            Path::new(env!("CUESTACEAN_NATIVE_OWNER_CARGO_ADAPTER")),
++            &[
++                self.cue.to_str().expect("pinned candidate path"),
++                role,
++                "export",
++            ],
+             &[
+                 ("schema.cue", SCHEMA),
+                 ("bridge.cue", BRIDGE),
+@@ -344,7 +348,7 @@
+ #[test]
+ fn both_source_owners_reach_whole_native_and_same_source_full_go_policies() {
+     let p = Probe::new();
+-    let baseline = p.policy(OPERAND, GROUP, false);
++    let baseline = p.source_effect(OPERAND, GROUP, false, "group-baseline");
+     for (group, operand, left, right) in [
+         (GROUP.to_owned(), OPERAND.to_owned(), "left", "right"),
+         (
+@@ -374,8 +378,8 @@
+         let placed = p.import(HELPER, &data);
+         for reverse in [false, true] {
+             assert_eq!(decoded(p.native(&group, &adapter, reverse)), want);
+-            let raw = p.policy(&operand, &group, reverse);
+-            let native = p.policy(&operand, &placed, reverse);
++            let raw = p.source_effect(&operand, &group, reverse, "group-live");
++            let native = p.source_effect(&operand, &placed, reverse, "group-placed");
+             assert_eq!(native, raw, "complete SAME-source raw/native policy");
+             let mut predicted = baseline.clone();
+             for (name, body) in want["cases"].as_object().expect("handwritten eight cases") {
