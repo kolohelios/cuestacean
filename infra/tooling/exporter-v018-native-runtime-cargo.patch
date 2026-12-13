@@ -1,0 +1,83 @@
+--- a/tests/instruction_binary_runtime_native.rs
++++ b/tests/instruction_binary_runtime_native.rs
+@@ -207,7 +207,7 @@
+         );
+         String::from_utf8(out.stdout).expect("whole native DATA import")
+     }
+-    fn policy(&self, providers: [&str; 5], reverse: bool) -> Value {
++    fn policy(&self, providers: [&str; 5], reverse: bool, role: &str, effect: usize) -> Value {
+         let [binary, operand, group, runtime, right] = providers;
+         let sources = [
+             ("binary.cue", binary),
+@@ -277,7 +277,17 @@
+             ("step.cue", STEP),
+             ("context.cue", SELECTOR),
+         ]);
+-        decoded(self.run(&self.cue, &["export"], &inputs, reverse))
++        decoded(self.run(
++            Path::new(env!("CUESTACEAN_NATIVE_RUNTIME_CARGO_ADAPTER")),
++            &[
++                self.cue.to_str().expect("pinned candidate path"),
++                role,
++                &effect.to_string(),
++                "export",
++            ],
++            &inputs,
++            reverse,
++        ))
+     }
+ }
+ impl Drop for Probe {
+@@ -352,7 +362,12 @@
+     let p = Probe::new();
+     let baseline_chain = p.chain(BINARY, GROUP, OPERAND);
+     let placed_binary = p.import("#InstructionBinaryTables", &baseline_chain.binary);
+-    let baseline = p.policy([&placed_binary, OPERAND, GROUP, OWNER, RIGHT], false);
++    let baseline = p.policy(
++        [&placed_binary, OPERAND, GROUP, OWNER, RIGHT],
++        false,
++        "baseline",
++        0,
++    );
+     for effect in 0..7 {
+         let mut binary = BINARY.to_owned();
+         let mut group = GROUP.to_owned();
+@@ -453,7 +468,12 @@
+         }
+         for reverse in [false, true] {
+             assert_eq!(decoded(p.native(&owner, &c.adapter, reverse)), want);
+-            let raw = p.policy([&b_provider, &operand, &group, &owner, RIGHT], reverse);
++            let raw = p.policy(
++                [&b_provider, &operand, &group, &owner, RIGHT],
++                reverse,
++                "live",
++                effect,
++            );
+             let native = p.policy(
+                 [
+                     &b_provider,
+@@ -463,6 +483,8 @@
+                     &selected_right,
+                 ],
+                 reverse,
++                "placed",
++                effect,
+             );
+             assert_eq!(
+                 raw, predicted,
+@@ -711,8 +733,13 @@
+         "#InstructionRightField",
+         &export(RIGHT, RIGHT_ROOT).expect("fresh Right"),
+     );
+-    let raw = p.policy([&b, OPERAND, GROUP, OWNER, RIGHT], false);
+-    let selected = p.policy([&b, &r, &g, &rt, &right], true);
++    let raw = p.policy(
++        [&b, OPERAND, GROUP, OWNER, RIGHT],
++        false,
++        "preparation-live",
++        0,
++    );
++    let selected = p.policy([&b, &r, &g, &rt, &right], true, "preparation-placed", 0);
+     assert_eq!(selected, raw, "complete isolated native pipeline");
+     assert_eq!(selected["cases"]["binaryRuntime"], want);
+     assert_eq!(
