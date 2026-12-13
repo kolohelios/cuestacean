@@ -1385,6 +1385,13 @@
             candidateCue = cue-v018-candidate;
             priorProfile = cue-v018-candidate-exporter-import-contexts-adapter;
           };
+          cue-v018-candidate-exporter-native-runtime-adapter =
+            import ./nix/exporter-native-runtime-adapter.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                priorProfile = cue-v018-candidate-exporter-native-owner-adapter;
+              };
           cue-v018-candidate-exporter-semantic-drift = import ./nix/exporter-semantic-drift.nix {
             inherit pkgs;
             candidateCue = cue-v018-candidate;
