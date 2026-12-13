@@ -1,0 +1,174 @@
+--- a/tests/instruction_binary_tables.rs
++++ b/tests/instruction_binary_tables.rs
+@@ -319,6 +319,16 @@
+                 &operands,
+                 reverse,
+             ),
++            Composition::Import(role) => self.run(
++                Path::new(env!("CUESTACEAN_IMPORT_CONTEXTS_CARGO_ADAPTER")),
++                &[
++                    self.cue.to_str().expect("pinned candidate path"),
++                    role,
++                    "export",
++                ],
++                &operands,
++                reverse,
++            ),
+             Composition::Typed(fixture) => self.run(
+                 Path::new(env!("CUESTACEAN_BINARY_TYPED_CARGO_ADAPTER")),
+                 &[
+@@ -345,6 +355,19 @@
+         );
+         result
+     }
++    fn import_context(&self, provider: &str, context: &str, reverse: bool, role: &str) -> Output {
++        let gate = self.isolated(Some(provider), "export", reverse);
++        assert!(gate.status.success(), "Binary gate did not pass: {gate:?}");
++        let before = self.full_exports.get();
++        let result =
++            self.full_unchecked_with(provider, context, reverse, true, Composition::Import(role));
++        assert_eq!(
++            self.full_exports.get(),
++            before + 1,
++            "prerequisite gate stopped: {result:?}"
++        );
++        result
++    }
+     fn typed_policy(&self, provider: &str, fixture: &str) -> Output {
+         let gate = self.isolated(Some(provider), "export", false);
+         assert!(gate.status.success(), "Binary gate did not pass: {gate:?}");
+@@ -500,8 +523,11 @@
+     ] {
+         let mut forward = None;
+         for reverse in [false, true] {
+-            let full = decoded(probe.policy(Some(&native), ctx, reverse));
+-            assert_eq!(full, decoded(probe.policy(Some(&raw), ctx, reverse)));
++            let full = decoded(probe.import_context(&native, ctx, reverse, "binary-native"));
++            assert_eq!(
++                full,
++                decoded(probe.import_context(&raw, ctx, reverse, "binary-go"))
++            );
+             assert_eq!(
+                 full["cases"]["sum"]["args"][1]["value"]["value"]["field"],
+                 right
+@@ -718,4 +744,5 @@
+     Raw,
+     Typed(&'a str),
+     NativeEffect,
++    Import(&'a str),
+ }
+--- a/tests/instruction_core_cases.rs
++++ b/tests/instruction_core_cases.rs
+@@ -204,11 +204,39 @@
+         self.run(&self.cue, &[op], &inputs, reverse)
+     }
+     fn full(&self, body: Option<(&str, &str)>, context: &str, reverse: bool, gate: bool) -> Output {
+-        self.compose(body, context, reverse, gate, false)
++        self.compose(body, context, reverse, gate, Composition::Raw)
+     }
+     fn source_effect(&self, body: (&str, &str), reverse: bool) -> Output {
+         let before = self.full_exports.get();
+-        let result = self.compose(Some(body), SELECTOR, reverse, true, true);
++        let result = self.compose(
++            Some(body),
++            SELECTOR,
++            reverse,
++            true,
++            Composition::NativeEffect,
++        );
++        assert_eq!(
++            self.full_exports.get(),
++            before + 1,
++            "prerequisite gate stopped: {result:?}"
++        );
++        result
++    }
++    fn import_context(
++        &self,
++        body: (&str, &str),
++        context: &str,
++        reverse: bool,
++        role: &str,
++    ) -> Output {
++        let before = self.full_exports.get();
++        let result = self.compose(
++            Some(body),
++            context,
++            reverse,
++            true,
++            Composition::Import(role),
++        );
+         assert_eq!(
+             self.full_exports.get(),
+             before + 1,
+@@ -222,7 +250,7 @@
+         context: &str,
+         reverse: bool,
+         gate: bool,
+-        qualify: bool,
++        composition: Composition,
+     ) -> Output {
+         if gate {
+             let checked = self.isolated(body, "export", reverse);
+@@ -336,8 +364,18 @@
+             inputs.push(body);
+         }
+         // Reuse SAME default-free body; shape is deliberately NOT composed here.
+-        if qualify {
+-            self.run(
++        match composition {
++            Composition::Import(role) => self.run(
++                Path::new(env!("CUESTACEAN_IMPORT_CONTEXTS_CARGO_ADAPTER")),
++                &[
++                    self.cue.to_str().expect("pinned candidate path"),
++                    role,
++                    "export",
++                ],
++                &inputs,
++                reverse,
++            ),
++            Composition::NativeEffect => self.run(
+                 Path::new(env!("CUESTACEAN_NATIVE_EFFECTS_CARGO_ADAPTER")),
+                 &[
+                     self.cue.to_str().expect("pinned candidate path"),
+@@ -346,9 +384,8 @@
+                 ],
+                 &inputs,
+                 reverse,
+-            )
+-        } else {
+-            self.run(&self.cue, &["export"], &inputs, reverse)
++            ),
++            Composition::Raw => self.run(&self.cue, &["export"], &inputs, reverse),
+         }
+     }
+ }
+@@ -606,15 +643,15 @@
+     let mixed_last = "package bootstrap\n#InstructionLowering & {module:[_,{op:\"lastRule\"},{body:[_,_,_,_,{op:\"nextRule\"}]},_]}\n";
+     let mixed_first = "package bootstrap\n#InstructionLowering & {module:[_,{op:\"firstRule\"},{body:[_,_,_,_,{op:\"previousRule\"}]},_]}\n";
+     for context in [SELECTOR, TWICE, REVERSE, mixed_last, mixed_first] {
+-        let native = decoded(p.full(Some(("body.json", &data)), context, false, true));
++        let native = decoded(p.import_context(("body.json", &data), context, false, "core-native"));
+         for reverse in [false, true] {
+             assert_eq!(
+-                decoded(p.full(Some(("body.cue", CORE)), context, reverse, true)),
++                decoded(p.import_context(("body.cue", CORE), context, reverse, "core-live")),
+                 native
+             );
+         }
+         assert_eq!(
+-            decoded(p.full(Some(("body.json", &data)), context, true, true)),
++            decoded(p.import_context(("body.json", &data), context, true, "core-native")),
+             native
+         );
+         for (name, value) in baseline()["cases"].as_object().expect("independent cases") {
+@@ -731,3 +768,9 @@
+         "Go accepts typed-limit control; real compiler rejection is independently Nix-owned"
+     );
+ }
++
++enum Composition<'a> {
++    Raw,
++    NativeEffect,
++    Import(&'a str),
++}
