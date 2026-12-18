@@ -1,0 +1,103 @@
+--- a/tests/instruction_module_text.rs
++++ b/tests/instruction_module_text.rs
+@@ -197,7 +197,14 @@
+         );
+         placed
+     }
+-    fn policy(&self, provider: Option<&str>, context: usize, reverse: bool, op: &str) -> Output {
++    fn policy(
++        &self,
++        provider: Option<&str>,
++        context: usize,
++        reverse: bool,
++        op: &str,
++        role: Option<&str>,
++    ) -> Output {
+         let core_gate = self.run(
+             &self.cue,
+             &["export"],
+@@ -319,7 +326,16 @@
+             2 => inputs.push(("context.cue", REVERSE)),
+             _ => panic!("context"),
+         }
+-        self.run(&self.cue, &[op], &inputs, reverse)
++        if let Some(role) = role {
++            self.run(
++                Path::new(env!("CUESTACEAN_MODULE_TEXT_CARGO_ADAPTER")),
++                &[self.cue.to_str().expect("pinned candidate path"), role, op],
++                &inputs,
++                reverse,
++            )
++        } else {
++            self.run(&self.cue, &[op], &inputs, reverse)
++        }
+     }
+ }
+ impl Drop for Probe {
+@@ -415,10 +431,25 @@
+     let native = export(OWNER, SELECTOR).expect("native DATA");
+     let imported = probe.import(&native);
+     let mut forward = Vec::new();
+-    for context in 0..3 {
++    for (context, label) in ["natural", "left-twice", "reverse-cursors"]
++        .into_iter()
++        .enumerate()
++    {
+         for reverse in [false, true] {
+-            let raw = probe.policy(Some(OWNER), context, reverse, "export");
+-            let placed = probe.policy(Some(&imported), context, reverse, "export");
++            let raw = probe.policy(
++                Some(OWNER),
++                context,
++                reverse,
++                "export",
++                Some(&format!("{label}-live")),
++            );
++            let placed = probe.policy(
++                Some(&imported),
++                context,
++                reverse,
++                "export",
++                Some(&format!("{label}-placed")),
++            );
+             assert!(
+                 raw.status.success() && placed.status.success(),
+                 "{} {}",
+@@ -459,21 +490,21 @@
+             );
+         }
+     }
+-    for data in [
+-        None,
+-        Some(json!({})),
+-        Some(json!({"header":HEADER})),
+-        Some(json!({"footer":FOOTER})),
++    for (label, data) in [
++        ("absent-eval", None),
++        ("empty-eval", Some(json!({}))),
++        ("header-only-eval", Some(json!({"header":HEADER}))),
++        ("footer-only-eval", Some(json!({"footer":FOOTER}))),
+     ] {
+         let provider = data.map(|v| probe.import(&v.to_string()));
+         for reverse in [false, true] {
+-            let eval = probe.policy(provider.as_deref(), 0, reverse, "eval");
++            let eval = probe.policy(provider.as_deref(), 0, reverse, "eval", Some(label));
+             assert!(
+                 eval.status.success(),
+                 "missing DATA must be incomplete, not broken setup: {}",
+                 String::from_utf8_lossy(&eval.stderr)
+             );
+-            let out = probe.policy(provider.as_deref(), 0, reverse, "export");
++            let out = probe.policy(provider.as_deref(), 0, reverse, "export", None);
+             assert!(!out.status.success() && out.stdout.is_empty());
+             let error = String::from_utf8_lossy(&out.stderr);
+             assert!(
+@@ -493,7 +524,7 @@
+     ] {
+         let provider = probe.import(&data.to_string());
+         for reverse in [false, true] {
+-            let out = probe.policy(Some(&provider), 0, reverse, "export");
++            let out = probe.policy(Some(&provider), 0, reverse, "export", None);
+             assert!(!out.status.success() && out.stdout.is_empty());
+             assert!(String::from_utf8_lossy(&out.stderr).contains(diagnostic));
+         }
