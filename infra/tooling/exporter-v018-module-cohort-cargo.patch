@@ -1,0 +1,212 @@
+--- a/tests/instruction_module.rs
++++ b/tests/instruction_module.rs
+@@ -257,6 +257,18 @@
+         op: &str,
+         gate: bool,
+     ) -> Output {
++        self.compose_with(providers, context, reverse, op, gate, None)
++    }
++    fn compose_with(
++        &self,
++        providers: [&str; 4],
++        context: &str,
++        reverse: bool,
++        op: &str,
++        gate: bool,
++        role: Option<&str>,
++    ) -> Output {
++        assert!(role.is_none() || (op == "export" && gate));
+         if gate && op == "export" {
+             let checked = self.module_gate(providers.map(Some), "export", reverse);
+             if !checked.status.success() {
+@@ -326,29 +338,53 @@
+         if op == "export" {
+             self.full_exports.set(self.full_exports.get() + 1);
+         }
+-        self.run(&self.cue, &[op], &inputs, reverse)
++        if let Some(role) = role {
++            self.run(
++                Path::new(env!("CUESTACEAN_MODULE_COHORT_CARGO_ADAPTER")),
++                &[self.cue.to_str().expect("pinned candidate path"), role, op],
++                &inputs,
++                reverse,
++            )
++        } else {
++            self.run(&self.cue, &[op], &inputs, reverse)
++        }
+     }
+     fn raw_policy(&self, owner: &str, sources: &Sources, context: &str, reverse: bool) -> Output {
++        self.raw_policy_with(owner, sources, context, reverse, None)
++    }
++    fn raw_policy_with(
++        &self,
++        owner: &str,
++        sources: &Sources,
++        context: &str,
++        reverse: bool,
++        role: Option<&str>,
++    ) -> Output {
+         // Select unresolved Module BEFORE the composition array; no selected artifact.
+-        self.compose(
++        self.compose_with(
+             [&sources.text, &sources.first, &sources.step, owner],
+             context,
+             reverse,
+             "export",
+             true,
++            role,
+         )
+     }
+     fn native_policy(&self, cohort: &Cohort, reverse: bool) -> Output {
++        self.native_policy_with(cohort, reverse, None)
++    }
++    fn native_policy_with(&self, cohort: &Cohort, reverse: bool, role: Option<&str>) -> Output {
+         let text = self.import(HELPERS[0], &cohort.text);
+         let first = self.import(HELPERS[1], &cohort.first);
+         let step = self.import(HELPERS[2], &cohort.step);
+         let module = self.import(HELPERS[3], &cohort.module);
+-        self.compose(
++        self.compose_with(
+             [&text, &first, &step, &module],
+             POLICY,
+             reverse,
+             "export",
+             true,
++            role,
+         )
+     }
+ }
+@@ -457,8 +493,11 @@
+             )),
+             baseline()
+         );
+-        let raw = decoded(p.raw_policy(OWNER, &sources, POLICY, reverse));
+-        assert_eq!(decoded(p.native_policy(&c, reverse)), raw);
++        let raw = decoded(p.raw_policy_with(OWNER, &sources, POLICY, reverse, Some("cohort-live")));
++        assert_eq!(
++            decoded(p.native_policy_with(&c, reverse, Some("cohort-placed"))),
++            raw
++        );
+         assert_eq!(raw["module"], baseline()["module"]);
+     }
+     let original_array = OWNER
+@@ -485,8 +524,22 @@
+ fn whole_source_effects_rebuild_entire_cohort_raw_contexts_and_all_unaffected_siblings() {
+     let p = Probe::new();
+     let original = Sources::original();
+-    let baseline_policy = decoded(p.raw_policy(OWNER, &original, POLICY, false));
+-    for effect in 0..9 {
++    let baseline_policy =
++        decoded(p.raw_policy_with(OWNER, &original, POLICY, false, Some("effects-baseline")));
++    for (effect, label) in [
++        "unchanged",
++        "header",
++        "footer",
++        "arrow",
++        "comma",
++        "body-order",
++        "first-priority",
++        "step-priority",
++        "both-preferred-literals",
++    ]
++    .into_iter()
++    .enumerate()
++    {
+         let mut sources = Sources::original();
+         let mut owner = OWNER.to_owned();
+         let mut want = baseline();
+@@ -551,19 +604,35 @@
+         for reverse in [false, true] {
+             assert_eq!(decoded(p.native(&owner, &c.adapter, reverse)), want);
+             assert_eq!(
+-                decoded(p.raw_policy(&owner, &sources, POLICY, reverse)),
++                decoded(p.raw_policy_with(
++                    &owner,
++                    &sources,
++                    POLICY,
++                    reverse,
++                    Some(&format!("effects-{label}-live"))
++                )),
++                expected_policy
++            );
++            assert_eq!(
++                decoded(p.native_policy_with(
++                    &c,
++                    reverse,
++                    Some(&format!("effects-{label}-placed"))
++                )),
+                 expected_policy
+             );
+-            assert_eq!(decoded(p.native_policy(&c, reverse)), expected_policy);
+         }
+     }
+     let canonical = p.chain(OWNER, &original);
+-    for (first, step) in [
++    for (i, (first, step)) in [
+         ("firstRule", "nextRule"),
+         ("lastRule", "previousRule"),
+         ("lastRule", "nextRule"),
+         ("firstRule", "previousRule"),
+-    ] {
++    ]
++    .into_iter()
++    .enumerate()
++    {
+         let sources = Sources {
+             text: TEXT.into(),
+             first: if first == "firstRule" {
+@@ -583,24 +652,49 @@
+         want["module"] = expected(HEADER, FOOTER, first, step)["module"].clone();
+         for reverse in [false, true] {
+             assert_eq!(
+-                decoded(p.raw_policy(OWNER, &original, &context, reverse)),
++                decoded(p.raw_policy_with(
++                    OWNER,
++                    &original,
++                    &context,
++                    reverse,
++                    Some(&format!("effects-cursor-{i}-live"))
++                )),
++                want
++            );
++            assert_eq!(
++                decoded(p.native_policy_with(
++                    &fresh,
++                    reverse,
++                    Some(&format!("effects-cursor-{i}-placed"))
++                )),
+                 want
+             );
+-            assert_eq!(decoded(p.native_policy(&fresh, reverse)), want);
+         }
+     }
+     for reverse in [false, true] {
+-        let twice = decoded(p.raw_policy(OWNER, &original, TWICE, reverse));
++        let twice = decoded(p.raw_policy_with(
++            OWNER,
++            &original,
++            TWICE,
++            reverse,
++            Some("effects-left-twice"),
++        ));
+         let mut want = baseline_policy.clone();
+         want["cases"]["sum"]["args"][1]["value"]["value"]["field"] = json!("left");
+         assert_eq!(twice, want);
+-        let reversed = decoded(p.raw_policy(OWNER, &original, REVERSE, reverse));
++        let reversed = decoded(p.raw_policy_with(
++            OWNER,
++            &original,
++            REVERSE,
++            reverse,
++            Some("effects-reverse-cursors"),
++        ));
+         assert_eq!(
+             reversed["module"],
+             expected(HEADER, FOOTER, "lastRule", "previousRule")["module"]
+         );
+         assert_eq!(
+-            decoded(p.native_policy(&canonical, reverse)),
++            decoded(p.native_policy_with(&canonical, reverse, Some("effects-canonical-recovery"))),
+             baseline_policy,
+             "fresh canonical tuple recovery"
+         );
