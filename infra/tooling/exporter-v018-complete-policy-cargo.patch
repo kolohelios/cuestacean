@@ -1,0 +1,64 @@
+--- a/tests/instruction_policy.rs
++++ b/tests/instruction_policy.rs
+@@ -547,5 +547,12 @@
+ }
+ impl Probe {
+-    fn raw_policy(&self, s: &Sources, c: &Chain, context: &str, reverse: bool) -> Output {
++    fn raw_policy(
++        &self,
++        s: &Sources,
++        c: &Chain,
++        context: &str,
++        reverse: bool,
++        role: &str,
++    ) -> Output {
+         // Binary is default-free; raw Go exports its ORIGINAL table, never native final DATA.
+         let raw_binary = self.go_pair(&s.binary, PACKAGE, reverse);
+@@ -626,5 +633,14 @@
+             "SAME native cohort separately retained"
+         );
+-        self.run(&self.cue, &["export"], &inputs, reverse)
++        self.run(
++            Path::new(env!("CUESTACEAN_COMPLETE_POLICY_CARGO_ADAPTER")),
++            &[
++                self.cue.to_str().expect("pinned candidate path"),
++                role,
++                "export",
++            ],
++            &inputs,
++            reverse,
++        )
+     }
+     fn schema(&self, value: &Value, op: &str) -> Output {
+@@ -697,12 +713,21 @@
+     }
+     for reverse in [false, true] {
+-        assert_eq!(decoded(p.raw_policy(&s, &c, SELECTOR, reverse)), want);
++        assert_eq!(
++            decoded(p.raw_policy(&s, &c, SELECTOR, reverse, "natural")),
++            want
++        );
+         let mut twice = expected_policy();
+         twice["cases"]["sum"]["args"][1] = wrapped("left");
+-        assert_eq!(decoded(p.raw_policy(&s, &c, TWICE, reverse)), twice);
++        assert_eq!(
++            decoded(p.raw_policy(&s, &c, TWICE, reverse, "left-twice")),
++            twice
++        );
+         let mut descending = expected_policy();
+         descending["module"][1]["op"] = json!("lastRule");
+         descending["module"][2]["body"][4]["op"] = json!("previousRule");
+-        assert_eq!(decoded(p.raw_policy(&s, &c, REVERSE, reverse)), descending);
++        assert_eq!(
++            decoded(p.raw_policy(&s, &c, REVERSE, reverse, "reverse-cursors")),
++            descending
++        );
+     }
+ }
+@@ -855,5 +880,5 @@
+         for reverse in [false, true] {
+             assert_eq!(
+-                decoded(p.raw_policy(&s, &c, SELECTOR, reverse)),
++                decoded(p.raw_policy(&s, &c, SELECTOR, reverse, effect)),
+                 want,
+                 "complete raw source oracle {effect}"
