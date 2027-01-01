@@ -1406,6 +1406,14 @@
             priorProfile = cue-v018-candidate-exporter-module-cohort-adapter;
             bootstrapRoot = ../../bootstrap;
           };
+          cue-v018-candidate-exporter-complete-policy-adapter =
+            import ./nix/exporter-complete-policy-adapter.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                priorProfile = cue-v018-candidate-exporter-module-text-adapter;
+                bootstrapRoot = ../../bootstrap;
+              };
           cue-v018-candidate-exporter-semantic-drift = import ./nix/exporter-semantic-drift.nix {
             inherit pkgs;
             candidateCue = cue-v018-candidate;
