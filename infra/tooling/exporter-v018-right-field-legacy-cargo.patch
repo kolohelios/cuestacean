@@ -1,0 +1,126 @@
+--- a/tests/instruction_right_field.rs
++++ b/tests/instruction_right_field.rs
+@@ -156,14 +156,4 @@
+         self.run(&self.cue, &[op, "-e", HELPER], &inputs, reverse)
+     }
+-    fn full(
+-        &self,
+-        bridge: &str,
+-        provider: Option<&str>,
+-        context: &str,
+-        reverse: bool,
+-        mode: SourceMode,
+-    ) -> Output {
+-        self.full_with(bridge, provider, context, reverse, mode, None)
+-    }
+     fn full_with(
+         &self,
+@@ -181,4 +171,8 @@
+             Some(r) if r.starts_with("selection:") =>
+                 provider.is_some() && matches!(mode, SourceMode::Current),
++            Some(r) if r.starts_with("matrix:current:") =>
++                provider.is_some() && matches!(mode, SourceMode::Current),
++            Some(r) if r.starts_with("matrix:legacy:") =>
++                provider.is_none() && matches!(mode, SourceMode::Legacy),
+             None => true,
+             _ => false,
+@@ -279,5 +273,7 @@
+         self.full_exports.set(self.full_exports.get() + 1);
+         if let Some(role) = role {
+-            let (adapter, label) = if let Some(label) = role.strip_prefix("selection:") {
++            let (adapter, label) = if let Some(label) = role.strip_prefix("matrix:") {
++                (env!("CUESTACEAN_RIGHT_FIELD_LEGACY_CARGO_ADAPTER"), label)
++            } else if let Some(label) = role.strip_prefix("selection:") {
+                 (
+                     env!("CUESTACEAN_RIGHT_FIELD_SELECTION_CARGO_ADAPTER"),
+@@ -623,5 +619,12 @@
+             (reversed.as_str(), old_reversed.as_str(), "left", "right"),
+         ] {
+-            let baseline = decoded(p.full(bridge, None, SELECTOR, reverse, SourceMode::Legacy));
++            let baseline = decoded(p.full_with(
++                bridge,
++                None,
++                SELECTOR,
++                reverse,
++                SourceMode::Legacy,
++                Some(&format!("matrix:legacy:{default}:baseline")),
++            ));
+             for site in SITES {
+                 assert_eq!(baseline.pointer(site).expect("site"), default);
+@@ -641,15 +644,50 @@
+                         });
+                 }
+-                assert_eq!(decoded(p.policy(Some(owner), &ctx, reverse)), expected);
++                let current_role = format!("matrix:current:{default}:mask-{mask}");
++                let legacy_role = format!("matrix:legacy:{default}:mask-{mask}");
++                assert_eq!(
++                    decoded(p.policy_with(Some(owner), &ctx, reverse, Some(&current_role))),
++                    expected
++                );
+                 assert_eq!(
+-                    decoded(p.full(bridge, None, &ctx, reverse, SourceMode::Legacy)),
++                    decoded(p.full_with(
++                        bridge,
++                        None,
++                        &ctx,
++                        reverse,
++                        SourceMode::Legacy,
++                        Some(&legacy_role)
++                    )),
+                     expected
+                 );
+             }
+         }
+-        for ctx in [SELECTOR, TWICE, REVERSE] {
++        for (ctx, current_role, legacy_role) in [
++            (
++                SELECTOR,
++                "matrix:current:right:natural",
++                "matrix:legacy:right:natural",
++            ),
++            (
++                TWICE,
++                "matrix:current:right:left-twice",
++                "matrix:legacy:right:left-twice",
++            ),
++            (
++                REVERSE,
++                "matrix:current:right:reverse-cursors",
++                "matrix:legacy:right:reverse-cursors",
++            ),
++        ] {
+             assert_eq!(
+-                decoded(p.policy(Some(OWNER), ctx, reverse)),
+-                decoded(p.full(&old, None, ctx, reverse, SourceMode::Legacy))
++                decoded(p.policy_with(Some(OWNER), ctx, reverse, Some(current_role))),
++                decoded(p.full_with(
++                    &old,
++                    None,
++                    ctx,
++                    reverse,
++                    SourceMode::Legacy,
++                    Some(legacy_role)
++                ))
+             );
+         }
+@@ -659,6 +697,18 @@
+             ));
+             assert_eq!(
+-                decoded(p.policy(Some(OWNER), &ctx, reverse)),
+-                decoded(p.full(&old, None, &ctx, reverse, SourceMode::Legacy))
++                decoded(p.policy_with(
++                    Some(OWNER),
++                    &ctx,
++                    reverse,
++                    Some(&format!("matrix:current:right:{first}-{step}"))
++                )),
++                decoded(p.full_with(
++                    &old,
++                    None,
++                    &ctx,
++                    reverse,
++                    SourceMode::Legacy,
++                    Some(&format!("matrix:legacy:right:{first}-{step}"))
++                ))
+             );
+         }
