@@ -1,0 +1,153 @@
+--- a/tests/instruction_right_operand.rs
++++ b/tests/instruction_right_operand.rs
+@@ -72,5 +72,5 @@
+     assert_ne!(meta.permissions().mode() & 0o111, 0);
+ }
+-enum SourceMode {
++enum SourceMode<'a> {
+     Current,
+     NativeEffect(&'static str),
+@@ -79,5 +79,6 @@
+     MissingOperand,
+     BackfillMissingOperand,
+-    Legacy,
++    MatrixCurrent(&'a str),
++    MatrixLegacy(&'a str),
+ }
+ struct Probe {
+@@ -210,5 +211,5 @@
+         context: &str,
+         reverse: bool,
+-        mode: SourceMode,
++        mode: SourceMode<'_>,
+     ) -> Output {
+         // Missing R bypasses only R/Group; its SAME Right must still be complete.
+@@ -252,5 +253,8 @@
+         if matches!(
+             mode,
+-            SourceMode::Current | SourceMode::NativeEffect(_) | SourceMode::Phase(_)
++            SourceMode::Current
++                | SourceMode::NativeEffect(_)
++                | SourceMode::Phase(_)
++                | SourceMode::MatrixCurrent(_)
+         ) {
+             let gate = self.run(
+@@ -310,5 +314,5 @@
+             inputs.push(("operand.cue", operand));
+         }
+-        if !matches!(mode, SourceMode::Legacy) {
++        if !matches!(mode, SourceMode::MatrixLegacy(_)) {
+             inputs.push(("module.cue", MODULE));
+             inputs.push(("group.cue", GROUP));
+@@ -323,4 +327,7 @@
+                 Some((env!("CUESTACEAN_RIGHT_OPERAND_PHASES_CARGO_ADAPTER"), role))
+             }
++            SourceMode::MatrixCurrent(role) | SourceMode::MatrixLegacy(role) => {
++                Some((env!("CUESTACEAN_RIGHT_OPERAND_LEGACY_CARGO_ADAPTER"), role))
++            }
+             SourceMode::MissingRight => Some((
+                 env!("CUESTACEAN_RIGHT_OPERAND_PHASES_CARGO_ADAPTER"),
+@@ -372,5 +379,5 @@
+         context: &str,
+         reverse: bool,
+-        mode: SourceMode,
++        mode: SourceMode<'_>,
+     ) -> Output {
+         let right_gate = self.run(
+@@ -653,5 +660,5 @@
+                 SELECTOR,
+                 reverse,
+-                SourceMode::Legacy,
++                SourceMode::MatrixLegacy(&format!("legacy:{default}:baseline")),
+             ));
+             for mask in (0..9).map(|i| 1 << i).chain([0, 511, 341, 170]) {
+@@ -666,25 +673,79 @@
+                         });
+                 }
+-                assert_eq!(decoded(p.policy(&right, Some(OWNER), &ctx, reverse)), want);
++                let current_role = format!("current:{default}:mask-{mask}");
++                let current = SourceMode::MatrixCurrent(&current_role);
++                assert_eq!(
++                    decoded(p.policy_with(&right, Some(OWNER), &ctx, reverse, current)),
++                    want
++                );
+                 assert_eq!(
+-                    decoded(p.full(&old, Some(&right), None, &ctx, reverse, SourceMode::Legacy)),
++                    decoded(p.full(
++                        &old,
++                        Some(&right),
++                        None,
++                        &ctx,
++                        reverse,
++                        SourceMode::MatrixLegacy(&format!("legacy:{default}:mask-{mask}"))
++                    )),
+                     want
+                 );
+             }
+         }
+-        for ctx in [SELECTOR, TWICE, REVERSE] {
++        for (ctx, role) in [
++            (SELECTOR, "natural"),
++            (TWICE, "left-twice"),
++            (REVERSE, "reverse-cursors"),
++        ] {
+             assert_eq!(
+-                decoded(p.policy(RIGHT, Some(OWNER), ctx, reverse)),
+-                decoded(p.full(&old, Some(RIGHT), None, ctx, reverse, SourceMode::Legacy))
++                decoded(p.policy_with(
++                    RIGHT,
++                    Some(OWNER),
++                    ctx,
++                    reverse,
++                    SourceMode::MatrixCurrent(&format!("current:right:{role}"))
++                )),
++                decoded(p.full(
++                    &old,
++                    Some(RIGHT),
++                    None,
++                    ctx,
++                    reverse,
++                    SourceMode::MatrixLegacy(&format!("legacy:right:{role}"))
++                ))
+             );
+         }
+         let selected = p.import(HELPER, &p.materialize(RIGHT, OWNER, reverse));
+         assert_eq!(
+-            decoded(p.policy(RIGHT, Some(&selected), SELECTOR, reverse)),
+-            decoded(p.policy(RIGHT, Some(OWNER), SELECTOR, reverse))
++            decoded(p.policy_with(
++                RIGHT,
++                Some(&selected),
++                SELECTOR,
++                reverse,
++                SourceMode::MatrixCurrent("selected-natural")
++            )),
++            decoded(p.policy_with(
++                RIGHT,
++                Some(OWNER),
++                SELECTOR,
++                reverse,
++                SourceMode::MatrixCurrent("current:right:natural")
++            ))
++        );
++        let conflict = p.policy_with(
++            RIGHT,
++            Some(&selected),
++            TWICE,
++            reverse,
++            SourceMode::MatrixCurrent("selected-forced"),
++        );
++        assert_eq!(conflict.status.code(), Some(1), "{conflict:?}");
++        assert!(conflict.stdout.is_empty());
++        let stderr = std::str::from_utf8(&conflict.stderr).expect("Right Operand diagnostic");
++        assert_eq!(
++            stderr.lines().next(),
++            Some("cases.sum: 2 errors in empty disjunction:")
+         );
+-        let conflict = p.policy(RIGHT, Some(&selected), TWICE, reverse);
+-        assert!(String::from_utf8_lossy(&conflict.stderr).contains("conflicting values"));
+-        assert!(!conflict.status.success() && conflict.stdout.is_empty());
++        assert!(stderr.lines().any(|line| line
++            == r#"cases.sum.args.1.value.value.field: conflicting values "right" and "left":"#));
+     }
+ }
