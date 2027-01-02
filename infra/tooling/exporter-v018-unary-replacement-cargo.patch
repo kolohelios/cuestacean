@@ -1,0 +1,138 @@
+--- a/tests/instruction_unary_tables.rs
++++ b/tests/instruction_unary_tables.rs
+@@ -192,4 +192,5 @@
+         reverse: bool,
+         op: &str,
++        role: &str,
+     ) -> Output {
+         let core_gate = self.run(
+@@ -199,7 +200,8 @@
+             reverse,
+         );
+-        if !core_gate.status.success() {
+-            return core_gate;
+-        }
++        assert!(
++            core_gate.status.success(),
++            "Unary prerequisite failed: {core_gate:?}"
++        );
+         let binary = self.binary_provider(reverse);
+         let gate = self.run(
+@@ -213,7 +215,5 @@
+             reverse,
+         );
+-        if !gate.status.success() {
+-            return gate;
+-        }
++        assert!(gate.status.success(), "Unary prerequisite failed: {gate:?}");
+         let operand_gate = self.run(
+             &self.cue,
+@@ -227,7 +227,8 @@
+             reverse,
+         );
+-        if !operand_gate.status.success() {
+-            return operand_gate;
+-        }
++        assert!(
++            operand_gate.status.success(),
++            "Unary prerequisite failed: {operand_gate:?}"
++        );
+         let group_gate = self.run(
+             &self.cue,
+@@ -242,7 +243,8 @@
+             reverse,
+         );
+-        if !group_gate.status.success() {
+-            return group_gate;
+-        }
++        assert!(
++            group_gate.status.success(),
++            "Unary prerequisite failed: {group_gate:?}"
++        );
+         let runtime = self.run(
+             &self.cue,
+@@ -259,7 +261,8 @@
+             reverse,
+         );
+-        if !runtime.status.success() {
+-            return runtime;
+-        }
++        assert!(
++            runtime.status.success(),
++            "Unary prerequisite failed: {runtime:?}"
++        );
+         // Inspection-only eval retains the unresolved Module and never exports it.
+         if op == "export" {
+@@ -282,7 +285,8 @@
+                     reverse,
+                 );
+-                if !checked.status.success() {
+-                    return checked;
+-                }
++                assert!(
++                    checked.status.success(),
++                    "Unary prerequisite failed: {checked:?}"
++                );
+             }
+         }
+@@ -312,5 +316,10 @@
+             _ => panic!("context"),
+         }
+-        self.run(&self.cue, &[op], &inputs, reverse)
++        self.run(
++            Path::new(env!("CUESTACEAN_UNARY_REPLACEMENT_CARGO_ADAPTER")),
++            &[self.cue.to_str().expect("pinned candidate path"), role, op],
++            &inputs,
++            reverse,
++        )
+     }
+ }
+@@ -416,9 +425,20 @@
+     let native = export(PACKAGE, TABLES).expect("native module");
+     let mut policies = Vec::new();
+-    for context in 0..3 {
++    for (context, label) in ["natural", "TWICE", "REVERSE"].into_iter().enumerate() {
+         for reverse in [false, true] {
+-            let raw = decoded(probe.policy(Some(("raw.cue", TABLES)), context, reverse, "export"));
+-            let data =
+-                decoded(probe.policy(Some(("data.json", &native)), context, reverse, "export"));
++            let raw = decoded(probe.policy(
++                Some(("raw.cue", TABLES)),
++                context,
++                reverse,
++                "export",
++                &format!("{label}-live"),
++            ));
++            let data = decoded(probe.policy(
++                Some(("data.json", &native)),
++                context,
++                reverse,
++                "export",
++                &format!("{label}-native"),
++            ));
+             assert_eq!(raw, data, "raw owner vs fixed DATA under live Go context");
+             assert_eq!(data["formatVersion"], 1);
+@@ -461,8 +481,13 @@
+             }
+         }
++        let role = match slot {
++            None => "missing-all".to_owned(),
++            Some(index) if index < 10 => format!("missing-{}", UNARY[index].0),
++            Some(_) => "missing-unaryRuntime".to_owned(),
++        };
+         let json = serde_json::to_string(&data).expect("independent partial provider");
+         for reverse in [false, true] {
+             let provider = slot.map(|_| ("partial.json", json.as_str()));
+-            let eval = probe.policy(provider, 0, reverse, "eval");
++            let eval = probe.policy(provider, 0, reverse, "eval", &role);
+             assert!(
+                 eval.status.success(),
+@@ -470,6 +495,7 @@
+                 String::from_utf8_lossy(&eval.stderr)
+             );
+-            let out = probe.policy(provider, 0, reverse, "export");
++            let out = probe.policy(provider, 0, reverse, "export", &role);
+             assert!(!out.status.success() && out.stdout.is_empty());
++            assert_eq!(out.status.code(), Some(1), "full Unary omission: {out:?}");
+             assert_eq!(
+                 String::from_utf8_lossy(&out.stderr)
