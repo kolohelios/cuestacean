@@ -1,0 +1,169 @@
+--- a/tests/instruction_binary_runtime.rs
++++ b/tests/instruction_binary_runtime.rs
+@@ -342,7 +342,16 @@
+         self.exports.set(self.exports.get() + 1);
+         if let Some(role) = role {
++            let (adapter, label) = if let Some(label) = role.strip_prefix("matrix:") {
++                (env!("CUESTACEAN_RUNTIME_LEGACY_CARGO_ADAPTER"), label)
++            } else {
++                (env!("CUESTACEAN_RUNTIME_BACKFILL_CARGO_ADAPTER"), role)
++            };
+             self.run(
+-                Path::new(env!("CUESTACEAN_RUNTIME_BACKFILL_CARGO_ADAPTER")),
+-                &[self.cue.to_str().expect("pinned candidate"), role, "export"],
++                Path::new(adapter),
++                &[
++                    self.cue.to_str().expect("pinned candidate"),
++                    label,
++                    "export",
++                ],
+                 &inputs,
+                 reverse,
+@@ -373,5 +382,5 @@
+         )
+     }
+-    fn backfill_policy(&self, runtime: &str, context: &str, reverse: bool, role: &str) -> Output {
++    fn scoped_policy(&self, runtime: &str, context: &str, reverse: bool, role: &str) -> Output {
+         self.full_scoped(
+             BRIDGE,
+@@ -734,4 +743,5 @@
+         RIGHT.replace("*\"right\" | \"left\"", "\"right\" | *\"left\""),
+     ] {
++        let default = if right == RIGHT { "right" } else { "left" };
+         for mask in masks {
+             for answer in ["left", "right"] {
+@@ -741,5 +751,5 @@
+                     let mut owners = p.owners(Some(RUNTIME));
+                     owners[0] = Some(&right);
+-                    let current = decoded(p.full(
++                    let current = decoded(p.full_scoped(
+                         BRIDGE,
+                         owners,
+@@ -747,9 +757,23 @@
+                         &context,
+                         reverse,
+-                        Mode::Accepted,
++                        (
++                            Mode::Accepted,
++                            false,
++                            Some(&format!("matrix:current:{default}:mask-{mask}-{answer}")),
++                        ),
+                     ));
+                     owners[4] = None;
+-                    let original =
+-                        decoded(p.full(&old, owners, Some(CORE), &context, reverse, Mode::Legacy));
++                    let original = decoded(p.full_scoped(
++                        &old,
++                        owners,
++                        Some(CORE),
++                        &context,
++                        reverse,
++                        (
++                            Mode::Legacy,
++                            false,
++                            Some(&format!("matrix:legacy:{default}:mask-{mask}-{answer}")),
++                        ),
++                    ));
+                     assert_eq!(
+                         current, original,
+@@ -757,5 +781,4 @@
+                     );
+                     for (i, path) in SITES.into_iter().enumerate() {
+-                        let default = if right == RIGHT { "right" } else { "left" };
+                         assert_eq!(
+                             current.pointer(path).expect("physical site"),
+@@ -782,4 +805,5 @@
+         RIGHT.replace("*\"right\" | \"left\"", "\"right\" | *\"left\""),
+     ] {
++        let default = if right == RIGHT { "right" } else { "left" };
+         for first in ["firstRule", "lastRule"] {
+             for step in ["nextRule", "previousRule"] {
+@@ -793,8 +817,9 @@
+                         "package bootstrap\n#InstructionLowering & {{{sum}module:[_,{{op:\"{first}\"}},{{body:[_,_,_,_,{{op:\"{step}\"}}]}},_]}}\n"
+                     );
++                    let context_role = if twice { "twice" } else { "natural" };
+                     for reverse in [false, true] {
+                         let mut owners = p.owners(Some(RUNTIME));
+                         owners[0] = Some(&right);
+-                        let current = decoded(p.full(
++                        let current = decoded(p.full_scoped(
+                             BRIDGE,
+                             owners,
+@@ -802,10 +827,16 @@
+                             &context,
+                             reverse,
+-                            Mode::Accepted,
++                            (
++                                Mode::Accepted,
++                                false,
++                                Some(&format!(
++                                    "matrix:current:{default}:cursor-{first}-{step}-{context_role}"
++                                )),
++                            ),
+                         ));
+                         owners[4] = None;
+                         assert_eq!(
+                             current,
+-                            decoded(p.full(
++                            decoded(p.full_scoped(
+                                 &old,
+                                 owners,
+@@ -813,5 +844,5 @@
+                                 &context,
+                                 reverse,
+-                                Mode::Legacy
++                                (Mode::Legacy, false, Some(&format!("matrix:legacy:{default}:cursor-{first}-{step}-{context_role}")))
+                             ))
+                         );
+@@ -832,12 +863,20 @@
+         )));
+         let ctx = context(1, "left");
+-        let raw = decoded(p.policy(Some(RUNTIME), &ctx, reverse));
++        let raw = decoded(p.scoped_policy(RUNTIME, &ctx, reverse, "matrix:live-forced"));
+         assert_eq!(raw["cases"]["binaryRuntime"]["parts"][4], wrapped("left"));
+         for path in &SITES[1..] {
+             assert_eq!(raw.pointer(path).expect("unrelated sibling"), "right");
+         }
+-        failed(&p.policy(Some(&selected), &ctx, reverse));
++        let conflict = p.scoped_policy(&selected, &ctx, reverse, "matrix:selected-forced");
++        failed(&conflict);
++        assert_eq!(conflict.status.code(), Some(1));
++        let stderr = std::str::from_utf8(&conflict.stderr).expect("Runtime conflict diagnostic");
++        assert_eq!(
++            stderr.lines().next(),
++            Some("cases.binaryRuntime: 2 errors in empty disjunction:")
++        );
++        assert!(stderr.lines().any(|line| line == r#"cases.binaryRuntime.parts.4.value.value.field: conflicting values "right" and "left":"#));
+         assert_eq!(
+-            decoded(p.policy(Some(RUNTIME), SELECTOR, reverse))["cases"]["binaryRuntime"],
++            decoded(p.scoped_policy(RUNTIME, SELECTOR, reverse, "matrix:live-natural"))["cases"]["binaryRuntime"],
+             expected("left", "right", "")
+         );
+@@ -849,5 +888,5 @@
+     let p = Probe::new();
+     let want = expected("left", "right", "");
+-    let baseline = decoded(p.backfill_policy(RUNTIME, SELECTOR, false, "natural"));
++    let baseline = decoded(p.scoped_policy(RUNTIME, SELECTOR, false, "natural"));
+     let mut missing = want.clone();
+     remove(&mut missing, "/op");
+@@ -1038,5 +1077,5 @@
+             "type-only helper gives no opcode answer"
+         );
+-        let wrong = p.backfill_policy(&owner, SELECTOR, reverse, "unknown-runtime");
++        let wrong = p.scoped_policy(&owner, SELECTOR, reverse, "unknown-runtime");
+         failed(&wrong);
+         assert_eq!(wrong.status.code(), Some(1));
+@@ -1050,5 +1089,5 @@
+         long["parts"][4] = wrapped(&"x".repeat(129));
+         assert!(
+-            p.backfill_policy(&placed(&long), SELECTOR, reverse, "long-runtime")
++            p.scoped_policy(&placed(&long), SELECTOR, reverse, "long-runtime")
+                 .status
+                 .success(),
+@@ -1056,5 +1095,5 @@
+         );
+     }
+-    let prepared = p.backfill_policy(RUNTIME, &whole, false, "shell-prepare");
++    let prepared = p.scoped_policy(RUNTIME, &whole, false, "shell-prepare");
+     assert_eq!(prepared.status.code(), Some(0), "{prepared:?}");
+     fs::write(p.dir.join("runtime.cue"), &missing).expect("incomplete runtime fixture");
