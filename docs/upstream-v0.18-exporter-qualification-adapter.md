@@ -100,6 +100,24 @@ shell are staged. The original missing/empty shell calls still exit 1/17/17
 and never reach the marker. The restored raw shell is a replay-only control,
 not an added Cargo route. Historical Right Operand remains separate.
 
+## Right Operand: inline matrix and selected conflict
+
+The [live mask matrix](upstream-v0.18-r-legacy-masks.md) and
+[API-backed selected replay](upstream-v0.18-owner-selection.md#selected-r-api-replay)
+reproduced byte for byte. The overlay retains 108 mask/baseline calls, 12
+exact natural/left-twice/reverse calls, and six selected-tail calls per pin.
+Unlike the Right Field historical bridge, historical R still takes a live
+Right owner. The current and historical tuples retain their own original
+gates and a single same-pin compact Binary preparation. Only their full
+bridges are staged. The adapter checks all nine wrappers, the two Module
+cursors and the entire unaffected policy.
+
+The selected R route uses the actual Rust API→Go import. Its forced
+conflict retains the exact `right`/`left` sum RHS leaf, with the candidate's
+`cases.sum: 2 errors in empty disjunction:` heading. A gate/setup failure or
+raw alias refusal does not satisfy that check. No historical extra-case
+admission probe is adapted.
+
 ## Exit criteria
 
 Qualification requires fresh full Cargo suites in debug and release under

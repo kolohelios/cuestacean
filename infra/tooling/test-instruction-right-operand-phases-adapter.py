@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 def main():
-    root, adapter, candidate, reviewed, code, locks, backfill, phases = map(Path, sys.argv[1:])
+    root, adapter, matrix, candidate, reviewed, code, locks, backfill, phases = map(Path, sys.argv[1:])
     lib, tools, recipe, contexts = (runpy.run_path(str(p)) for p in (code, locks, backfill, phases))
     sources = {
         "schema": "schema", "bridge": "lowering-fragments", "core": "instruction-core-cases",
@@ -69,7 +69,29 @@ def main():
                 pass
             else:
                 raise AssertionError("Right Operand phase drift accepted")
-    print("Right Operand phases: exact gates, whole-value and diagnostic guards passed")
+        (wd / "operand.cue").write_bytes((root / "instruction-right-operand.cue").read_bytes())
+        live = checked(matrix, candidate, "current:right:natural", "export", *full[::-1])
+        assert tools["digest"](lib["compact"](json.loads(live))) == tools["CANONICAL"]
+        # Only guard setup authors the selected value. Rust supplies its actual
+        # API-backed, whole-wrapper import in each order.
+        (wd / "data.json").write_text(json.dumps(contexts["wrapper"]("right"), sort_keys=True, indent=2) + "\n")
+        (wd / "operand.cue").write_bytes(checked(candidate, "import", "-p", "bootstrap", "-l",
+                                                 "#InstructionRightOperand:", "--outfile", "-", "data.json"))
+        (wd / "context.cue").write_bytes((root / "tests/valid/lowering-left-twice.cue").read_bytes())
+        out = run(matrix, candidate, "selected-forced", "export", *full)
+        assert out.returncode == 1 and not out.stdout, out
+        assert out.stderr.splitlines()[0] == b"cases.sum: 2 errors in empty disjunction:"
+        assert b'cases.sum.args.1.value.value.field: conflicting values "right" and "left":' in out.stderr.splitlines()
+        for role, args, heading in (
+            ("current:right:baseline", full, b"unapproved Right Operand matrix context"),
+            ("current:right:mask-3", full, b"unapproved Right Operand matrix context"),
+            ("selected-natural", full, b"unapproved selected Right Operand fixture bytes"),
+            ("selected-forced", [*full, wd / "extra.cue"], b"unexpected Right Operand matrix operands"),
+        ):
+            out = run(matrix, candidate, role, "export", *args)
+            assert out.returncode == 125 and not out.stdout and heading in out.stderr, out
+        assert not list(wd.glob("qualified-operand-matrix-*"))
+    print("Right Operand phases and matrix: exact setup, whole-value and diagnostic guards passed")
 
 
 if __name__ == "__main__":
