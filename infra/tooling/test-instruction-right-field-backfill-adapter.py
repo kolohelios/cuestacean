@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 def main():
-    root, original, adapter, candidate, reviewed, code, locks, recipe = map(Path, sys.argv[1:])
+    root, original, adapter, matrix, candidate, reviewed, code, locks, recipe = map(Path, sys.argv[1:])
     lib, tools, historic = (runpy.run_path(str(p)) for p in (code, locks, recipe))
     text = tools["locked"](original, historic["TEST"]).decode()
     src = {key: (root / name).read_bytes() for key, name in re.findall(r'const (\w+): &str = include_str!\("../../([^\"]+)"\);', text)}
@@ -63,7 +63,27 @@ def main():
                 assert want in str(error), error
             else:
                 raise AssertionError("Right Field backfill drift accepted")
-    print("Right Field backfill: exact setup and complete-policy guards passed")
+        (wd / "context.cue").write_bytes(src["SELECTOR"])
+        baseline = checked(matrix, candidate, "legacy:right:baseline", "export", *legacy)
+        assert tools["digest"](lib["compact"](json.loads(baseline))) == tools["CANONICAL"]
+        (wd / "bridge.cue").write_bytes(src["BRIDGE"])
+        (wd / "right.cue").write_bytes(src["OWNER"])
+        live = [*current[:8], wd / "right.cue", *current[8:]]
+        natural = checked(matrix, candidate, "current:right:natural", "export", *live[::-1])
+        assert json.loads(natural) == json.loads(baseline)
+        for role, action, args, reason in (
+            ("current:right:baseline", "export", live, b"unapproved Right Field matrix context"),
+            ("current:left:natural", "export", live, b"unapproved Right Field matrix context"),
+            ("current:right:mask-3", "export", live, b"unapproved Right Field matrix context"),
+            ("current:right:mask-1", "export", live, b"unexpected Right Field matrix context bytes"),
+            ("legacy:right:baseline", "export", legacy, b"unapproved Right Field matrix fixture bytes"),
+            ("current:right:natural", "export", [*live, wd / "extra.cue"], b"unexpected Right Field matrix operands"),
+            ("current:right:natural", "eval", live, b"unapproved Right Field matrix route or operation"),
+        ):
+            reject = run(matrix, candidate, role, action, *args)
+            assert reject.returncode == 125 and not reject.stdout and reason in reject.stderr, reject
+        assert not list(wd.glob("qualified-right-matrix-*"))
+    print("Right Field backfill and matrix: exact setup and complete-policy guards passed")
 
 
 if __name__ == "__main__":

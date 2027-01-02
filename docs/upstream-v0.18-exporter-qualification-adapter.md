@@ -68,6 +68,21 @@ that witness and is not retried. The empty field still passes isolated
 export and refuses at the full Runtime disjunction with no stdout. Neither
 Go input probe replaces the Nix-owned typed compiler checks.
 
+## Right Field: historical inline matrix
+
+The [historical matrix](upstream-v0.18-right-field-legacy.md) reproduced
+all 128 full calls per pin: four historical baselines and 62 current versus
+inline comparisons. Both original Right priorities, both file orders, all
+13 masks, and the five selector/cursor contexts stay distinct. Each route
+keeps its original gates and imports actual ordered Binary stdout. For
+both routes the adapter checks all nine complete Right wrappers, the two
+Module cursor objects, and the rest of the policy independently.
+
+The exact contexts and fixed operand hashes prohibit any extra operand.
+This change neither adapts the separate historical extra-field admission
+controls nor claims that closing both finite maps preserves extra-case
+admission. Other historical families are separate contracts.
+
 ## Exit criteria
 
 Qualification requires fresh full Cargo suites in debug and release under
