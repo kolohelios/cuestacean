@@ -1,0 +1,160 @@
+--- a/tests/instruction_operand_cases.rs
++++ b/tests/instruction_operand_cases.rs
+@@ -344,7 +344,16 @@
+         self.exports.set(self.exports.get() + 1);
+         if let Some(role) = role {
++            let (adapter, label) = if let Some(label) = role.strip_prefix("matrix:") {
++                (env!("CUESTACEAN_GROUP_LEGACY_CARGO_ADAPTER"), label)
++            } else {
++                (env!("CUESTACEAN_GROUP_BACKFILL_CARGO_ADAPTER"), role)
++            };
+             self.run(
+-                Path::new(env!("CUESTACEAN_GROUP_BACKFILL_CARGO_ADAPTER")),
+-                &[self.cue.to_str().expect("pinned candidate"), role, "export"],
++                Path::new(adapter),
++                &[
++                    self.cue.to_str().expect("pinned candidate"),
++                    label,
++                    "export",
++                ],
+                 &inputs,
+                 reverse,
+@@ -733,10 +742,14 @@
+             };
+             let owners = [Some(right.as_str()), Some(OPERAND), Some(GROUP)];
+-            let baseline = decoded(p.full(
++            let baseline = decoded(p.full_scoped(
+                 &old,
+                 [Some(&right), Some(OPERAND), None],
+                 SELECTOR,
+                 reverse,
+-                Mode::Legacy,
++                (
++                    Mode::Legacy,
++                    false,
++                    Some(&format!("matrix:legacy:{default}:baseline")),
++                ),
+             ));
+             for mask in (0..9).map(|i| 1 << i).chain([0, 511, 341, 170]) {
+@@ -750,31 +763,68 @@
+                     });
+                 }
+-                assert_eq!(decoded(p.policy(owners, &ctx, reverse)), want);
+                 assert_eq!(
+-                    decoded(p.full(
++                    decoded(p.full_scoped(
++                        BRIDGE,
++                        owners,
++                        &ctx,
++                        reverse,
++                        (
++                            Mode::Accepted,
++                            false,
++                            Some(&format!("matrix:current:{default}:mask-{mask}"))
++                        )
++                    )),
++                    want
++                );
++                assert_eq!(
++                    decoded(p.full_scoped(
+                         &old,
+                         [Some(&right), Some(OPERAND), None],
+                         &ctx,
+                         reverse,
+-                        Mode::Legacy
++                        (
++                            Mode::Legacy,
++                            false,
++                            Some(&format!("matrix:legacy:{default}:mask-{mask}"))
++                        )
+                     )),
+                     want
+                 );
+             }
+-            for ctx in [
+-                SELECTOR,
+-                TWICE,
+-                REVERSE,
+-                "package bootstrap\n#InstructionLowering & {module:[_,{op:\"lastRule\"},{body:[_,_,_,_,{op:\"nextRule\"}]},_]}\n",
+-                "package bootstrap\n#InstructionLowering & {module:[_,{op:\"firstRule\"},{body:[_,_,_,_,{op:\"previousRule\"}]},_]}\n",
++            for (ctx, role) in [
++                (SELECTOR, "natural"),
++                (TWICE, "left-twice"),
++                (REVERSE, "reverse-cursors"),
++                (
++                    "package bootstrap\n#InstructionLowering & {module:[_,{op:\"lastRule\"},{body:[_,_,_,_,{op:\"nextRule\"}]},_]}\n",
++                    "last-next",
++                ),
++                (
++                    "package bootstrap\n#InstructionLowering & {module:[_,{op:\"firstRule\"},{body:[_,_,_,_,{op:\"previousRule\"}]},_]}\n",
++                    "first-previous",
++                ),
+             ] {
+                 assert_eq!(
+-                    decoded(p.policy(owners, ctx, reverse)),
+-                    decoded(p.full(
++                    decoded(p.full_scoped(
++                        BRIDGE,
++                        owners,
++                        ctx,
++                        reverse,
++                        (
++                            Mode::Accepted,
++                            false,
++                            Some(&format!("matrix:current:{default}:{role}"))
++                        )
++                    )),
++                    decoded(p.full_scoped(
+                         &old,
+                         [Some(&right), Some(OPERAND), None],
+                         ctx,
+                         reverse,
+-                        Mode::Legacy
++                        (
++                            Mode::Legacy,
++                            false,
++                            Some(&format!("matrix:legacy:{default}:{role}"))
++                        )
+                     ))
+                 );
+@@ -789,18 +839,35 @@
+         )));
+         assert_eq!(
+-            decoded(p.policy(
++            decoded(p.full_scoped(
++                BRIDGE,
+                 [Some(RIGHT), Some(OPERAND), Some(&selected)],
+                 SELECTOR,
+-                reverse
++                reverse,
++                (Mode::Accepted, false, Some("matrix:selected-natural")),
+             )),
+-            decoded(p.policy([Some(RIGHT), Some(OPERAND), Some(GROUP)], SELECTOR, reverse))
++            decoded(p.full_scoped(
++                BRIDGE,
++                [Some(RIGHT), Some(OPERAND), Some(GROUP)],
++                SELECTOR,
++                reverse,
++                (Mode::Accepted, false, Some("matrix:current:right:natural"))
++            ))
+         );
+-        let out = p.policy(
++        let out = p.full_scoped(
++            BRIDGE,
+             [Some(RIGHT), Some(OPERAND), Some(&selected)],
+             TWICE,
+             reverse,
++            (Mode::Accepted, false, Some("matrix:selected-forced")),
+         );
+         failed(&out);
+-        assert!(String::from_utf8_lossy(&out.stderr).contains("conflicting values"));
++        assert_eq!(out.status.code(), Some(1));
++        let stderr = std::str::from_utf8(&out.stderr).expect("Group conflict diagnostic");
++        assert_eq!(
++            stderr.lines().next(),
++            Some("cases.sum: 2 errors in empty disjunction:")
++        );
++        assert!(stderr.lines().any(|line| line
++            == r#"cases.sum.args.1.value.value.field: conflicting values "right" and "left":"#));
+     }
+ }

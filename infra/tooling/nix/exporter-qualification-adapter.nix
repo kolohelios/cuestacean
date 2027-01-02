@@ -39,14 +39,18 @@ let
       ${../binary-typed-cargo-adapter.py} ${../pratt-cargo-adapter.py} "$@"
   '';
   originalOperand = bootstrapRoot + "/spec-export/tests/instruction_right_operand.rs";
-  operandMatrix = pkgs.writeShellScript "instruction-right-operand-legacy-cargo-adapter" ''
-    exec ${python} -I -B ${../instruction-right-operand-legacy-cargo-adapter.py} \
-      ${oracle} ${../instruction-closedness-probe.py} ${originalOperand} \
-      ${../binary-typed-cargo-adapter.py} ${../pratt-cargo-adapter.py} \
-      ${../replay-instruction-right-field-backfill.py} ${../replay-instruction-r-legacy-masks.py} \
-      ${../instruction-right-field-legacy-cargo-adapter.py} "$@"
-  '';
+  ownerMatrix =
+    family: source:
+    pkgs.writeShellScript "instruction-${family}-legacy-cargo-adapter" ''
+      exec ${python} -I -B ${../instruction-owner-legacy-cargo-adapter.py} ${family} \
+        ${oracle} ${../instruction-closedness-probe.py} ${source} \
+        ${../binary-typed-cargo-adapter.py} ${../pratt-cargo-adapter.py} \
+        ${../replay-instruction-right-field-backfill.py} ${../replay-instruction-r-legacy-masks.py} \
+        ${../instruction-right-field-legacy-cargo-adapter.py} ${../replay-instruction-group-legacy.py} "$@"
+    '';
+  operandMatrix = ownerMatrix "operand" originalOperand;
   originalGroup = bootstrapRoot + "/spec-export/tests/instruction_operand_cases.rs";
+  groupMatrix = ownerMatrix "group" originalGroup;
   groupBackfill = pkgs.writeShellScript "instruction-group-backfill-cargo-adapter" ''
     exec ${python} -I -B ${../instruction-group-backfill-cargo-adapter.py} \
       ${oracle} ${../instruction-closedness-probe.py} \
@@ -61,6 +65,7 @@ let
     CUESTACEAN_RIGHT_OPERAND_PHASES_CARGO_ADAPTER = "${operandPhases}";
     CUESTACEAN_RIGHT_OPERAND_LEGACY_CARGO_ADAPTER = "${operandMatrix}";
     CUESTACEAN_GROUP_BACKFILL_CARGO_ADAPTER = "${groupBackfill}";
+    CUESTACEAN_GROUP_LEGACY_CARGO_ADAPTER = "${groupMatrix}";
     postPatch = previous.postPatch + ''
       sha256sum --check --strict <<'HASHES'
       b601fe075149b749e4fd5312bd25355e67df259e21b5c2e8e7b2c60e50ffec46  tests/instruction_module_controls.rs
@@ -96,6 +101,10 @@ let
       sha256sum --check --strict <<'HASHES'
       95d957997c89d593b383698b854aae5735146f574c2bb8ae12e4eb75e5ba88d9  tests/instruction_operand_cases.rs
       HASHES
+      patch --batch --forward --fuzz=0 -p1 < ${../exporter-v018-group-legacy-cargo.patch}
+      sha256sum --check --strict <<'HASHES'
+      d901f73c91d4ae439564974cbfb2d489e269e40a5572a73163e3bf6f55061e36  tests/instruction_operand_cases.rs
+      HASHES
     '';
     checkPhase = ''
       ${python} -I -B ${../test-instruction-cursor-phases-adapter.py} .. ${cursor} \
@@ -114,7 +123,7 @@ let
         ${../instruction-right-operand-phases-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
         ${../replay-instruction-r-backfill.py} ${../replay-instruction-r-phases.py}
       ${python} -I -B ${../test-instruction-group-backfill-adapter.py} \
-        .. ${originalGroup} ${groupBackfill} ${oracle} ${pkgs.cue}/bin/cue \
+        .. ${originalGroup} ${groupBackfill} ${groupMatrix} ${oracle} ${pkgs.cue}/bin/cue \
         ${../instruction-group-backfill-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
         ${../replay-instruction-group-backfill.py} ${../replay-instruction-selected-owners.py}
     ''
@@ -149,6 +158,7 @@ pkgs.runCommand "cuestacean-exporter-qualification-adapter" { passthru = { inher
         },
         "tests/instruction_operand_cases.rs": {
             "real_backfills_dependency_modes_actual_shell_fail_stop_and_recovery": "87:5",
+            "nine_sites_both_priorities_orders_complete_old_policies_and_selected_conflicts": "87:5",
         },
     }
     for profile, expected in original["candidate"].items():

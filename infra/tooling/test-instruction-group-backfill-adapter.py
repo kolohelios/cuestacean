@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 def main():
-    root, original, adapter, candidate, reviewed, code, locks, recipe, owner = map(Path, sys.argv[1:])
+    root, original, adapter, matrix, candidate, reviewed, code, locks, recipe, owner = map(Path, sys.argv[1:])
     lib, tools, replay, owners = (runpy.run_path(str(p)) for p in (code, locks, recipe, owner))
     text = tools["locked"](original, replay["TEST"]).decode()
     source = {key: (root / name).read_bytes() for key, name in re.findall(r'const (\w+): &str = include_str!\("../../([^\"]+)"\);', text)}
@@ -71,7 +71,20 @@ def main():
                 pass
             else:
                 raise AssertionError("accepted invalid Group opcode refusal evidence")
-    print("Group backfill: exact inputs, enclosing and leaf refusal, and recovered bridge guard passed")
+        (wd / "context.cue").write_bytes(source["SELECTOR"])
+        natural = checked(matrix, candidate, "current:right:natural", "export", *full)
+        assert tools["digest"](lib["compact"](json.loads(natural))) == tools["CANONICAL"]
+        selected = checked(candidate, "export", "-e", "#InstructionOperandCases", "schema.cue", "bridge.cue", "right.cue", "operand.cue", "group.cue")
+        group.write_bytes(replay["source"](b"#InstructionOperandCases: " + lib["compact"](json.loads(selected))))
+        (wd / "context.cue").write_bytes(source["TWICE"])
+        forced = run(matrix, candidate, "selected-forced", "export", *full[::-1])
+        assert forced.returncode == 1 and not forced.stdout, forced
+        assert forced.stderr.splitlines()[0] == b"cases.sum: 2 errors in empty disjunction:"
+        assert b'cases.sum.args.1.value.value.field: conflicting values "right" and "left":' in forced.stderr.splitlines()
+        for role, args in (("selected-natural", full), ("selected-forced", [*full, wd / "extra.cue"])):
+            refused = run(matrix, candidate, role, "export", *args)
+            assert refused.returncode == 125 and not refused.stdout, refused
+    print("Group backfill and matrix: exact inputs, refusal and recovered bridge guards passed")
 
 
 if __name__ == "__main__":

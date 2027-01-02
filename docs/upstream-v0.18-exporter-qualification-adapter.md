@@ -136,6 +136,22 @@ produce the checked canonical bytes. No raw refusal counts as successful
 recovery. The shell's final Module-before-Text order is not the direct
 preparation order.
 
+## Group: current, inline and selected matrix
+
+The [inline Group matrix](upstream-v0.18-group-legacy.md) reproduced 148
+full calls per pin. The additional six selected-tail calls keep the actual
+Go Group producer, the same live Right and R, the original ordered gates,
+and the original positive repeats. The closed historical projection is only
+used for those positive inline tuples. Both current and historical matrices
+check both priorities, all masks and cursor contexts, the nine complete
+wrappers and unchanged sibling fields. Neither route imports selected DATA
+for the live comparison.
+
+The forced selected Group conflict requires exit 1, no stdout, the candidate
+sum disjunction heading and the exact RHS leaf. The extra-case admission
+controls still run separately; no conclusion about arbitrary historical
+admission follows from these exact positive tuples.
+
 ## Exit criteria
 
 Qualification requires fresh full Cargo suites in debug and release under
