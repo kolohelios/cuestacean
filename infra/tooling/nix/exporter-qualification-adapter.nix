@@ -4,6 +4,7 @@
   priorProfile,
   candidateCue,
   bootstrapRoot,
+  reviewedLane,
 }:
 let
   oracle = "${candidateCue}/bin/cue";
@@ -68,6 +69,14 @@ let
       ${../binary-typed-cargo-adapter.py} ${../pratt-cargo-adapter.py} \
       ${../replay-instruction-runtime-legacy.py} "$@"
   '';
+  coreOpcodes = pkgs.writeShellScript "instruction-core-opcode-cargo-adapter" ''
+    exec ${python} -I -B ${../instruction-core-opcode-cargo-adapter.py} \
+      ${oracle} ${../instruction-closedness-probe.py} \
+      ${../binary-typed-cargo-adapter.py} ${../pratt-cargo-adapter.py} \
+      ${../replay-instruction-core-opcodes.py} "$@"
+  '';
+  expectedStatus = "test \"\${statuses[0]}\" -eq 101";
+  passingStatus = "test \"\${statuses[0]}\" -eq 0";
   candidate = priorProfile.candidate.overrideAttrs (previous: {
     pname = "cuestacean-exporter-qualification-adapter-candidate";
     CUESTACEAN_CURSOR_PHASES_CARGO_ADAPTER = "${cursor}";
@@ -80,6 +89,7 @@ let
     CUESTACEAN_GROUP_LEGACY_CARGO_ADAPTER = "${groupMatrix}";
     CUESTACEAN_RUNTIME_BACKFILL_CARGO_ADAPTER = "${runtimeBackfill}";
     CUESTACEAN_RUNTIME_LEGACY_CARGO_ADAPTER = "${runtimeMatrix}";
+    CUESTACEAN_CORE_OPCODE_CARGO_ADAPTER = "${coreOpcodes}";
     postPatch = previous.postPatch + ''
       sha256sum --check --strict <<'HASHES'
       b601fe075149b749e4fd5312bd25355e67df259e21b5c2e8e7b2c60e50ffec46  tests/instruction_module_controls.rs
@@ -127,49 +137,76 @@ let
       patch --batch --forward --fuzz=0 -p1 < ${../exporter-v018-runtime-legacy-cargo.patch}
       sha256sum --check --strict <<'HASHES'
       ec15b9a547fe2c8a14a8d8d54a283c9a94a231d00000809ac868caeeaf8848d8  tests/instruction_binary_runtime.rs
+      fa413c5b1d60dfcaae9b46ad3908a8c1eb8ccd670f3b87ca76d58736561088e5  tests/instruction_core_cases.rs
+      HASHES
+      patch --batch --forward --fuzz=0 -p1 < ${../exporter-v018-core-opcode-cargo.patch}
+      sha256sum --check --strict <<'HASHES'
+      c58bba77fa35d12efcf13f1b7c6e1b8032d5a88b3d541f28b6eacf0067feb1ce  tests/instruction_core_cases.rs
       HASHES
     '';
-    checkPhase = ''
-      ${python} -I -B ${../test-instruction-cursor-phases-adapter.py} .. ${cursor} \
-        ${oracle} ${pkgs.cue}/bin/cue ${../instruction-cursor-phases-cargo-adapter.py} \
-        ${../binary-typed-cargo-adapter.py}
-      ${python} -I -B ${../test-instruction-right-field-backfill-adapter.py} \
-        .. ${originalRightField} ${rightField} ${rightMatrix} ${oracle} ${pkgs.cue}/bin/cue \
-        ${../instruction-right-field-backfill-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
-        ${../replay-instruction-right-field-backfill.py}
-      ${python} -I -B ${../test-instruction-right-field-selection-adapter.py} \
-        .. ${originalRightField} ${rightSelection} ${oracle} ${pkgs.cue}/bin/cue \
-        ${../instruction-right-field-selection-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
-        ${../replay-instruction-right-field-selection.py}
-      ${python} -I -B ${../test-instruction-right-operand-phases-adapter.py} \
-        .. ${operandPhases} ${operandMatrix} ${oracle} ${pkgs.cue}/bin/cue \
-        ${../instruction-right-operand-phases-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
-        ${../replay-instruction-r-backfill.py} ${../replay-instruction-r-phases.py}
-      ${python} -I -B ${../test-instruction-group-backfill-adapter.py} \
-        .. ${originalGroup} ${groupBackfill} ${groupMatrix} ${oracle} ${pkgs.cue}/bin/cue \
-        ${../instruction-group-backfill-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
-        ${../replay-instruction-group-backfill.py} ${../replay-instruction-selected-owners.py}
-      ${python} -I -B ${../test-instruction-runtime-backfill-adapter.py} \
-        .. ${originalRuntime} ${runtimeBackfill} ${runtimeMatrix} ${oracle} ${pkgs.cue}/bin/cue \
-        ${../instruction-runtime-backfill-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
-        ${../replay-instruction-runtime-legacy.py}
-    ''
-    + previous.checkPhase;
+    checkPhase =
+      # Turn the inherited diagnostic lane into a real pass requirement.
+      assert builtins.length (pkgs.lib.splitString expectedStatus previous.checkPhase) == 2;
+      ''
+        ${python} -I -B ${../test-instruction-cursor-phases-adapter.py} .. ${cursor} \
+          ${oracle} ${pkgs.cue}/bin/cue ${../instruction-cursor-phases-cargo-adapter.py} \
+          ${../binary-typed-cargo-adapter.py}
+        ${python} -I -B ${../test-instruction-right-field-backfill-adapter.py} \
+          .. ${originalRightField} ${rightField} ${rightMatrix} ${oracle} ${pkgs.cue}/bin/cue \
+          ${../instruction-right-field-backfill-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
+          ${../replay-instruction-right-field-backfill.py}
+        ${python} -I -B ${../test-instruction-right-field-selection-adapter.py} \
+          .. ${originalRightField} ${rightSelection} ${oracle} ${pkgs.cue}/bin/cue \
+          ${../instruction-right-field-selection-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
+          ${../replay-instruction-right-field-selection.py}
+        ${python} -I -B ${../test-instruction-right-operand-phases-adapter.py} \
+          .. ${operandPhases} ${operandMatrix} ${oracle} ${pkgs.cue}/bin/cue \
+          ${../instruction-right-operand-phases-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
+          ${../replay-instruction-r-backfill.py} ${../replay-instruction-r-phases.py}
+        ${python} -I -B ${../test-instruction-group-backfill-adapter.py} \
+          .. ${originalGroup} ${groupBackfill} ${groupMatrix} ${oracle} ${pkgs.cue}/bin/cue \
+          ${../instruction-group-backfill-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
+          ${../replay-instruction-group-backfill.py} ${../replay-instruction-selected-owners.py}
+        ${python} -I -B ${../test-instruction-runtime-backfill-adapter.py} \
+          .. ${originalRuntime} ${runtimeBackfill} ${runtimeMatrix} ${oracle} ${pkgs.cue}/bin/cue \
+          ${../instruction-runtime-backfill-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
+          ${../replay-instruction-runtime-legacy.py}
+        ${python} -I -B ${../test-instruction-core-opcode-adapter.py} \
+          .. ${coreOpcodes} ${oracle} ${pkgs.cue}/bin/cue \
+          ${../instruction-core-opcode-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
+          ${../replay-instruction-core-opcodes.py}
+      ''
+      + pkgs.lib.replaceStrings [ expectedStatus ] [ passingStatus ] previous.checkPhase;
   });
 in
-pkgs.runCommand "cuestacean-exporter-qualification-adapter" { passthru = { inherit candidate; }; }
+pkgs.runCommand "cuestacean-exporter-qualification-adapter"
+  {
+    passthru = {
+      inherit candidate;
+      reviewed = reviewedLane;
+    };
+  }
   ''
     ${python} -I -B - ${../reconcile-exporter-census.py} \
-      ${priorProfile}/census.json ${candidate}/lane.json "$out" <<'PY'
+      ${priorProfile}/census.json ${reviewedLane}/lane.json ${candidate}/lane.json "$out" <<'PY'
     import json
     import runpy
     import sys
     from pathlib import Path
 
-    parser, baseline, overlay, out = map(Path, sys.argv[1:])
+    parser, baseline, reviewed, overlay, out = map(Path, sys.argv[1:])
     original = json.loads(baseline.read_bytes())
+    control = json.loads(reviewed.read_bytes())
     updated = json.loads(overlay.read_bytes())
-    result = runpy.run_path(str(parser))["reconcile"](original["reviewed"], updated)
+    if control != original["reviewed"]:
+        raise SystemExit("reviewed exporter census changed")
+    result = runpy.run_path(str(parser))["reconcile"](control, updated)
+    if result["changedAssertions"] or control != updated:
+        raise SystemExit("candidate exporter suite is not qualified")
+    for lane in control.values():
+        outcomes = [case for tests in lane["targets"].values() for case in tests.values()]
+        if len(lane["targets"]) != 38 or sorted(outcomes) != ["ignored"] + ["ok"] * 192:
+            raise SystemExit("unexpected full exporter inventory")
     cleared = {
         "tests/instruction_module_controls.rs": {
             "both_helpers_and_op_slots_are_required_and_schema_negatives_publish_no_json": "570:13",
@@ -191,6 +228,9 @@ pkgs.runCommand "cuestacean-exporter-qualification-adapter" { passthru = { inher
             "true_backfills_explicit_dependency_modes_and_actual_shell_fail_stop_recovery": "73:5",
             "labelled_unique_masks_full_old_policies_all_cursors_and_raw_selection_conflicts": "73:5",
         },
+        "tests/instruction_core_cases.rs": {
+            "go_opcode_shape_rejections_are_separate_from_typed_selector_limit": "780:5",
+        },
     }
     for profile, expected in original["candidate"].items():
         for target, tests in cleared.items():
@@ -206,6 +246,6 @@ pkgs.runCommand "cuestacean-exporter-qualification-adapter" { passthru = { inher
             raise SystemExit(f"{profile}: unexpected inventory, outcome, or assertion site")
     out.mkdir()
     (out / "census.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print("The candidate census clears exactly the listed qualification keys")
+    print("Both pins passed the full debug and release exporter suites with identical inventories")
     PY
   ''

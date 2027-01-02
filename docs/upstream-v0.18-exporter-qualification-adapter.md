@@ -187,6 +187,24 @@ under the candidate enclosing disjunction. The distinct reviewed historical
 extra-case refusal and the changed admission under Group forwarding remain
 separate observations, not equivalents established by the positive matrix.
 
+## Core: full and isolated diagnostics are separate
+
+The [opcode phase and compiler replays](upstream-v0.18-core-opcode-phases.md)
+reproduced the reviewed receipts. The root opcode needs its exact witness
+in the staged full refusal. The nested opcode has a different phase
+boundary: the staged full composition refuses at `cases.text.args: field
+not allowed:`, without a nested opcode witness. The original generic
+expression schema independently refuses the exact nested opcode in a separate
+argument projection. Both the full composition and the isolated probe
+also accept the handwritten `path` and `text` controls. The isolated leaf
+is not a replacement diagnostic or a retry of the full call.
+
+The 129-byte selector must still reach a complete Go policy with the
+original Core data intact. The separately replayed native compiler rejects
+the same full result with exit 2 and empty stdout; Cargo does not replace
+that check or exercise a different compiler. The original reviewed test
+and all shape-only negative checks remain distinct from the opt-in stage.
+
 ## Exit criteria
 
 Qualification requires fresh full Cargo suites in debug and release under
