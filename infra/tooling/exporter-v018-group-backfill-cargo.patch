@@ -1,0 +1,267 @@
+--- a/tests/instruction_operand_cases.rs
++++ b/tests/instruction_operand_cases.rs
+@@ -226,5 +226,5 @@
+         mode: Mode,
+     ) -> Output {
+-        self.full_scoped(bridge, providers, context, reverse, (mode, false))
++        self.full_scoped(bridge, providers, context, reverse, (mode, false, None))
+     }
+     fn full_scoped(
+@@ -234,7 +234,8 @@
+         context: &str,
+         reverse: bool,
+-        selection: (Mode, bool),
++        selection: (Mode, bool, Option<&str>),
+     ) -> Output {
+-        let (mode, live) = selection;
++        let (mode, live, role) = selection;
++        assert!(!live || role.is_none());
+         let [right, operand, group] = providers;
+         let stages = [
+@@ -342,5 +343,12 @@
+         inputs.push(("context.cue", context));
+         self.exports.set(self.exports.get() + 1);
+-        if live {
++        if let Some(role) = role {
++            self.run(
++                Path::new(env!("CUESTACEAN_GROUP_BACKFILL_CARGO_ADAPTER")),
++                &[self.cue.to_str().expect("pinned candidate"), role, "export"],
++                &inputs,
++                reverse,
++            )
++        } else if live {
+             self.run(
+                 Path::new(env!("CUESTACEAN_LIVE_EFFECTS_CARGO_ADAPTER")),
+@@ -361,5 +369,11 @@
+     }
+     fn live_policy(&self, owners: [Option<&str>; 3], context: &str, reverse: bool) -> Output {
+-        self.full_scoped(BRIDGE, owners, context, reverse, (Mode::Accepted, true))
++        self.full_scoped(
++            BRIDGE,
++            owners,
++            context,
++            reverse,
++            (Mode::Accepted, true, None),
++        )
+     }
+ }
+@@ -798,22 +812,34 @@
+     let whole = whole_context();
+     let all = context(511, "left", true);
+-    let baseline = decoded(p.policy(owners, SELECTOR, false));
++    let baseline = decoded(p.full_scoped(
++        BRIDGE,
++        owners,
++        SELECTOR,
++        false,
++        (Mode::Accepted, false, Some("baseline")),
++    ));
+     let mut missing = expected("left", "right", "runtime::sum");
+     remove(&mut missing, "/cases/sum/op");
+     let missing = placed(&missing);
+-    failed(&p.isolated(
++    let missing_op = p.isolated(
+         [Some(RIGHT), Some(OPERAND), Some(&missing)],
+         HELPER,
+         "export",
+         false,
+-    ));
++    );
++    failed(&missing_op);
++    assert!(
++        missing_op
++            .stderr
++            .starts_with(b"#InstructionOperandCases.cases.sum.op: incomplete value string:\n")
++    );
+     for reverse in [false, true] {
+         assert_eq!(
+-            decoded(p.full(
++            decoded(p.full_scoped(
+                 BRIDGE,
+                 [Some(RIGHT), Some(OPERAND), Some(&missing)],
+                 SELECTOR,
+                 reverse,
+-                Mode::BypassGroup
++                (Mode::BypassGroup, false, Some("bypass-op"))
+             )),
+             baseline,
+@@ -821,29 +847,29 @@
+         );
+         assert_eq!(
+-            decoded(p.full(
++            decoded(p.full_scoped(
+                 BRIDGE,
+                 [Some(RIGHT), Some(OPERAND), None],
+                 &whole,
+                 reverse,
+-                Mode::BypassGroup
++                (Mode::BypassGroup, false, Some("bypass-group"))
+             )),
+             baseline,
+             "true WHOLE Group backfill"
+         );
+-        let right_missing = decoded(p.full(
++        let right_missing = decoded(p.full_scoped(
+             BRIDGE,
+             [None, Some(OPERAND), Some(GROUP)],
+             &all,
+             reverse,
+-            Mode::MissingRight,
++            (Mode::MissingRight, false, Some("bypass-right")),
+         ));
+         assert_eq!(
+             right_missing,
+-            decoded(p.full(
++            decoded(p.full_scoped(
+                 BRIDGE,
+                 [Some(RIGHT), None, Some(GROUP)],
+                 &all,
+                 reverse,
+-                Mode::MissingOperand
++                (Mode::MissingOperand, false, Some("bypass-operand"))
+             ))
+         );
+@@ -877,11 +903,30 @@
+             "shape gives no opcode answers"
+         );
+-        failed(&p.policy(
++        let wrong_op = p.full_scoped(
++            BRIDGE,
+             [Some(RIGHT), Some(OPERAND), Some(&wrong)],
+             SELECTOR,
+             reverse,
+-        ));
++            (Mode::Accepted, false, Some("wrong-op")),
++        );
++        failed(&wrong_op);
++        assert_eq!(wrong_op.status.code(), Some(1));
++        let diagnostic = std::str::from_utf8(&wrong_op.stderr).expect("opcode diagnostic");
++        assert_eq!(
++            diagnostic.lines().next(),
++            Some("#InstructionLowering.cases.sum: 2 errors in empty disjunction:")
++        );
++        assert!(
++            diagnostic.lines().any(|line| line
++                == r#"cases.sum.op: conflicting values "call" and "unknownGroupOpcode":"#)
++        );
+         assert_eq!(
+-            decoded(p.policy(owners, SELECTOR, reverse)),
++            decoded(p.full_scoped(
++                BRIDGE,
++                owners,
++                SELECTOR,
++                reverse,
++                (Mode::Accepted, false, Some("recovery"))
++            )),
+             baseline,
+             "fresh valid recovery"
+@@ -911,10 +956,26 @@
+         cue = p.cue.display()
+     );
+-    fs::write(p.dir.join("consume.sh"), script).expect("actual pipeline");
+-    decoded(p.policy(owners, &whole, false));
+-    for providers in [
+-        ["", "operand.cue", "group.cue"],
+-        ["right.cue", "", "group.cue"],
+-        ["right.cue", "operand.cue", ""],
++    fs::write(p.dir.join("consume.sh"), &script).expect("actual pipeline");
++    let prepared = p.full_scoped(
++        BRIDGE,
++        owners,
++        &whole,
++        false,
++        (Mode::Accepted, false, Some("shell-preparation")),
++    );
++    assert_eq!(prepared.status.code(), Some(0), "{prepared:?}");
++    for (providers, heading) in [
++        (
++            ["", "operand.cue", "group.cue"],
++            "#InstructionRightField.field: incomplete value string:\n",
++        ),
++        (
++            ["right.cue", "", "group.cue"],
++            "#InstructionRightOperand.op: incomplete value string:\n",
++        ),
++        (
++            ["right.cue", "operand.cue", ""],
++            "#InstructionOperandCases.cases.greater.args.0.op: incomplete value string:\n",
++        ),
+     ] {
+         for mode in ["normal", "conditional", "disjunction"] {
+@@ -926,4 +987,5 @@
+             );
+             failed(&out);
++            assert!(out.stderr.starts_with(heading.as_bytes()), "{out:?}");
+             let expected_status = if mode == "normal" { 1 } else { 17 };
+             assert_eq!(out.status.code(), Some(expected_status), "{mode}: {out:?}");
+@@ -931,5 +993,5 @@
+         }
+     }
+-    let good = p.run(
++    let raw = p.run(
+         &p.shell,
+         &[
+@@ -943,5 +1005,61 @@
+         false,
+     );
+-    assert_eq!(decoded(good), baseline);
+-    assert!(p.dir.join("full-export-started").is_file());
++    let marker = p.dir.join("full-export-started");
++    failed(&raw);
++    assert_eq!(raw.status.code(), Some(1));
++    assert!(
++        raw.stderr
++            .starts_with(b"#InstructionLowering.aliases.length: field not allowed:\n")
++    );
++    assert!(marker.is_file());
++    fs::remove_file(&marker).expect("retire raw shell marker");
++
++    // The original script and its gates are intact. Run a separate repaired
++    // script with only the final bridge operand changed.
++    let operands = "schema.cue bridge.cue core.cue binary-placed.cue unary.cue module.cue text.cue first.cue step.cue right.cue operand.cue group.cue runtime.cue context.cue";
++    let paths: Vec<_> = operands
++        .split_ascii_whitespace()
++        .map(|name| p.dir.join(name))
++        .collect();
++    let mut args = vec![
++        p.cue.to_str().expect("pinned candidate"),
++        "shell-tuple",
++        "prepare-shell",
++    ];
++    args.extend(
++        paths
++            .iter()
++            .map(|path| path.to_str().expect("owned source path")),
++    );
++    let stage = p.run(
++        Path::new(env!("CUESTACEAN_GROUP_BACKFILL_CARGO_ADAPTER")),
++        &args,
++        &[],
++        false,
++    );
++    assert_eq!(stage.status.code(), Some(0), "{stage:?}");
++    assert!(!stage.stdout.is_empty() && stage.stderr.is_empty());
++    let name = "instruction-verifier-meet.cue";
++    let bridge = p.dir.join(name);
++    assert!(!bridge.exists());
++    fs::write(bridge, stage.stdout).expect("checked full bridge");
++    let old = "export schema.cue bridge.cue core.cue binary-placed.cue unary.cue module.cue text.cue first.cue step.cue $1 $2 $3 runtime.cue context.cue";
++    assert_eq!(script.matches(old).count(), 1);
++    let repaired = script.replacen(old, &old.replacen("bridge.cue", name, 1), 1);
++    fs::write(p.dir.join("consume-staged.sh"), repaired).expect("separate repaired shell");
++    let recovered = p.run(
++        &p.shell,
++        &[
++            "consume-staged.sh",
++            "right.cue",
++            "operand.cue",
++            "group.cue",
++            "normal",
++        ],
++        &[],
++        false,
++    );
++    assert!(marker.is_file());
++    assert_eq!(recovered.stdout, prepared.stdout);
++    assert_eq!(decoded(recovered), baseline);
+ }
