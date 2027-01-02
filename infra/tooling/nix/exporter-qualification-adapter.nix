@@ -3,6 +3,7 @@
   pkgs,
   priorProfile,
   candidateCue,
+  bootstrapRoot,
 }:
 let
   oracle = "${candidateCue}/bin/cue";
@@ -13,9 +14,17 @@ let
       ${../binary-typed-cargo-adapter.py} ${../pratt-cargo-adapter.py} \
       ${../instruction-module-text-cargo-adapter.py} "$@"
   '';
+  rightField = pkgs.writeShellScript "instruction-right-field-backfill-cargo-adapter" ''
+    exec ${python} -I -B ${../instruction-right-field-backfill-cargo-adapter.py} \
+      ${oracle} ${../instruction-closedness-probe.py} \
+      ${../binary-typed-cargo-adapter.py} ${../pratt-cargo-adapter.py} \
+      ${../replay-instruction-right-field-backfill.py} "$@"
+  '';
+  originalRightField = bootstrapRoot + "/spec-export/tests/instruction_right_field.rs";
   candidate = priorProfile.candidate.overrideAttrs (previous: {
     pname = "cuestacean-exporter-qualification-adapter-candidate";
     CUESTACEAN_CURSOR_PHASES_CARGO_ADAPTER = "${cursor}";
+    CUESTACEAN_RIGHT_FIELD_BACKFILL_CARGO_ADAPTER = "${rightField}";
     postPatch = previous.postPatch + ''
       sha256sum --check --strict <<'HASHES'
       b601fe075149b749e4fd5312bd25355e67df259e21b5c2e8e7b2c60e50ffec46  tests/instruction_module_controls.rs
@@ -23,12 +32,21 @@ let
       patch --batch --forward --fuzz=0 -p1 < ${../exporter-v018-cursor-phases-cargo.patch}
       sha256sum --check --strict <<'HASHES'
       32f05f2b6663f2d1a3eeea7a70e56f7b52cad8bfdc6170ec1835cb0844596035  tests/instruction_module_controls.rs
+      5fc419c2a6d4bd646202c95151f1863f71b94d4887932fea90b1a935ce061808  tests/instruction_right_field.rs
+      HASHES
+      patch --batch --forward --fuzz=0 -p1 < ${../exporter-v018-right-field-backfill-cargo.patch}
+      sha256sum --check --strict <<'HASHES'
+      2d0f69b63d86f3912516ddff4bd92bd5621cbdbbeb5329d72d919d50ccbd9d10  tests/instruction_right_field.rs
       HASHES
     '';
     checkPhase = ''
       ${python} -I -B ${../test-instruction-cursor-phases-adapter.py} .. ${cursor} \
         ${oracle} ${pkgs.cue}/bin/cue ${../instruction-cursor-phases-cargo-adapter.py} \
         ${../binary-typed-cargo-adapter.py}
+      ${python} -I -B ${../test-instruction-right-field-backfill-adapter.py} \
+        .. ${originalRightField} ${rightField} ${oracle} ${pkgs.cue}/bin/cue \
+        ${../instruction-right-field-backfill-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
+        ${../replay-instruction-right-field-backfill.py}
     ''
     + previous.checkPhase;
   });
@@ -49,6 +67,9 @@ pkgs.runCommand "cuestacean-exporter-qualification-adapter" { passthru = { inher
     cleared = {
         "tests/instruction_module_controls.rs": {
             "both_helpers_and_op_slots_are_required_and_schema_negatives_publish_no_json": "570:13",
+        },
+        "tests/instruction_right_field.rs": {
+            "isolated_missing_owner_field_fail_stop_despite_actual_all_left_backfill": "53:5",
         },
     }
     for profile, expected in original["candidate"].items():

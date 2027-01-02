@@ -1,0 +1,123 @@
+--- a/tests/instruction_right_field.rs
++++ b/tests/instruction_right_field.rs
+@@ -164,4 +164,22 @@
+         mode: SourceMode,
+     ) -> Output {
++        self.full_with(bridge, provider, context, reverse, mode, None)
++    }
++    fn full_with(
++        &self,
++        bridge: &str,
++        provider: Option<&str>,
++        context: &str,
++        reverse: bool,
++        mode: SourceMode,
++        role: Option<&str>,
++    ) -> Output {
++        assert!(match role {
++            Some("backfill:current") =>
++                provider.is_none() && matches!(mode, SourceMode::BypassRightAndOperand),
++            Some("backfill:historical") => provider.is_none() && matches!(mode, SourceMode::Legacy),
++            None => true,
++            _ => false,
++        });
+         let core_gate = self.run(
+             &self.cue,
+@@ -258,5 +276,18 @@
+         inputs.push(("context.cue", context));
+         self.full_exports.set(self.full_exports.get() + 1);
+-        self.run(&self.cue, &["export"], &inputs, reverse)
++        if let Some(role) = role {
++            self.run(
++                Path::new(env!("CUESTACEAN_RIGHT_FIELD_BACKFILL_CARGO_ADAPTER")),
++                &[
++                    self.cue.to_str().expect("pinned candidate"),
++                    role.strip_prefix("backfill:").expect("backfill role"),
++                    "export",
++                ],
++                &inputs,
++                reverse,
++            )
++        } else {
++            self.run(&self.cue, &["export"], &inputs, reverse)
++        }
+     }
+     fn policy(&self, provider: Option<&str>, context: &str, reverse: bool) -> Output {
+@@ -611,6 +642,17 @@
+     let all_left = context(511, "left");
+     let empty = source("#InstructionRightField: {}");
++    let exact = |out: Output, heading: &str| {
++        failed(&out);
++        assert_eq!(out.status.code(), Some(1), "{out:?}");
++        assert_eq!(
++            std::str::from_utf8(&out.stderr)
++                .expect("diagnostic")
++                .lines()
++                .next(),
++            Some(heading)
++        );
++    };
+     for reverse in [false, true] {
+-        let bypass = decoded(p.full(
++        let bypass = decoded(p.full_with(
+             BRIDGE,
+             None,
+@@ -618,4 +660,5 @@
+             reverse,
+             SourceMode::BypassRightAndOperand,
++            Some("backfill:current"),
+         ));
+         for site in SITES {
+@@ -624,10 +667,11 @@
+         assert_eq!(
+             bypass,
+-            decoded(p.full(
++            decoded(p.full_with(
+                 &original_bridge(),
+                 None,
+                 &all_left,
+                 reverse,
+-                SourceMode::Legacy
++                SourceMode::Legacy,
++                Some("backfill:historical"),
+             ))
+         );
+@@ -639,7 +683,10 @@
+                 String::from_utf8_lossy(&eval.stderr)
+             );
+-            failed(&p.isolated(provider, "export", reverse));
++            assert_eq!(eval.stdout, b"field: string\n");
++            assert!(eval.stderr.is_empty());
++            let missing = "#InstructionRightField.field: incomplete value string:";
++            exact(p.isolated(provider, "export", reverse), missing);
+             let before = p.full_exports.get();
+-            failed(&p.policy(provider, &all_left, reverse));
++            exact(p.policy(provider, &all_left, reverse), missing);
+             assert_eq!(
+                 p.full_exports.get(),
+@@ -648,13 +695,19 @@
+             );
+         }
+-        for body in [
+-            "#InstructionRightField: {field: 7}",
+-            "#InstructionRightField: {field: \"right\", extra: 1}",
++        for (body, heading) in [
++            (
++                "#InstructionRightField: {field: 7}",
++                "#InstructionRightField.field: conflicting values string and 7 (mismatched types string and int):",
++            ),
++            (
++                r#"#InstructionRightField: {field: "right", extra: 1}"#,
++                "#InstructionRightField.extra: field not allowed:",
++            ),
+         ] {
+             let provider = source(body);
+-            failed(&p.isolated(Some(&provider), "eval", reverse));
+-            failed(&p.isolated(Some(&provider), "export", reverse));
++            exact(p.isolated(Some(&provider), "eval", reverse), heading);
++            exact(p.isolated(Some(&provider), "export", reverse), heading);
+             let before = p.full_exports.get();
+-            failed(&p.policy(Some(&provider), &all_left, reverse));
++            exact(p.policy(Some(&provider), &all_left, reverse), heading);
+             assert_eq!(p.full_exports.get(), before);
+         }

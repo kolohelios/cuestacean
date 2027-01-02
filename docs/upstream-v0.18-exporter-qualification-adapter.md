@@ -33,6 +33,23 @@ remain in Rust.
 The complete/repaired Go comparisons stay replay-only. Native recovery and
 prior live/selected cursor tests are not changed.
 
+## Right Field: ordinary refusal versus explicit all-left backfill
+
+The [all-left replay](upstream-v0.18-right-field-backfill.md) reproduced
+byte for byte. The build-only overlay admits four full comparisons:
+explicit current bypass and historical inverse, each in both orders. It
+retains original Core, Binary export/import and gate, and four Module
+gates. The current bypass skips only the unavailable Right branch and its
+dependent gates. The historical route still uses its own inline bridge;
+only its full export is projected. Both routes must produce the independent
+whole all-left policy, including the nine affected sites.
+
+All eight ordinary consumer refusals remain raw and fail before any full
+export. The isolated missing/empty eval still exposes `field: string`;
+isolated export still refuses. Integer and extra-field checks retain their
+exact candidate headings and empty stdout. Other historical selectors,
+admission probes and Right Field tests are outside this change.
+
 ## Exit criteria
 
 Qualification requires fresh full Cargo suites in debug and release under
