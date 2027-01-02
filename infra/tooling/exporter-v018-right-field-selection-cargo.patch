@@ -1,0 +1,152 @@
+--- a/tests/instruction_right_field.rs
++++ b/tests/instruction_right_field.rs
+@@ -179,4 +179,6 @@
+                 provider.is_none() && matches!(mode, SourceMode::BypassRightAndOperand),
+             Some("backfill:historical") => provider.is_none() && matches!(mode, SourceMode::Legacy),
++            Some(r) if r.starts_with("selection:") =>
++                provider.is_some() && matches!(mode, SourceMode::Current),
+             None => true,
+             _ => false,
+@@ -277,9 +279,20 @@
+         self.full_exports.set(self.full_exports.get() + 1);
+         if let Some(role) = role {
++            let (adapter, label) = if let Some(label) = role.strip_prefix("selection:") {
++                (
++                    env!("CUESTACEAN_RIGHT_FIELD_SELECTION_CARGO_ADAPTER"),
++                    label,
++                )
++            } else {
++                (
++                    env!("CUESTACEAN_RIGHT_FIELD_BACKFILL_CARGO_ADAPTER"),
++                    role.strip_prefix("backfill:").expect("backfill role"),
++                )
++            };
+             self.run(
+-                Path::new(env!("CUESTACEAN_RIGHT_FIELD_BACKFILL_CARGO_ADAPTER")),
++                Path::new(adapter),
+                 &[
+                     self.cue.to_str().expect("pinned candidate"),
+-                    role.strip_prefix("backfill:").expect("backfill role"),
++                    label,
+                     "export",
+                 ],
+@@ -292,4 +305,13 @@
+     }
+     fn policy(&self, provider: Option<&str>, context: &str, reverse: bool) -> Output {
++        self.policy_with(provider, context, reverse, None)
++    }
++    fn policy_with(
++        &self,
++        provider: Option<&str>,
++        context: &str,
++        reverse: bool,
++        role: Option<&str>,
++    ) -> Output {
+         let gate = self.isolated(provider, "export", reverse);
+         if !gate.status.success() {
+@@ -326,5 +348,12 @@
+         }
+         // Discard gate stdout. Reuse the SAME unresolved source, never its selected JSON.
+-        self.full(BRIDGE, provider, context, reverse, SourceMode::Current)
++        self.full_with(
++            BRIDGE,
++            provider,
++            context,
++            reverse,
++            SourceMode::Current,
++            role,
++        )
+     }
+ }
+@@ -722,8 +751,19 @@
+     for reverse in [false, true] {
+         assert_eq!(
+-            decoded(p.policy(Some(&placed), SELECTOR, reverse)),
+-            decoded(p.policy(Some(OWNER), SELECTOR, reverse))
++            decoded(p.policy_with(
++                Some(&placed),
++                SELECTOR,
++                reverse,
++                Some("selection:selected-natural")
++            )),
++            decoded(p.policy_with(
++                Some(OWNER),
++                SELECTOR,
++                reverse,
++                Some("selection:live-natural")
++            ))
+         );
+-        let raw = decoded(p.policy(Some(OWNER), TWICE, reverse));
++        let raw =
++            decoded(p.policy_with(Some(OWNER), TWICE, reverse, Some("selection:live-forced")));
+         for (i, site) in SITES.iter().enumerate() {
+             assert_eq!(
+@@ -732,8 +772,21 @@
+             );
+         }
+-        let conflict = p.policy(Some(&placed), TWICE, reverse);
++        let conflict = p.policy_with(
++            Some(&placed),
++            TWICE,
++            reverse,
++            Some("selection:selected-forced"),
++        );
+         failed(&conflict);
+-        assert!(String::from_utf8_lossy(&conflict.stderr).contains("conflicting values"));
+-        let baseline = decoded(p.policy(Some(OWNER), SELECTOR, reverse));
++        assert_eq!(conflict.status.code(), Some(1), "{conflict:?}");
++        assert!(conflict.stderr.starts_with(
++            b"cases.sum.args.1.value.value.field: conflicting values \"right\" and \"left\":\n"
++        ));
++        let baseline = decoded(p.policy_with(
++            Some(OWNER),
++            SELECTOR,
++            reverse,
++            Some("selection:live-natural"),
++        ));
+         for (owner, field) in [
+             (
+@@ -763,8 +816,21 @@
+             }
+             assert_eq!(
+-                decoded(p.policy(Some(&imported), SELECTOR, reverse)),
++                decoded(p.policy_with(
++                    Some(&imported),
++                    SELECTOR,
++                    reverse,
++                    Some(&format!("selection:{field}-selected"))
++                )),
++                expected
++            );
++            assert_eq!(
++                decoded(p.policy_with(
++                    Some(&owner),
++                    SELECTOR,
++                    reverse,
++                    Some(&format!("selection:{field}-live"))
++                )),
+                 expected
+             );
+-            assert_eq!(decoded(p.policy(Some(&owner), SELECTOR, reverse)), expected);
+         }
+         let empty = source("#InstructionRightField: {field: \"\"}");
+@@ -773,5 +839,10 @@
+             json!({"field":""})
+         );
+-        failed(&p.policy(Some(&empty), SELECTOR, reverse));
++        let empty_full = p.policy_with(Some(&empty), SELECTOR, reverse, Some("selection:empty"));
++        failed(&empty_full);
++        assert_eq!(empty_full.status.code(), Some(1));
++        assert!(empty_full.stderr.starts_with(
++            b"#InstructionLowering.cases.binaryRuntime: 9 errors in empty disjunction:\n"
++        ));
+         let long = "x".repeat(129);
+         let provider = source(&format!("#InstructionRightField: {{field: \"{long}\"}}"));
+@@ -780,5 +851,6 @@
+             json!({"field":long})
+         );
+-        let policy = decoded(p.policy(Some(&provider), SELECTOR, reverse));
++        let policy =
++            decoded(p.policy_with(Some(&provider), SELECTOR, reverse, Some("selection:long")));
+         for site in SITES {
+             assert_eq!(policy.pointer(site).expect("typed-boundary input"), &long);
