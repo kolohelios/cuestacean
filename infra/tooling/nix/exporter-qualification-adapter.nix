@@ -56,6 +56,12 @@ let
       ${oracle} ${../instruction-closedness-probe.py} \
       ${../binary-typed-cargo-adapter.py} ${../pratt-cargo-adapter.py} "$@"
   '';
+  originalRuntime = bootstrapRoot + "/spec-export/tests/instruction_binary_runtime.rs";
+  runtimeBackfill = pkgs.writeShellScript "instruction-runtime-backfill-cargo-adapter" ''
+    exec ${python} -I -B ${../instruction-runtime-backfill-cargo-adapter.py} \
+      ${oracle} ${../instruction-closedness-probe.py} \
+      ${../binary-typed-cargo-adapter.py} ${../pratt-cargo-adapter.py} "$@"
+  '';
   candidate = priorProfile.candidate.overrideAttrs (previous: {
     pname = "cuestacean-exporter-qualification-adapter-candidate";
     CUESTACEAN_CURSOR_PHASES_CARGO_ADAPTER = "${cursor}";
@@ -66,6 +72,7 @@ let
     CUESTACEAN_RIGHT_OPERAND_LEGACY_CARGO_ADAPTER = "${operandMatrix}";
     CUESTACEAN_GROUP_BACKFILL_CARGO_ADAPTER = "${groupBackfill}";
     CUESTACEAN_GROUP_LEGACY_CARGO_ADAPTER = "${groupMatrix}";
+    CUESTACEAN_RUNTIME_BACKFILL_CARGO_ADAPTER = "${runtimeBackfill}";
     postPatch = previous.postPatch + ''
       sha256sum --check --strict <<'HASHES'
       b601fe075149b749e4fd5312bd25355e67df259e21b5c2e8e7b2c60e50ffec46  tests/instruction_module_controls.rs
@@ -104,6 +111,11 @@ let
       patch --batch --forward --fuzz=0 -p1 < ${../exporter-v018-group-legacy-cargo.patch}
       sha256sum --check --strict <<'HASHES'
       d901f73c91d4ae439564974cbfb2d489e269e40a5572a73163e3bf6f55061e36  tests/instruction_operand_cases.rs
+      5c8821780159b3bb529678bc677fcc509ed5a6b790fdbd78f09ac6d89033dc26  tests/instruction_binary_runtime.rs
+      HASHES
+      patch --batch --forward --fuzz=0 -p1 < ${../exporter-v018-runtime-backfill-cargo.patch}
+      sha256sum --check --strict <<'HASHES'
+      de6d12395b7ddb254e09a505886183488731a3b1840afe7a344382894c513135  tests/instruction_binary_runtime.rs
       HASHES
     '';
     checkPhase = ''
@@ -126,6 +138,9 @@ let
         .. ${originalGroup} ${groupBackfill} ${groupMatrix} ${oracle} ${pkgs.cue}/bin/cue \
         ${../instruction-group-backfill-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
         ${../replay-instruction-group-backfill.py} ${../replay-instruction-selected-owners.py}
+      ${python} -I -B ${../test-instruction-runtime-backfill-adapter.py} \
+        .. ${originalRuntime} ${runtimeBackfill} ${oracle} ${pkgs.cue}/bin/cue \
+        ${../instruction-runtime-backfill-cargo-adapter.py} ${../binary-typed-cargo-adapter.py}
     ''
     + previous.checkPhase;
   });
@@ -159,6 +174,9 @@ pkgs.runCommand "cuestacean-exporter-qualification-adapter" { passthru = { inher
         "tests/instruction_operand_cases.rs": {
             "real_backfills_dependency_modes_actual_shell_fail_stop_and_recovery": "87:5",
             "nine_sites_both_priorities_orders_complete_old_policies_and_selected_conflicts": "87:5",
+        },
+        "tests/instruction_binary_runtime.rs": {
+            "true_backfills_explicit_dependency_modes_and_actual_shell_fail_stop_recovery": "73:5",
         },
     }
     for profile, expected in original["candidate"].items():

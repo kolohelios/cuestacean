@@ -1,0 +1,290 @@
+--- a/tests/instruction_binary_runtime.rs
++++ b/tests/instruction_binary_runtime.rs
+@@ -229,5 +229,5 @@
+         mode: Mode,
+     ) -> Output {
+-        self.full_scoped(bridge, owners, core, context, reverse, (mode, false))
++        self.full_scoped(bridge, owners, core, context, reverse, (mode, false, None))
+     }
+     fn full_scoped(
+@@ -238,7 +238,8 @@
+         context: &str,
+         reverse: bool,
+-        selection: (Mode, bool),
++        selection: (Mode, bool, Option<&str>),
+     ) -> Output {
+-        let (mode, live) = selection;
++        let (mode, live, role) = selection;
++        assert!(!live || role.is_none());
+         let [right, r, group, binary, runtime] = owners;
+         let stages = [
+@@ -340,5 +341,12 @@
+         inputs.push(("context.cue", context));
+         self.exports.set(self.exports.get() + 1);
+-        if live {
++        if let Some(role) = role {
++            self.run(
++                Path::new(env!("CUESTACEAN_RUNTIME_BACKFILL_CARGO_ADAPTER")),
++                &[self.cue.to_str().expect("pinned candidate"), role, "export"],
++                &inputs,
++                reverse,
++            )
++        } else if live {
+             self.run(
+                 Path::new(env!("CUESTACEAN_LIVE_EFFECTS_CARGO_ADAPTER")),
+@@ -365,4 +373,14 @@
+         )
+     }
++    fn backfill_policy(&self, runtime: &str, context: &str, reverse: bool, role: &str) -> Output {
++        self.full_scoped(
++            BRIDGE,
++            self.owners(Some(runtime)),
++            Some(CORE),
++            context,
++            reverse,
++            (Mode::Accepted, false, Some(role)),
++        )
++    }
+     fn live_policy(&self, runtime: Option<&str>, context: &str, reverse: bool) -> Output {
+         self.full_scoped(
+@@ -372,5 +390,5 @@
+             context,
+             reverse,
+-            (Mode::Accepted, true),
++            (Mode::Accepted, true, None),
+         )
+     }
+@@ -599,5 +617,5 @@
+                 SELECTOR,
+                 reverse,
+-                (Mode::Accepted, true)
++                (Mode::Accepted, true, None)
+             )),
+             full
+@@ -831,5 +849,5 @@
+     let p = Probe::new();
+     let want = expected("left", "right", "");
+-    let baseline = decoded(p.policy(Some(RUNTIME), SELECTOR, false));
++    let baseline = decoded(p.backfill_policy(RUNTIME, SELECTOR, false, "natural"));
+     let mut missing = want.clone();
+     remove(&mut missing, "/op");
+@@ -838,10 +856,13 @@
+         format!("package bootstrap\n#InstructionLowering & {{cases:{{binaryRuntime:{want}}}}}\n");
+     for reverse in [false, true] {
+-        for (owner, ctx) in [(Some(missing.as_str()), SELECTOR), (None, whole.as_str())] {
++        for (owner, ctx, role) in [
++            (Some(missing.as_str()), SELECTOR, "runtime-op-bypass"),
++            (None, whole.as_str(), "absent-runtime-bypass"),
++        ] {
+             let before = p.exports.get();
+             failed(&p.policy(owner, ctx, reverse));
+             assert_eq!(p.exports.get(), before);
+             assert_eq!(
+-                decoded(p.full(
++                decoded(p.full_scoped(
+                     BRIDGE,
+                     p.owners(owner),
+@@ -849,5 +870,5 @@
+                     ctx,
+                     reverse,
+-                    Mode::MissingRuntime
++                    (Mode::MissingRuntime, false, Some(role))
+                 )),
+                 baseline,
+@@ -873,9 +894,29 @@
+             owners[index] = None;
+             if index == 1 {
+-                let field_only = p.full(BRIDGE, owners, Some(CORE), &all, reverse, mode);
++                let field_only = p.full_scoped(
++                    BRIDGE,
++                    owners,
++                    Some(CORE),
++                    &all,
++                    reverse,
++                    (mode, false, Some("missing-r-field-only")),
++                );
+                 failed(&field_only);
+-                assert!(String::from_utf8_lossy(&field_only.stderr).contains("incomplete value"));
++                assert_eq!(field_only.status.code(), Some(1));
++                assert!(field_only.stderr.starts_with(b"cases.binaryRuntime.parts.4.op: incomplete value \"ok\" | \"group\" | \"try\":\n"));
+             }
+-            let full = decoded(p.full(BRIDGE, owners, Some(CORE), ctx, reverse, mode));
++            let role = if index == 0 {
++                "MissingRight-bypass"
++            } else {
++                "MissingR-bypass"
++            };
++            let full = decoded(p.full_scoped(
++                BRIDGE,
++                owners,
++                Some(CORE),
++                ctx,
++                reverse,
++                (mode, false, Some(role)),
++            ));
+             for path in SITES {
+                 let operand = path
+@@ -904,5 +945,5 @@
+         owners[2] = None;
+         assert_eq!(
+-            decoded(p.full(
++            decoded(p.full_scoped(
+                 BRIDGE,
+                 owners,
+@@ -910,5 +951,5 @@
+                 &ctx,
+                 reverse,
+-                Mode::MissingGroup
++                (Mode::MissingGroup, false, Some("MissingGroup-bypass"))
+             )),
+             baseline
+@@ -922,5 +963,5 @@
+         owners[3] = None;
+         assert_eq!(
+-            decoded(p.full(
++            decoded(p.full_scoped(
+                 BRIDGE,
+                 owners,
+@@ -928,5 +969,5 @@
+                 &binary,
+                 reverse,
+-                Mode::MissingBinary
++                (Mode::MissingBinary, false, Some("MissingBinary-bypass"))
+             )),
+             baseline
+@@ -939,5 +980,8 @@
+         assert_ne!(bad_core, CORE, "actual missing Core opcode fixture");
+         let before = p.exports.get();
+-        let raw_missing = p.full(
++        // The reviewed ordinary suite still requires the incomplete result
++        // from its own full bypass. On the fixed staged candidate this exact
++        // bypass fills the opcode, while the ordinary Core gate below refuses.
++        let filled = decoded(p.full_scoped(
+             BRIDGE,
+             p.owners(Some(RUNTIME)),
+@@ -945,8 +989,8 @@
+             SELECTOR,
+             reverse,
+-            Mode::MissingCore,
+-        );
+-        failed(&raw_missing);
+-        assert!(String::from_utf8_lossy(&raw_missing.stderr).contains("incomplete value"));
++            (Mode::MissingCore, false, Some("missing-core-bypass")),
++        ));
++        assert_eq!(filled["cases"]["text"]["op"], "call");
++        assert_eq!(filled, baseline);
+         assert_eq!(
+             p.exports.get(),
+@@ -955,5 +999,5 @@
+         );
+         assert_eq!(
+-            decoded(p.full(
++            decoded(p.full_scoped(
+                 BRIDGE,
+                 p.owners(Some(RUNTIME)),
+@@ -961,5 +1005,5 @@
+                 SELECTOR,
+                 reverse,
+-                Mode::MissingCore
++                (Mode::MissingCore, false, Some("restored-core-bypass"))
+             )),
+             baseline
+@@ -994,9 +1038,17 @@
+             "type-only helper gives no opcode answer"
+         );
+-        failed(&p.policy(Some(&owner), SELECTOR, reverse));
++        let wrong = p.backfill_policy(&owner, SELECTOR, reverse, "unknown-runtime");
++        failed(&wrong);
++        assert_eq!(wrong.status.code(), Some(1));
++        let diagnostic = std::str::from_utf8(&wrong.stderr).expect("Runtime diagnostic");
++        assert_eq!(
++            diagnostic.lines().next(),
++            Some("#InstructionLowering.cases.binaryRuntime: 10 errors in empty disjunction:")
++        );
++        assert!(diagnostic.lines().any(|line| line == r#"cases.binaryRuntime.op: conflicting values "concat" and "unknownRuntimeOpcode":"#));
+         let mut long = want.clone();
+         long["parts"][4] = wrapped(&"x".repeat(129));
+         assert!(
+-            p.policy(Some(&placed(&long)), SELECTOR, reverse)
++            p.backfill_policy(&placed(&long), SELECTOR, reverse, "long-runtime")
+                 .status
+                 .success(),
+@@ -1004,5 +1056,6 @@
+         );
+     }
+-    decoded(p.policy(Some(RUNTIME), &whole, false));
++    let prepared = p.backfill_policy(RUNTIME, &whole, false, "shell-prepare");
++    assert_eq!(prepared.status.code(), Some(0), "{prepared:?}");
+     fs::write(p.dir.join("runtime.cue"), &missing).expect("incomplete runtime fixture");
+     let script = format!(
+@@ -1029,5 +1082,5 @@
+         cue = p.cue.display()
+     );
+-    fs::write(p.dir.join("consume.sh"), script).expect("actual pipeline");
++    fs::write(p.dir.join("consume.sh"), &script).expect("actual pipeline");
+     for fixture in [missing, placed(&json!({}))] {
+         fs::write(p.dir.join("runtime.cue"), fixture).expect("missing opcode or WHOLE helper");
+@@ -1038,13 +1091,58 @@
+                 Some(if mode == "normal" { 1 } else { 17 })
+             );
+-            assert!(out.stdout.is_empty() && !out.stderr.is_empty());
++            assert!(out.stdout.is_empty());
++            assert!(
++                out.stderr
++                    .starts_with(b"#InstructionBinaryRuntime.op: incomplete value string:\n")
++            );
+             assert!(!p.dir.join("full-export-started").exists());
+         }
+     }
+     fs::write(p.dir.join("runtime.cue"), RUNTIME).expect("valid recovery source");
+-    assert_eq!(
+-        decoded(p.run(&p.shell, &["consume.sh", "normal"], &[], false)),
+-        baseline
++    let marker = p.dir.join("full-export-started");
++    let raw = p.run(&p.shell, &["consume.sh", "normal"], &[], false);
++    failed(&raw);
++    assert_eq!(raw.status.code(), Some(1));
++    assert!(
++        raw.stderr
++            .starts_with(b"#InstructionLowering.aliases.length: field not allowed:\n")
++    );
++    assert!(marker.is_file());
++    fs::remove_file(&marker).expect("retire raw shell marker");
++
++    let operands = "schema.cue bridge.cue right.cue r.cue group.cue binary.cue runtime.cue core.cue unary.cue module.cue text.cue first.cue step.cue context.cue";
++    let paths: Vec<_> = operands
++        .split_ascii_whitespace()
++        .map(|name| p.dir.join(name))
++        .collect();
++    let mut args = vec![
++        p.cue.to_str().expect("pinned candidate"),
++        "shell-restored",
++        "prepare-shell",
++    ];
++    args.extend(
++        paths
++            .iter()
++            .map(|path| path.to_str().expect("owned source path")),
++    );
++    let stage = p.run(
++        Path::new(env!("CUESTACEAN_RUNTIME_BACKFILL_CARGO_ADAPTER")),
++        &args,
++        &[],
++        false,
+     );
+-    assert!(p.dir.join("full-export-started").is_file());
++    assert_eq!(stage.status.code(), Some(0), "{stage:?}");
++    assert!(!stage.stdout.is_empty() && stage.stderr.is_empty());
++    let name = "instruction-verifier-meet.cue";
++    let bridge = p.dir.join(name);
++    assert!(!bridge.exists());
++    fs::write(bridge, stage.stdout).expect("checked full shell bridge");
++    let old = format!("export {operands}");
++    assert_eq!(script.matches(&old).count(), 1);
++    let separate = script.replacen(&old, &old.replacen("bridge.cue", name, 1), 1);
++    fs::write(p.dir.join("consume-staged.sh"), separate).expect("separate repaired shell");
++    let recovered = p.run(&p.shell, &["consume-staged.sh", "normal"], &[], false);
++    assert!(marker.is_file());
++    assert_eq!(recovered.stdout, prepared.stdout);
++    assert_eq!(decoded(recovered), baseline);
+ }

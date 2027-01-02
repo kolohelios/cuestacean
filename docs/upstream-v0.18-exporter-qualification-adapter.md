@@ -152,6 +152,24 @@ sum disjunction heading and the exact RHS leaf. The extra-case admission
 controls still run separately; no conclusion about arbitrary historical
 admission follows from these exact positive tuples.
 
+## Runtime: explicit dependency modes and raw shell recovery
+
+The [Runtime backfill report](upstream-v0.18-runtime-backfill.md) reproduced
+all exact direct and shell receipts. The checked missing Core gate still
+refuses on both pins. The separate explicit Core-only bypass is pin-specific:
+reviewed rejects the incomplete case, whereas staged candidate fills `call`
+and must emit the complete canonical policy. The reviewed assertion remains
+in the unchanged required tests. The other dependency modes retain their
+individual gates, and field-only missing R and the wrong Runtime opcode
+keep their exact full refusal evidence. A 129-byte Go acceptance result
+is not a compiler result.
+
+Both raw shell omissions retain their original status, diagnostic, empty
+stdout and missing marker. The restored raw candidate still refuses after
+marking full export. A distinct real repaired shell with only the last
+bridge changed reproduces the checked whole value and retains the original
+gates and shell operand order.
+
 ## Exit criteria
 
 Qualification requires fresh full Cargo suites in debug and release under
