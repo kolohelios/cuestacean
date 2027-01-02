@@ -1448,6 +1448,7 @@
                 candidateCue = cue-v018-candidate;
                 priorProfile = cue-v018-candidate-exporter-cursor-selection-adapter;
                 bootstrapRoot = ../../bootstrap;
+                reviewedLane = cue-v018-candidate-exporter-raw-census.reviewed;
               };
           cue-v018-candidate-exporter-semantic-drift = import ./nix/exporter-semantic-drift.nix {
             inherit pkgs;
