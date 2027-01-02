@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 def main():
-    root, original, adapter, candidate, reviewed, code, locks = map(Path, sys.argv[1:])
+    root, original, adapter, matrix, candidate, reviewed, code, locks, history = map(Path, sys.argv[1:])
     lib, tools = (runpy.run_path(str(p)) for p in (code, locks))
     text = original.read_text(encoding="utf-8")
     sources = {key: (root / name).read_bytes() for key, name in re.findall(r'const (\w+): &str = include_str!\("../../([^\"]+)"\);', text)}
@@ -69,7 +69,25 @@ def main():
                 pass
             else:
                 raise AssertionError("accepted wrong Runtime phase")
-    print("Runtime backfill: exact dependency tuple, staged Core fill and refusal guards passed")
+        (wd / "core.cue").write_bytes(sources["CORE"])
+        natural = checked(matrix, candidate, "live-natural", "export", *full)
+        assert tools["digest"](lib["compact"](json.loads(natural))) == tools["CANONICAL"]
+        selected = checked(candidate, "export", "-e", "#InstructionBinaryRuntime", "schema.cue", "bridge.cue",
+                           "right.cue", "r.cue", "group.cue", "binary.cue", "runtime.cue")
+        (wd / "runtime.cue").write_bytes(b"package bootstrap\n#InstructionBinaryRuntime: " + lib["compact"](json.loads(selected)) + b"\n")
+        inventory = text.split("const SITES:", 1)[1].split("fn wrapped", 1)[0]
+        sites = tuple(tuple(path.split("/")[1:]) for path in re.findall(r'"(/cases/[^\"\n]+)"', inventory))
+        recipe = runpy.run_path(str(history))
+        (wd / "context.cue").write_bytes(recipe["context"](1, "left", sites))
+        forced = run(matrix, candidate, "selected-forced", "export", *full[::-1])
+        assert forced.returncode == 1 and not forced.stdout, forced
+        assert forced.stderr.splitlines()[0] == b"cases.binaryRuntime: 2 errors in empty disjunction:"
+        assert b'cases.binaryRuntime.parts.4.value.value.field: conflicting values "right" and "left":' in forced.stderr.splitlines()
+        for role, args in (("selected-natural", full), ("current:right:mask-3-left", full),
+                           ("selected-forced", [*full, wd / "extra.cue"])):
+            refused = run(matrix, candidate, role, "export", *args)
+            assert refused.returncode == 125 and not refused.stdout, refused
+    print("Runtime backfill and matrix: exact dependency tuple, staged Core fill and refusal guards passed")
 
 
 if __name__ == "__main__":

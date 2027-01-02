@@ -170,6 +170,23 @@ marking full export. A distinct real repaired shell with only the last
 bridge changed reproduces the checked whole value and retains the original
 gates and shell operand order.
 
+## Runtime: inline matrix and selected conflict
+
+The [Runtime legacy matrix](upstream-v0.18-runtime-legacy.md) and
+[selected Runtime report](upstream-v0.18-runtime-selection.md) reproduced
+byte for byte. The original test runs 320 full matrix calls and six selected
+or live controls per pin. It keeps the intentionally repeated zero-mask
+labels, both priorities and every cursor state. Its inline bridge retains
+live Group/R/Right and inlines Runtime and Module. The adapter checks all
+nine complete wrappers, both cursor objects and the remaining policy before
+returning actual stdout. It admits no extra-field controls.
+
+The selected Runtime operand still comes from the original Go isolated
+export. Its forced composition must refuse with the exact leaf conflict
+under the candidate enclosing disjunction. The distinct reviewed historical
+extra-case refusal and the changed admission under Group forwarding remain
+separate observations, not equivalents established by the positive matrix.
+
 ## Exit criteria
 
 Qualification requires fresh full Cargo suites in debug and release under
