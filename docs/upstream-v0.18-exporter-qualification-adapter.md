@@ -118,6 +118,24 @@ conflict retains the exact `right`/`left` sum RHS leaf, with the candidate's
 raw alias refusal does not satisfy that check. No historical extra-case
 admission probe is adapted.
 
+## Group: explicit bypasses and separate shell recovery
+
+The [Group backfill report](upstream-v0.18-group-backfill.md) reproduced byte
+for byte. The original opcode-only and whole Group bypasses retain Right/R
+and the other original gates. The missing Right and R bypasses are distinct;
+the missing-R arm retains the Right check. Each successful call requires the
+independent complete value. The wrong opcode still passes the isolated shape
+and then refuses with the separate full heading and `cases.sum.op` witness.
+Ordinary missing-provider calls stop before full export.
+
+The nine original shell omissions keep their exact first-gate diagnostics,
+statuses 1/17/17, no stdout and no full marker. The original restored shell
+still reaches the marker, then refuses at alias closedness. A separate real
+shell preserving all gates changes only the final bridge operand and must
+produce the checked canonical bytes. No raw refusal counts as successful
+recovery. The shell's final Module-before-Text order is not the direct
+preparation order.
+
 ## Exit criteria
 
 Qualification requires fresh full Cargo suites in debug and release under
