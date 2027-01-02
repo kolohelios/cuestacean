@@ -83,6 +83,23 @@ This change neither adapts the separate historical extra-field admission
 controls nor claims that closing both finite maps preserves extra-case
 admission. Other historical families are separate contracts.
 
+## Right Operand: backfills and shell fail-stop
+
+Both the [dependency-mode](upstream-v0.18-r-backfill.md) and
+[phase and shell](upstream-v0.18-r-phases.md) reports reproduced byte for byte.
+The two exact bypasses keep their different Right/R dependencies and checked
+Core, Binary and Module gates. Binary is prepared once by the original Go
+export, compact reserialization and import. The complete all-left policy
+must match both bypasses, not merely one filled leaf.
+
+The full unknown-opcode and empty-field negatives require the enclosing
+Runtime disjunction and empty stdout. The 129-byte Go acceptance check
+retains all nine wrappers and the unaffected policy; the isolated type and
+shape negatives remain raw. Only the two full preparations for the actual
+shell are staged. The original missing/empty shell calls still exit 1/17/17
+and never reach the marker. The restored raw shell is a replay-only control,
+not an added Cargo route. Historical Right Operand remains separate.
+
 ## Exit criteria
 
 Qualification requires fresh full Cargo suites in debug and release under

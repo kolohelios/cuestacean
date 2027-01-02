@@ -1,0 +1,163 @@
+--- a/tests/instruction_right_operand.rs
++++ b/tests/instruction_right_operand.rs
+@@ -75,6 +75,8 @@
+     Current,
+     NativeEffect(&'static str),
++    Phase(&'static str),
+     MissingRight,
+     MissingOperand,
++    BackfillMissingOperand,
+     Legacy,
+ }
+@@ -211,5 +213,8 @@
+     ) -> Output {
+         // Missing R bypasses only R/Group; its SAME Right must still be complete.
+-        if matches!(mode, SourceMode::MissingOperand) {
++        if matches!(
++            mode,
++            SourceMode::MissingOperand | SourceMode::BackfillMissingOperand
++        ) {
+             let gate = self.run(
+                 &self.cue,
+@@ -245,5 +250,8 @@
+         );
+         assert!(binary.status.success(), "isolated Binary setup");
+-        if matches!(mode, SourceMode::Current | SourceMode::NativeEffect(_)) {
++        if matches!(
++            mode,
++            SourceMode::Current | SourceMode::NativeEffect(_) | SourceMode::Phase(_)
++        ) {
+             let gate = self.run(
+                 &self.cue,
+@@ -308,7 +316,24 @@
+         }
+         inputs.push(("context.cue", context));
+-        if let SourceMode::NativeEffect(role) = mode {
++        let adapter = match mode {
++            SourceMode::NativeEffect(role) => {
++                Some((env!("CUESTACEAN_NATIVE_OWNER_CARGO_ADAPTER"), role))
++            }
++            SourceMode::Phase(role) => {
++                Some((env!("CUESTACEAN_RIGHT_OPERAND_PHASES_CARGO_ADAPTER"), role))
++            }
++            SourceMode::MissingRight => Some((
++                env!("CUESTACEAN_RIGHT_OPERAND_PHASES_CARGO_ADAPTER"),
++                "bypass-missing-Right",
++            )),
++            SourceMode::BackfillMissingOperand => Some((
++                env!("CUESTACEAN_RIGHT_OPERAND_PHASES_CARGO_ADAPTER"),
++                "bypass-missing-R",
++            )),
++            _ => None,
++        };
++        if let Some((program, role)) = adapter {
+             self.run(
+-                Path::new(env!("CUESTACEAN_NATIVE_OWNER_CARGO_ADAPTER")),
++                Path::new(program),
+                 &[
+                     self.cue.to_str().expect("pinned candidate path"),
+@@ -670,4 +695,12 @@
+     p.prepare_policy();
+     let all = context(511, "left", true);
++    let enclosing = b"#InstructionLowering.cases.binaryRuntime: 9 errors in empty disjunction:\n";
++    let exact_full_refusal = |out: Output| {
++        assert_eq!(out.status.code(), Some(1), "{out:?}");
++        assert!(
++            out.stdout.is_empty() && out.stderr.starts_with(enclosing),
++            "{out:?}"
++        );
++    };
+     for reverse in [false, true] {
+         // Full Go really backfills the ENTIRE absent body from complete use contexts.
+@@ -679,5 +712,5 @@
+             &all,
+             reverse,
+-            SourceMode::MissingOperand,
++            SourceMode::BackfillMissingOperand,
+         ));
+         assert_eq!(
+@@ -746,9 +779,17 @@
+                 } else if pointer != "/value/value/field" {
+                     assert!(isolated.status.success(), "helper supplies types only");
+-                    assert!(
+-                        !p.policy(RIGHT, Some(&operand), SELECTOR, reverse)
+-                            .status
+-                            .success()
+-                    );
++                    let role = match pointer {
++                        "/op" => "unknown-op",
++                        "/value/op" => "unknown-value.op",
++                        "/value/value/op" => "unknown-value.value.op",
++                        _ => unreachable!("exact opcode slot"),
++                    };
++                    exact_full_refusal(p.policy_with(
++                        RIGHT,
++                        Some(&operand),
++                        SELECTOR,
++                        reverse,
++                        SourceMode::Phase(role),
++                    ));
+                 }
+             }
+@@ -772,7 +813,13 @@
+         let operand = source(&format!("{HELPER}:{tree}"));
+         assert!(
+-            p.policy(RIGHT, Some(&operand), SELECTOR, reverse)
+-                .status
+-                .success(),
++            p.policy_with(
++                RIGHT,
++                Some(&operand),
++                SELECTOR,
++                reverse,
++                SourceMode::Phase("long-field")
++            )
++            .status
++            .success(),
+             "Go accepted typed-limit input"
+         );
+@@ -784,9 +831,11 @@
+                 .success()
+         );
+-        assert!(
+-            !p.policy(RIGHT, Some(&operand), SELECTOR, reverse)
+-                .status
+-                .success()
+-        );
++        exact_full_refusal(p.policy_with(
++            RIGHT,
++            Some(&operand),
++            SELECTOR,
++            reverse,
++            SourceMode::Phase("empty-field"),
++        ));
+     }
+     // Normal/if/|| shell callers cannot exploit set-e suppression or full backfill.
+@@ -816,5 +865,11 @@
+     fs::write(p.dir.join("consume.sh"), script).expect("actual fail-stop pipeline");
+     for operand in ["", "operand.cue"] {
+-        decoded(p.policy(RIGHT, Some(OWNER), &all, false));
++        decoded(p.policy_with(
++            RIGHT,
++            Some(OWNER),
++            &all,
++            false,
++            SourceMode::Phase("shell-prepare"),
++        ));
+         fs::write(
+             p.dir.join("operand.cue"),
+@@ -824,5 +879,13 @@
+         for mode in ["normal", "conditional", "disjunction"] {
+             let out = p.run(&p.shell, &["consume.sh", mode, operand], &[], false);
+-            assert!(!out.status.success() && out.stdout.is_empty() && !out.stderr.is_empty());
++            assert_eq!(
++                out.status.code(),
++                Some(if mode == "normal" { 1 } else { 17 })
++            );
++            assert!(out.stdout.is_empty());
++            assert!(
++                out.stderr
++                    .starts_with(b"#InstructionRightOperand.op: incomplete value string:\n")
++            );
+             assert!(!p.dir.join("full-export-started").exists());
+         }
