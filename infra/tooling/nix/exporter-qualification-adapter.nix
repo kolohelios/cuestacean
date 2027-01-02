@@ -1,0 +1,70 @@
+# Cumulative opt-in qualification; the required exporter suite stays raw.
+{
+  pkgs,
+  priorProfile,
+  candidateCue,
+}:
+let
+  oracle = "${candidateCue}/bin/cue";
+  python = "${pkgs.python3}/bin/python3";
+  cursor = pkgs.writeShellScript "instruction-cursor-phases-cargo-adapter" ''
+    exec ${python} -I -B ${../instruction-cursor-phases-cargo-adapter.py} \
+      ${oracle} ${../instruction-closedness-probe.py} \
+      ${../binary-typed-cargo-adapter.py} ${../pratt-cargo-adapter.py} \
+      ${../instruction-module-text-cargo-adapter.py} "$@"
+  '';
+  candidate = priorProfile.candidate.overrideAttrs (previous: {
+    pname = "cuestacean-exporter-qualification-adapter-candidate";
+    CUESTACEAN_CURSOR_PHASES_CARGO_ADAPTER = "${cursor}";
+    postPatch = previous.postPatch + ''
+      sha256sum --check --strict <<'HASHES'
+      b601fe075149b749e4fd5312bd25355e67df259e21b5c2e8e7b2c60e50ffec46  tests/instruction_module_controls.rs
+      HASHES
+      patch --batch --forward --fuzz=0 -p1 < ${../exporter-v018-cursor-phases-cargo.patch}
+      sha256sum --check --strict <<'HASHES'
+      32f05f2b6663f2d1a3eeea7a70e56f7b52cad8bfdc6170ec1835cb0844596035  tests/instruction_module_controls.rs
+      HASHES
+    '';
+    checkPhase = ''
+      ${python} -I -B ${../test-instruction-cursor-phases-adapter.py} .. ${cursor} \
+        ${oracle} ${pkgs.cue}/bin/cue ${../instruction-cursor-phases-cargo-adapter.py} \
+        ${../binary-typed-cargo-adapter.py}
+    ''
+    + previous.checkPhase;
+  });
+in
+pkgs.runCommand "cuestacean-exporter-qualification-adapter" { passthru = { inherit candidate; }; }
+  ''
+    ${python} -I -B - ${../reconcile-exporter-census.py} \
+      ${priorProfile}/census.json ${candidate}/lane.json "$out" <<'PY'
+    import json
+    import runpy
+    import sys
+    from pathlib import Path
+
+    parser, baseline, overlay, out = map(Path, sys.argv[1:])
+    original = json.loads(baseline.read_bytes())
+    updated = json.loads(overlay.read_bytes())
+    result = runpy.run_path(str(parser))["reconcile"](original["reviewed"], updated)
+    cleared = {
+        "tests/instruction_module_controls.rs": {
+            "both_helpers_and_op_slots_are_required_and_schema_negatives_publish_no_json": "570:13",
+        },
+    }
+    for profile, expected in original["candidate"].items():
+        for target, tests in cleared.items():
+            for test, site in tests.items():
+                if expected["targets"][target][test] != "FAILED" or expected["panicSites"][target][test] != f"{target}:{site}":
+                    raise SystemExit(f"{profile}: prior census drift for {target}/{test}")
+                expected["targets"][target][test] = "ok"
+                del expected["panicSites"][target][test]
+            if not expected["panicSites"][target]:
+                del expected["panicSites"][target]
+        expected["exit"] = 101 if expected["panicSites"] else 0
+        if updated[profile] != expected:
+            raise SystemExit(f"{profile}: unexpected inventory, outcome, or assertion site")
+    out.mkdir()
+    (out / "census.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print("The candidate census clears exactly the listed qualification keys")
+    PY
+  ''

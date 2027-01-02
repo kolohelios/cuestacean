@@ -1441,6 +1441,13 @@
                 candidateCue = cue-v018-candidate;
                 priorProfile = cue-v018-candidate-exporter-module-shape-adapter;
               };
+          cue-v018-candidate-exporter-qualification-adapter =
+            import ./nix/exporter-qualification-adapter.nix
+              {
+                inherit pkgs;
+                candidateCue = cue-v018-candidate;
+                priorProfile = cue-v018-candidate-exporter-cursor-selection-adapter;
+              };
           cue-v018-candidate-exporter-semantic-drift = import ./nix/exporter-semantic-drift.nix {
             inherit pkgs;
             candidateCue = cue-v018-candidate;
