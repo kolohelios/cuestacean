@@ -50,6 +50,24 @@ isolated export still refuses. Integer and extra-field checks retain their
 exact candidate headings and empty stdout. Other historical selectors,
 admission probes and Right Field tests are outside this change.
 
+## Right Field: live, selected and typed input phases
+
+The [selection replay](upstream-v0.18-right-field-selection.md) reproduced
+byte for byte. The overlay retains the 20 audited full routes and the two
+live-natural baseline repeats in Rust. The fixed candidate receives the
+actual selected native API imports or original live inputs; fresh Binary
+stdout is still imported directly. All 10 gates run before each staged call.
+The successful routes keep all nine whole wrapper checks and the independent
+remainder of the policy, including the live left-twice sum, default and
+source-mutated fields, and 129-byte Go acceptance.
+
+For the selected left-twice refusal alone, the adapter selects the exact
+local sum-list projection directly, retaining both live arguments and
+requiring the exact leaf heading. Ordinary staged list closedness is not
+that witness and is not retried. The empty field still passes isolated
+export and refuses at the full Runtime disjunction with no stdout. Neither
+Go input probe replaces the Nix-owned typed compiler checks.
+
 ## Exit criteria
 
 Qualification requires fresh full Cargo suites in debug and release under

@@ -21,10 +21,17 @@ let
       ${../replay-instruction-right-field-backfill.py} "$@"
   '';
   originalRightField = bootstrapRoot + "/spec-export/tests/instruction_right_field.rs";
+  rightSelection = pkgs.writeShellScript "instruction-right-field-selection-cargo-adapter" ''
+    exec ${python} -I -B ${../instruction-right-field-selection-cargo-adapter.py} \
+      ${oracle} ${../instruction-closedness-probe.py} ${originalRightField} \
+      ${../binary-typed-cargo-adapter.py} ${../pratt-cargo-adapter.py} \
+      ${../replay-instruction-right-field-selection.py} "$@"
+  '';
   candidate = priorProfile.candidate.overrideAttrs (previous: {
     pname = "cuestacean-exporter-qualification-adapter-candidate";
     CUESTACEAN_CURSOR_PHASES_CARGO_ADAPTER = "${cursor}";
     CUESTACEAN_RIGHT_FIELD_BACKFILL_CARGO_ADAPTER = "${rightField}";
+    CUESTACEAN_RIGHT_FIELD_SELECTION_CARGO_ADAPTER = "${rightSelection}";
     postPatch = previous.postPatch + ''
       sha256sum --check --strict <<'HASHES'
       b601fe075149b749e4fd5312bd25355e67df259e21b5c2e8e7b2c60e50ffec46  tests/instruction_module_controls.rs
@@ -38,6 +45,10 @@ let
       sha256sum --check --strict <<'HASHES'
       2d0f69b63d86f3912516ddff4bd92bd5621cbdbbeb5329d72d919d50ccbd9d10  tests/instruction_right_field.rs
       HASHES
+      patch --batch --forward --fuzz=0 -p1 < ${../exporter-v018-right-field-selection-cargo.patch}
+      sha256sum --check --strict <<'HASHES'
+      9c3e7964623a8b0ac9b78c25a2e00568283d9cd3e0aae0814ebd3057253a8345  tests/instruction_right_field.rs
+      HASHES
     '';
     checkPhase = ''
       ${python} -I -B ${../test-instruction-cursor-phases-adapter.py} .. ${cursor} \
@@ -47,6 +58,10 @@ let
         .. ${originalRightField} ${rightField} ${oracle} ${pkgs.cue}/bin/cue \
         ${../instruction-right-field-backfill-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
         ${../replay-instruction-right-field-backfill.py}
+      ${python} -I -B ${../test-instruction-right-field-selection-adapter.py} \
+        .. ${originalRightField} ${rightSelection} ${oracle} ${pkgs.cue}/bin/cue \
+        ${../instruction-right-field-selection-cargo-adapter.py} ${../binary-typed-cargo-adapter.py} \
+        ${../replay-instruction-right-field-selection.py}
     ''
     + previous.checkPhase;
   });
@@ -70,6 +85,7 @@ pkgs.runCommand "cuestacean-exporter-qualification-adapter" { passthru = { inher
         },
         "tests/instruction_right_field.rs": {
             "isolated_missing_owner_field_fail_stop_despite_actual_all_left_backfill": "53:5",
+            "raw_gate_discards_selection_selected_data_conflicts_and_go_typed_phase_inputs": "53:5",
         },
     }
     for profile, expected in original["candidate"].items():
