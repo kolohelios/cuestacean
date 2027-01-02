@@ -1,0 +1,98 @@
+--- a/tests/instruction_binary_tables.rs
++++ b/tests/instruction_binary_tables.rs
+@@ -320,4 +320,14 @@
+                 reverse,
+             ),
++            Composition::Backfill => self.run(
++                Path::new(env!("CUESTACEAN_FORWARD_BACKFILL_CARGO_ADAPTER")),
++                &[
++                    self.cue.to_str().expect("pinned candidate path"),
++                    "binary",
++                    "export",
++                ],
++                &operands,
++                reverse,
++            ),
+             Composition::Import(role) => self.run(
+                 Path::new(env!("CUESTACEAN_IMPORT_CONTEXTS_CARGO_ADAPTER")),
+@@ -639,7 +649,15 @@
+         .remove("op");
+     let placed = probe.import(&missing.to_string());
+-    failed(&probe.policy(Some(&placed), POLICY, false));
++    let ordinary = probe.policy(Some(&placed), POLICY, false);
++    failed(&ordinary);
++    assert_eq!(ordinary.status.code(), Some(1));
++    assert!(
++        ordinary
++            .stderr
++            .starts_with(b"#InstructionBinaryTables.select.op: incomplete value string:\n")
++    );
+     assert_eq!(probe.full_exports.get(), 0);
+-    let bypass = decoded(probe.full_unchecked(&placed, POLICY, false, false));
++    let bypass =
++        decoded(probe.full_unchecked_with(&placed, POLICY, false, false, Composition::Backfill));
+     assert_eq!(bypass["cases"]["binaryRuntime"]["parts"][0]["op"], "select");
+     assert_eq!(
+@@ -746,3 +764,4 @@
+     NativeEffect,
+     Import(&'a str),
++    Backfill,
+ }
+--- a/tests/instruction_core_cases.rs
++++ b/tests/instruction_core_cases.rs
+@@ -366,4 +366,14 @@
+         // Reuse SAME default-free body; shape is deliberately NOT composed here.
+         match composition {
++            Composition::Backfill => self.run(
++                Path::new(env!("CUESTACEAN_FORWARD_BACKFILL_CARGO_ADAPTER")),
++                &[
++                    self.cue.to_str().expect("pinned candidate path"),
++                    "core",
++                    "export",
++                ],
++                &inputs,
++                reverse,
++            ),
+             Composition::Import(role) => self.run(
+                 Path::new(env!("CUESTACEAN_IMPORT_CONTEXTS_CARGO_ADAPTER")),
+@@ -691,6 +701,12 @@
+     let missing = missing.to_string();
+     let body = Some(("missing.json", missing.as_str()));
+-    failed(&p.isolated(body, "export", false));
+-    let bypass = decoded(p.full(body, SELECTOR, false, false));
++    let isolated = p.isolated(body, "export", false);
++    failed(&isolated);
++    let missing_heading = b"cases.text.op: incomplete value string:\n";
++    assert_eq!(isolated.status.code(), Some(1));
++    assert!(isolated.stderr.starts_with(missing_heading));
++    let before = p.full_exports.get();
++    let bypass = decoded(p.compose(body, SELECTOR, false, false, Composition::Backfill));
++    assert_eq!(p.full_exports.get(), before + 1);
+     assert_eq!(
+         bypass["cases"]["text"]["op"], "call",
+@@ -698,5 +714,8 @@
+     );
+     let before = p.full_exports.get();
+-    failed(&p.full(body, SELECTOR, false, true));
++    let ordinary = p.full(body, SELECTOR, false, true);
++    failed(&ordinary);
++    assert_eq!(ordinary.status.code(), Some(1));
++    assert!(ordinary.stderr.starts_with(missing_heading));
+     assert_eq!(p.full_exports.get(), before);
+     // Exercise actual shell fail-stop semantics, not set -e assumptions in if/||.
+@@ -725,7 +744,9 @@
+     );
+     fs::write(p.dir.join("consume.sh"), script).expect("verification-only actual pipeline");
+-    for mode in ["normal", "conditional", "disjunction"] {
++    for (mode, status) in [("normal", 1), ("conditional", 17), ("disjunction", 17)] {
+         let out = p.run(&p.shell, &["consume.sh", mode], &[], false);
+         failed(&out);
++        assert_eq!(out.status.code(), Some(status));
++        assert!(out.stderr.starts_with(missing_heading));
+         assert!(!p.dir.join("full-export-started").exists());
+     }
+@@ -774,3 +795,4 @@
+     NativeEffect,
+     Import(&'a str),
++    Backfill,
+ }
