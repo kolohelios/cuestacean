@@ -1,0 +1,170 @@
+--- a/tests/instruction_module.rs
++++ b/tests/instruction_module.rs
+@@ -270,3 +270,3 @@
+     ) -> Output {
+-        assert!(role.is_none() || (op == "export" && gate));
++        assert!(role.is_none() || (op == "export" && gate == (role != Some("shape-bypass"))));
+         if gate && op == "export" {
+@@ -341,4 +341,9 @@
+         if let Some(role) = role {
++            let adapter = if role.starts_with("shape-") {
++                env!("CUESTACEAN_MODULE_SHAPE_CARGO_ADAPTER")
++            } else {
++                env!("CUESTACEAN_MODULE_COHORT_CARGO_ADAPTER")
++            };
+             self.run(
+-                Path::new(env!("CUESTACEAN_MODULE_COHORT_CARGO_ADAPTER")),
++                Path::new(adapter),
+                 &[self.cue.to_str().expect("pinned candidate path"), role, op],
+@@ -351,5 +356,2 @@
+     }
+-    fn raw_policy(&self, owner: &str, sources: &Sources, context: &str, reverse: bool) -> Output {
+-        self.raw_policy_with(owner, sources, context, reverse, None)
+-    }
+     fn raw_policy_with(
+@@ -840,3 +842,4 @@
+     );
+-    let out = p.compose(
++    let before = p.full_exports.get();
++    let out = p.compose_with(
+         [TEXT, FIRST, STEP, &arbitrary],
+@@ -846,3 +849,5 @@
+         true,
++        Some("shape-opcode"),
+     );
++    assert_eq!(p.full_exports.get(), before + 1);
+     assert_eq!(out.status.code(), Some(1));
+@@ -853,11 +858,14 @@
+     let missing = definition(HELPERS[3], &missing.to_string());
+-    go_failure(
+-        &p.module_gate(
+-            [Some(TEXT), Some(FIRST), Some(STEP), Some(&missing)],
+-            "export",
+-            false,
+-        ),
+-        "incomplete value",
++    let ordinary = p.module_gate(
++        [Some(TEXT), Some(FIRST), Some(STEP), Some(&missing)],
++        "export",
++        false,
++    );
++    go_failure(&ordinary, "incomplete value");
++    assert!(
++        ordinary
++            .stderr
++            .starts_with(b"#InstructionModule.module.0.op: incomplete value string:\n")
+     );
+-    let bypass = decoded(p.compose(
++    let bypass = decoded(p.compose_with(
+         [TEXT, FIRST, STEP, &missing],
+@@ -867,2 +875,3 @@
+         false,
++        Some("shape-bypass"),
+     ));
+@@ -908,3 +917,3 @@
+     assert_eq!(
+-        decoded(p.raw_policy(OWNER, &raw_changed, POLICY, false))["module"],
++        decoded(p.raw_policy_with(OWNER, &raw_changed, POLICY, false, Some("shape-live")))["module"],
+         changed_want["module"]
+@@ -912,3 +921,3 @@
+     assert_eq!(
+-        decoded(p.native_policy(&fresh, true))["module"],
++        decoded(p.native_policy_with(&fresh, true, Some("shape-placed")))["module"],
+         changed_want["module"]
+@@ -922,6 +931,7 @@
+     assert_eq!(parsed(&malformed_cohort.module)["module"][1]["op"], false);
+-    go_failure(
+-        &p.native_policy(&malformed_cohort, false),
+-        "conflicting values",
+-    );
++    let before = p.full_exports.get();
++    let refused = p.native_policy(&malformed_cohort, false);
++    go_failure(&refused, "conflicting values");
++    assert!(refused.stderr.starts_with(b"#InstructionModuleFirst.op: conflicting values false and string (mismatched types bool and string):\n"));
++    assert_eq!(p.full_exports.get(), before);
+     // Quad gate's real shell pipeline: EVERY helper fails independently, including
+@@ -945,5 +955,5 @@
+     );
+-    fs::write(p.dir.join("consume.sh"), script).expect("actual quad consumer");
++    fs::write(p.dir.join("consume.sh"), &script).expect("actual quad consumer");
+     for i in 0..4 {
+-        decoded(p.native_policy(&c, false));
++        decoded(p.native_policy_with(&c, false, Some("shape-shell-recovery")));
+         // native_policy uses the SAME complete tuple for gates and composition.
+@@ -959,2 +969,8 @@
+             assert!(out.stdout.is_empty() && !out.stderr.is_empty());
++            let slot = ["footer", "op", "op", "module.0.op"][i];
++            let heading = format!("{}.{slot}: incomplete value string:\n", HELPERS[i]);
++            assert!(
++                out.stderr.starts_with(heading.as_bytes()),
++                "raw shell gate: {out:?}"
++            );
+             assert!(!p.dir.join("full-export-started").exists());
+@@ -962,6 +978,64 @@
+     }
+-    decoded(p.native_policy(&c, false));
+-    let recovered = p.run(&p.shell, &["consume.sh", "normal"], &[], false);
++    let prepared = p.native_policy_with(&c, false, Some("shape-shell-recovery"));
++    assert_eq!(
++        prepared.status.code(),
++        Some(0),
++        "canonical full preparation: {prepared:?}"
++    );
++    let marker = p.dir.join("full-export-started");
++    let raw = p.run(&p.shell, &["consume.sh", "normal"], &[], false);
++    assert_eq!(raw.status.code(), Some(1));
++    assert!(raw.stdout.is_empty());
++    assert!(
++        raw.stderr
++            .starts_with(b"#InstructionLowering.aliases.length: field not allowed:\n")
++    );
++    assert!(marker.is_file());
++    fs::remove_file(&marker).expect("retire raw shell marker before separate recovery");
++
++    // Keep all four raw shell gates and replace only the final bridge in the
++    // distinct repaired control. The adapter checks the actual remaining inputs.
++    let operands = "schema.cue bridge.cue core.cue right.cue r.cue group.cue runtime.cue binary.cue unary.cue text.cue first.cue step.cue module.cue context.cue";
++    let paths: Vec<_> = operands
++        .split_ascii_whitespace()
++        .map(|name| p.dir.join(name))
++        .collect();
++    let mut args = vec![
++        p.cue.to_str().expect("pinned candidate path"),
++        "shape-shell-recovery",
++        "prepare-shell",
++    ];
++    args.extend(
++        paths
++            .iter()
++            .map(|path| path.to_str().expect("owned source path")),
++    );
++    let stage = p.run(
++        Path::new(env!("CUESTACEAN_MODULE_SHAPE_CARGO_ADAPTER")),
++        &args,
++        &[],
++        false,
++    );
++    assert_eq!(
++        stage.status.code(),
++        Some(0),
++        "repaired bridge preparation: {stage:?}"
++    );
++    assert!(!stage.stdout.is_empty() && stage.stderr.is_empty());
++    let staged_name = "instruction-verifier-meet.cue";
++    let stage_path = p.dir.join(staged_name);
++    assert!(!stage_path.exists());
++    fs::write(stage_path, stage.stdout).expect("checked full-export bridge only");
++    let final_export = format!("export {operands}");
++    assert_eq!(script.matches(&final_export).count(), 1);
++    let separate = script.replacen(
++        &final_export,
++        &final_export.replacen("bridge.cue", staged_name, 1),
++        1,
++    );
++    fs::write(p.dir.join("consume-staged.sh"), separate).expect("separate repaired shell control");
++    let recovered = p.run(&p.shell, &["consume-staged.sh", "normal"], &[], false);
++    assert!(marker.is_file());
++    assert_eq!(recovered.stdout, prepared.stdout);
+     assert_eq!(decoded(recovered), bypass);
+-    assert!(p.dir.join("full-export-started").is_file());
+ }
