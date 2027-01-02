@@ -1,0 +1,146 @@
+--- a/tests/instruction_module_controls.rs
++++ b/tests/instruction_module_controls.rs
+@@ -177,4 +177,16 @@
+         op: &str,
+     ) -> Output {
++        self.policy_with(first, step, context, reverse, op, None)
++    }
++    fn policy_with(
++        &self,
++        first: Option<&str>,
++        step: Option<&str>,
++        context: &str,
++        reverse: bool,
++        op: &str,
++        role: Option<&str>,
++    ) -> Output {
++        assert!(role.is_none() || (first.is_some() && step.is_some()));
+         let core_gate = self.run(
+             &self.cue,
+@@ -296,5 +308,14 @@
+         }
+         inputs.push(("context.cue", context)); // Both unresolved raw owners precede context.
+-        self.run(&self.cue, &[op], &inputs, reverse)
++        if let Some(role) = role {
++            self.run(
++                Path::new(env!("CUESTACEAN_CURSOR_SELECTION_CARGO_ADAPTER")),
++                &[self.cue.to_str().expect("pinned candidate path"), role, op],
++                &inputs,
++                reverse,
++            )
++        } else {
++            self.run(&self.cue, &[op], &inputs, reverse)
++        }
+     }
+ }
+@@ -405,10 +426,13 @@
+     let first = probe.import(FIRST_NAME, &export(FIRST, FIRST_ROOT).expect("first DATA"));
+     let step = probe.import(STEP_NAME, &export(STEP, STEP_ROOT).expect("step DATA"));
+-    for (endpoint, advance) in [
++    for (state, (endpoint, advance)) in [
+         ("firstRule", "nextRule"),
+         ("lastRule", "previousRule"),
+         ("lastRule", "nextRule"),
+         ("firstRule", "previousRule"),
+-    ] {
++    ]
++    .into_iter()
++    .enumerate()
++    {
+         let ctx = context(endpoint, advance);
+         // Mutate only preference priority in the raw owners, then construct independently.
+@@ -432,7 +456,16 @@
+         );
+         let mut forward = None;
++        let live_role = format!("cursor-{state}-live");
++        let selected_role = format!("cursor-{state}-selected");
+         for reverse in [false, true] {
+-            let raw = decoded(probe.policy(Some(FIRST), Some(STEP), &ctx, reverse, "export"));
+-            let selected = decoded(probe.policy(
++            let raw = decoded(probe.policy_with(
++                Some(FIRST),
++                Some(STEP),
++                &ctx,
++                reverse,
++                "export",
++                Some(&live_role),
++            ));
++            let selected = decoded(probe.policy_with(
+                 Some(&selected_first),
+                 Some(&selected_step),
+@@ -440,4 +473,5 @@
+                 reverse,
+                 "export",
++                Some(&selected_role),
+             ));
+             assert_eq!(
+@@ -458,8 +492,25 @@
+         }
+     }
+-    for ctx in [SELECTOR, TWICE] {
++    for (ctx, live_role, selected_role) in [
++        (SELECTOR, "natural-live", "natural-selected"),
++        (TWICE, "left-twice-live", "left-twice-selected"),
++    ] {
+         for reverse in [false, true] {
+-            let raw = decoded(probe.policy(Some(FIRST), Some(STEP), ctx, reverse, "export"));
+-            let selected = decoded(probe.policy(Some(&first), Some(&step), ctx, reverse, "export"));
++            let raw = decoded(probe.policy_with(
++                Some(FIRST),
++                Some(STEP),
++                ctx,
++                reverse,
++                "export",
++                Some(live_role),
++            ));
++            let selected = decoded(probe.policy_with(
++                Some(&first),
++                Some(&step),
++                ctx,
++                reverse,
++                "export",
++                Some(selected_role),
++            ));
+             assert_eq!(raw, selected);
+             assert_eq!(
+@@ -470,16 +521,30 @@
+     }
+     for reverse in [false, true] {
+-        let raw = decoded(probe.policy(Some(FIRST), Some(STEP), REVERSE, reverse, "export"));
++        let raw = decoded(probe.policy_with(
++            Some(FIRST),
++            Some(STEP),
++            REVERSE,
++            reverse,
++            "export",
++            Some("reverse-live"),
++        ));
+         assert_eq!(raw["module"][1], json!({"op":"lastRule"}));
+         assert_eq!(raw["module"][2]["body"][4], json!({"op":"previousRule"}));
+-        let out = probe.policy(Some(&first), Some(&step), REVERSE, reverse, "export");
+-        failed(&out);
+-        assert!(String::from_utf8_lossy(&out.stderr).contains("conflicting values"));
+-        assert!(
+-            !probe
+-                .policy(Some(&first), Some(&step), REVERSE, reverse, "eval")
+-                .status
+-                .success()
+-        );
++        for (op, role) in [
++            ("export", "reverse-selected-export"),
++            ("eval", "reverse-selected-eval"),
++        ] {
++            let out =
++                probe.policy_with(Some(&first), Some(&step), REVERSE, reverse, op, Some(role));
++            failed(&out);
++            assert_eq!(out.status.code(), Some(1), "{role}: {out:?}");
++            let diagnostic = std::str::from_utf8(&out.stderr).expect("cursor conflict diagnostic");
++            assert_eq!(
++                diagnostic.lines().next(),
++                Some(r#"module.1.op: conflicting values "firstRule" and "lastRule":"#)
++            );
++            assert!(diagnostic.lines().any(|line| line
++                == r#"module.2.body.4.op: conflicting values "nextRule" and "previousRule":"#));
++        }
+     }
+     // Complete tiny Rust predictions, all four cursor effects and actual compiled
