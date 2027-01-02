@@ -1,0 +1,157 @@
+--- a/tests/instruction_module_controls.rs
++++ b/tests/instruction_module_controls.rs
+@@ -188,5 +188,6 @@
+         role: Option<&str>,
+     ) -> Output {
+-        assert!(role.is_none() || (first.is_some() && step.is_some()));
++        let phase = role.and_then(|r| r.strip_prefix("phase:"));
++        assert!(phase.is_some() || role.is_none() || (first.is_some() && step.is_some()));
+         let core_gate = self.run(
+             &self.cue,
+@@ -309,7 +310,12 @@
+         inputs.push(("context.cue", context)); // Both unresolved raw owners precede context.
+         if let Some(role) = role {
++            let (adapter, label) = if let Some(label) = phase {
++                (env!("CUESTACEAN_CURSOR_PHASES_CARGO_ADAPTER"), label)
++            } else {
++                (env!("CUESTACEAN_CURSOR_SELECTION_CARGO_ADAPTER"), role)
++            };
+             self.run(
+-                Path::new(env!("CUESTACEAN_CURSOR_SELECTION_CARGO_ADAPTER")),
+-                &[self.cue.to_str().expect("pinned candidate path"), role, op],
++                Path::new(adapter),
++                &[self.cue.to_str().expect("pinned candidate path"), label, op],
+                 &inputs,
+                 reverse,
+@@ -559,13 +565,34 @@
+     let empty_first = probe.import(FIRST_NAME, "{}");
+     let empty_step = probe.import(STEP_NAME, "{}");
+-    for (a, b) in [
+-        (None, None),
+-        (None, Some(step.as_str())),
+-        (Some(first.as_str()), None),
+-        (Some(empty_first.as_str()), Some(step.as_str())),
+-        (Some(first.as_str()), Some(empty_step.as_str())),
++    let exact_refusal = |out: Output, heading: &str| {
++        failed(&out);
++        assert_eq!(out.status.code(), Some(1), "{out:?}");
++        assert_eq!(
++            std::str::from_utf8(&out.stderr)
++                .expect("diagnostic")
++                .lines()
++                .next(),
++            Some(heading)
++        );
++    };
++    for (role, a, b, missing) in [
++        ("phase:neither", None, None, FIRST_NAME),
++        ("phase:missing-first", None, Some(step.as_str()), FIRST_NAME),
++        ("phase:missing-step", Some(first.as_str()), None, STEP_NAME),
++        (
++            "phase:empty-first",
++            Some(empty_first.as_str()),
++            Some(step.as_str()),
++            FIRST_NAME,
++        ),
++        (
++            "phase:empty-step",
++            Some(first.as_str()),
++            Some(empty_step.as_str()),
++            STEP_NAME,
++        ),
+     ] {
+         for reverse in [false, true] {
+-            let eval = probe.policy(a, b, SELECTOR, reverse, "eval");
++            let eval = probe.policy_with(a, b, SELECTOR, reverse, "eval", Some(role));
+             assert!(
+                 eval.status.success(),
+@@ -573,16 +600,54 @@
+                 String::from_utf8_lossy(&eval.stderr)
+             );
+-            let out = probe.policy(a, b, SELECTOR, reverse, "export");
+-            failed(&out);
+-            assert!(String::from_utf8_lossy(&out.stderr).contains("incomplete value"));
++            assert!(!eval.stdout.is_empty() && eval.stderr.is_empty());
++            exact_refusal(
++                probe.policy(a, b, SELECTOR, reverse, "export"),
++                &format!("{missing}.op: incomplete value string:"),
++            );
+         }
+     }
+-    for (name, invalid) in [
+-        (FIRST_NAME, json!({"op":1})),
+-        (STEP_NAME, json!({"op":false})),
+-        (FIRST_NAME, json!({"op":"firstRule","extra":"forbidden"})),
+-        (STEP_NAME, json!({"op":"nextRule","extra":"forbidden"})),
+-        (FIRST_NAME, json!({"op":"unknownEndpoint"})),
+-        (STEP_NAME, json!({"op":"unknownStep"})),
++    for (role, name, invalid, full_export, heading) in [
++        (
++            "phase:integer-first",
++            FIRST_NAME,
++            json!({"op":1}),
++            false,
++            "#InstructionModuleFirst.op: conflicting values 1 and string (mismatched types int and string):",
++        ),
++        (
++            "phase:boolean-step",
++            STEP_NAME,
++            json!({"op":false}),
++            false,
++            "#InstructionModuleStep.op: conflicting values string and false (mismatched types string and bool):",
++        ),
++        (
++            "phase:extra-first",
++            FIRST_NAME,
++            json!({"op":"firstRule","extra":"forbidden"}),
++            false,
++            "#InstructionModuleFirst.extra: field not allowed:",
++        ),
++        (
++            "phase:extra-step",
++            STEP_NAME,
++            json!({"op":"nextRule","extra":"forbidden"}),
++            false,
++            "#InstructionModuleStep.extra: field not allowed:",
++        ),
++        (
++            "phase:unknown-first",
++            FIRST_NAME,
++            json!({"op":"unknownEndpoint"}),
++            true,
++            "#InstructionLowering.module.1: 2 errors in empty disjunction:",
++        ),
++        (
++            "phase:unknown-step",
++            STEP_NAME,
++            json!({"op":"unknownStep"}),
++            true,
++            r#"#InstructionLowering.module.2.op: conflicting values "text" and "whileRules":"#,
++        ),
+     ] {
+         let provider = probe.import(name, &invalid.to_string());
+@@ -593,10 +658,18 @@
+         };
+         for reverse in [false, true] {
+-            failed(&probe.policy(Some(a), Some(b), SELECTOR, reverse, "export"));
+-            assert!(
+-                !probe
+-                    .policy(Some(a), Some(b), SELECTOR, reverse, "eval")
+-                    .status
+-                    .success()
++            exact_refusal(
++                probe.policy_with(
++                    Some(a),
++                    Some(b),
++                    SELECTOR,
++                    reverse,
++                    "export",
++                    full_export.then_some(role),
++                ),
++                heading,
++            );
++            exact_refusal(
++                probe.policy_with(Some(a), Some(b), SELECTOR, reverse, "eval", Some(role)),
++                heading,
+             );
+         }

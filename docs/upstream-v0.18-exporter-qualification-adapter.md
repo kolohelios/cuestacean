@@ -1,0 +1,43 @@
+# #401: Cumulative candidate exporter qualification
+
+The opt-in `cue-v018-candidate-exporter-qualification-adapter` starts from
+[the cursor-selection census](upstream-v0.18-exporter-cursor-selection-adapter.md).
+It checks the entire debug and release inventory against that baseline,
+allowing only the listed test keys and mechanical source-location changes.
+The required Go CUE pin and exporter sources remain unchanged.
+
+## Module Controls: inspection and malformed imports
+
+The [omission](upstream-v0.18-cursor-phases.md) and
+[malformed](upstream-v0.18-cursor-negatives.md) replays cover the original
+`both_helpers_and_op_slots_are_required_and_schema_negatives_publish_no_json`
+call sites. The [adapter](../infra/tooling/instruction-cursor-phases-cargo-adapter.py)
+locks operation, order and actual operand bytes. It changes only the full
+bridge in these 26 calls; the original ordered gates, fresh Go Binary
+export/import, compact cursor JSON imports and two native CLI recoveries
+remain in Rust.
+
+- Ten omission/empty evals inspect both cursor positions in the public
+  Module. The existing `<128 KiB` stdout allowance applies only to these
+  successful inspections (116,666–116,794 bytes in the pinned replay).
+  The deadline and stderr limit are unchanged. This is not export readiness.
+- Eight malformed evals require exact helper diagnostics. The boolean Step
+  witness keeps the candidate's `string and false` order. The corresponding
+  export calls, and the ten omission exports, stop at their original gates.
+- Eight unknown-opcode calls require the full-policy refusal with no stdout.
+  `unknownEndpoint` needs both the enclosing disjunction and the exact leaf
+  witness. `unknownStep` needs the enclosing `text`/`whileRules` conflict,
+  not a diagnostic claiming to identify the bad leaf. All 16 full refusals
+  retain the general child bounds.
+
+The complete/repaired Go comparisons stay replay-only. Native recovery and
+prior live/selected cursor tests are not changed.
+
+## Exit criteria
+
+Qualification requires fresh full Cargo suites in debug and release under
+both fixed pins, 192 passing tests and the same single ignored test per
+profile. A successful census derivation with nonzero Cargo exits is not a
+suite pass. Required CI, strict sandbox builds and forced rebuilds, and
+three-system evaluation comparisons remain separate checks. Required-pin
+promotion, conformance and private trace are separate decisions.
